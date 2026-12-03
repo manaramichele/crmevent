@@ -1,0 +1,25 @@
+{
+  "summary": "NDA (Accordo di riservatezza) end-to-end testing: backend seed suite (68/68 PASS) + frontend UI across trial, DA ACCETTARE, ACCETTATO (active), mgr, col, internal; Super Admin Documenti contrattuali (NDA/DPA/Fornitore/Incidenti), Super Admin org detail; regression on profilo/dashboard; mobile 390x844 verified. All critical flows work correctly.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/profilo?tab=nda", "issues": ["Cookie banner overlay can intercept the 'Accetta l'accordo' button/checkbox on first page load; scripts must dismiss it first. Not a bug but worth noting: on constrained viewports, the sticky cookie banner can cover the accept area until dismissed."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/nda_seed.py"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "ContractTab checkbox label is not associated via <label htmlFor>; Playwright .check() fails on it even though UI click works. Minor accessibility concern (click target is only the small input).",
+    "Checkout scenario (plan picker Attiva abbonamento with required NDA checkbox) was not exercised through the UI because no seeded org currently exposes the 'Attiva abbonamento' CTA (ndatest.pay already active). Backend 'checkout: checkbox richiesta all'Organizzatore' and 'checkout senza checkbox rifiutato' asserts PASS in nda_seed.py test suite, covering the gating."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "see /app/memory/test_credentials.md (NDA test users ndatest.*@example.com / NdaTest2026!; Super Admin manara.michele.pro@gmail.com / CrmEvent2026!)",
+  "seed_data_creation": "Ran `python3 tests/nda_seed.py seed` + `test` as instructed (68/68 PASS). NDA stays enabled with v1.2 published. Accepted ndatest.other via UI (new acceptance NDA-2026-000036). Did NOT run clean.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Verified: trial BOZZA + watermark + disabled buttons + missing-data warning + Completa dati link routes to abbonamento with billing-legale_rappresentante field; DA ACCETTARE dashboard notice + accept flow -> ACCETTATO with NDA-YYYY-NNNNNN + watermark removed + download/print enabled + history + dashboard notice gone; ACTIVE shows 2 history entries; MGR sees tab w/o accept box, POST /api/contracts/nda/accept -> 403; COL no tab, GET /api/contracts/nda -> 403; INTERNAL BOZZA no accept; SA /piattaforma/documenti-contrattuali tabs NDA/DPA/Fornitore/Incidenti + toggle + new-draft + acceptances table; SA org detail /piattaforma/org/org_ndat_active 'Accordo di riservatezza' tab with status/id/version/accetted-by and NO accept control; mobile layout OK. Checkout checkbox UI not reached from the UI (no org with Attiva abbonamento CTA in seed set); backend tests confirm the server-side gating.",
+  "rca of the issue": "No defects reproduced."
+}

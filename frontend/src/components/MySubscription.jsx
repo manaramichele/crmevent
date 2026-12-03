@@ -130,8 +130,10 @@ const fitsUsage = (p, usage) => !usage || ((p.max_events < 0 || usage.events <= 
 const overText = (p, u) => [p.max_events >= 0 && u.events > p.max_events && `${u.events} eventi (max ${p.max_events})`,
   p.max_users >= 0 && (u.people ?? 0) > p.max_users && `${u.people} persone Staff e Volontari (max ${p.max_users})`].filter(Boolean).join(" e ");
 
-function PlanPickerDialog({ open, onClose, s, plans, cycle, setCycle, isCur, choose, busy, requestMode, onRequest, live, title }) {
+function PlanPickerDialog({ open, onClose, s, plans, cycle, setCycle, isCur, choose, busy, requestMode, onRequest, live, title, nda }) {
   const [ack, setAck] = useState(false);
+  const [ndaOk, setNdaOk] = useState(false);
+  const needsNda = !!nda && !requestMode && !live;
   const curKey = requestMode ? s.paid_plan || s.plan || s.assigned_plan : live ? s.paid_plan : null;
   const needsAck = !requestMode && s.billing === "free";
   // Solo il piano attuale (evidenziato) e i piani superiori.
@@ -154,6 +156,9 @@ function PlanPickerDialog({ open, onClose, s, plans, cycle, setCycle, isCur, cho
         {needsAck && <label className="flex items-start gap-2 text-sm rounded-lg bg-amber-50 border border-amber-200 text-amber-900 p-3" data-testid="plan-free-warning">
           <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} className="mt-0.5 accent-[#0ABAB5]" data-testid="plan-free-ack" />
           <span>La tua organizzazione usa una formula gratuita concessa da CRMEvent. Scegliendo un piano passerai a un <b>abbonamento a pagamento</b>: confermo di voler procedere.</span></label>}
+        {needsNda && <label className="flex items-start gap-2 text-sm rounded-lg bg-slate-50 border border-slate-200 text-slate-800 p-3" data-testid="checkout-nda">
+          <input type="checkbox" checked={ndaOk} onChange={(e) => setNdaOk(e.target.checked)} className="mt-0.5 accent-[#0ABAB5]" data-testid="checkout-nda-check" />
+          <span>Dichiaro di aver letto e accettato l'<a href="/profilo?tab=nda" target="_blank" rel="noopener noreferrer" className="font-semibold text-tiffany-fg underline" data-testid="checkout-nda-link">accordo di riservatezza reciproco</a> di CRMEvent.it e di disporre dei poteri necessari per rappresentare la mia organizzazione.</span></label>}
         {s.upgrade_request && <p className="text-sm rounded-lg bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2" data-testid="plan-upgrade-pending">Richiesta di upgrade a <b>{s.upgrade_request.plan.toUpperCase()}</b> inviata il {d(s.upgrade_request.at)}: ti contatteremo a breve.</p>}
         <div className="grid gap-5 pt-3 lg:grid-cols-3">
           {shown.map((p) => {
@@ -165,7 +170,7 @@ function PlanPickerDialog({ open, onClose, s, plans, cycle, setCycle, isCur, cho
                 <PlanCard p={p} cycle={cycle} features={plans.features} current={isCurrent(p.key)} highlight={isRec ? recColor : null}
                   cta={<>
                     {!fits && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1.5 mb-2" data-testid={`plan-over-limits-${p.key}`}>Non disponibile: hai {overText(effLimits(p, s.admin), s.usage)}.</p>}
-                    <Button disabled={busy || isCurrent(p.key) || !fits || (needsAck && !ack)} onClick={() => (requestMode ? onRequest(p.key) : choose(p.key))} data-testid={`sub-choose-${p.key}`}
+                    <Button disabled={busy || isCurrent(p.key) || !fits || (needsAck && !ack) || (needsNda && !ndaOk)} onClick={() => (requestMode ? onRequest(p.key) : choose(p.key, needsNda && ndaOk))} data-testid={`sub-choose-${p.key}`}
                       className="w-full h-10 bg-[#0ABAB5] hover:bg-[#09A8A3] text-slate-900 font-semibold">{isCurrent(p.key) ? "Piano attuale" : requestMode ? `Richiedi ${p.label}` : `Passa a ${p.label}`}</Button></>} />
               </div>
             );
@@ -204,11 +209,13 @@ export default function MySubscription() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const live = s && s.purchased && ["active", "trialing", "past_due"].includes(s.stripe_status);
-  const choose = async (plan) => {
+  const [nda, setNda] = useState(false);
+  useEffect(() => { api.get("/contracts/me").then(({ data }) => setNda((data.docs || []).some((x) => x.doc === "nda" && x.checkout_checkbox))).catch(() => {}); }, []);
+  const choose = async (plan, ndaAccept) => {
     setBusy(true);
     try {
       if (!live) {
-        const { data } = await api.post("/saas/checkout", { plan, cycle, origin_url: window.location.origin });
+        const { data } = await api.post("/saas/checkout", { plan, cycle, origin_url: window.location.origin, nda_accept: !!ndaAccept });
         window.location.href = data.checkout_url; return;
       }
       const { data } = await api.get("/saas/change-preview", { params: { plan, cycle } }); setPv(data);
@@ -243,7 +250,7 @@ export default function MySubscription() {
     catch (e) { err(e); } finally { setBusy(false); }
   };
   const pickerTitle = internal ? null : !everPaid ? "Attiva abbonamento" : !live ? "Rinnova abbonamento" : "Cambia durata o piano";
-  const picker = <PlanPickerDialog open={pickerOpen} onClose={closePicker} s={s} plans={plans} cycle={cycle} setCycle={setCycle} isCur={isCur} requestMode={internal} onRequest={request} live={live} title={pickerTitle} choose={(k) => { closePicker(); choose(k); }} busy={busy} />;
+  const picker = <PlanPickerDialog open={pickerOpen} onClose={closePicker} s={s} plans={plans} cycle={cycle} setCycle={setCycle} isCur={isCur} requestMode={internal} onRequest={request} live={live} title={pickerTitle} choose={(k, n) => { closePicker(); choose(k, n); }} busy={busy} nda={nda} />;
   if (internal) return (
     <div className="space-y-4" data-testid="my-subscription">
       <Summary s={s} features={plans.features} action={changeBtn} />

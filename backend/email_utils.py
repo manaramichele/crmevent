@@ -110,19 +110,19 @@ def _assert_safe_email(subject: str, html: str) -> None:
                 raise ValueError(f"Anchor text {m.group(1)!r} != real link host {real!r} (G3)")
 
 
-async def _send_via_resend(to: str, subject: str, html: str, from_name: str | None = None) -> str | None:
+async def _send_via_resend(to: str, subject: str, html: str, from_name: str | None = None, attachments: list | None = None) -> str | None:
     sender = f"{from_name or EMAIL_FROM_NAME} <{EMAIL_FROM_ADDRESS}>"
     async with httpx.AsyncClient(timeout=30) as client:
         resp = await client.post(
             f"{RESEND_BASE_URL}/emails",
             headers={"Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json"},
-            json={"from": sender, "to": [to], "subject": subject, "html": html},
+            json={"from": sender, "to": [to], "subject": subject, "html": html, **({"attachments": attachments} if attachments else {})},
         )
     resp.raise_for_status()
     return resp.json().get("id")
 
 
-async def _send_via_brevo(to: str, subject: str, html: str, from_name: str | None = None) -> str | None:
+async def _send_via_brevo(to: str, subject: str, html: str, from_name: str | None = None, attachments: list | None = None) -> str | None:
     # Transactional only — no contact/list mutation. Sender is the verified CRMEvent mailbox.
     payload = {
         "sender": {"name": from_name or EMAIL_FROM_NAME, "email": EMAIL_FROM_ADDRESS},
@@ -130,6 +130,8 @@ async def _send_via_brevo(to: str, subject: str, html: str, from_name: str | Non
         "subject": subject,
         "htmlContent": html,
     }
+    if attachments:
+        payload["attachment"] = [{"name": a["filename"], "content": a["content"]} for a in attachments]
     async with httpx.AsyncClient(timeout=30) as client:
         resp = await client.post(
             BREVO_EMAIL_URL,
@@ -140,7 +142,7 @@ async def _send_via_brevo(to: str, subject: str, html: str, from_name: str | Non
     return (resp.json() or {}).get("messageId")
 
 
-async def _send_via_managed(to: str, subject: str, html: str, from_name: str | None = None) -> str | None:
+async def _send_via_managed(to: str, subject: str, html: str, from_name: str | None = None, attachments: list | None = None) -> str | None:
     payload = {"to": [to], "subject": subject, "html": html, "from_name": from_name or EMAIL_FROM_NAME}
     if EMAIL_REPLY_TO:
         payload["contact_email"] = EMAIL_REPLY_TO
@@ -183,7 +185,7 @@ def _mask_email(addr: str) -> str:
         return "***"
 
 
-async def send_email(*, to: str, subject: str, html: str, from_name: str | None = None) -> str | None:
+async def send_email(*, to: str, subject: str, html: str, from_name: str | None = None, attachments: list | None = None) -> str | None:
     """Send a transactional email through the configured provider with fallback.
     Tracking logs record provider, template (inline), timestamp, outcome and error —
     never the API key, the recipient's full address, the full HTML, or invite tokens."""
@@ -195,7 +197,7 @@ async def send_email(*, to: str, subject: str, html: str, from_name: str | None 
             continue
         tried.append(provider)
         try:
-            message_id = await _SENDERS[provider](to, subject, html, from_name)
+            message_id = await _SENDERS[provider](to, subject, html, from_name, attachments)
             logger.info("email_sent provider=%s template=inline to=%s subject=%r message_id=%s status=ok",
                         provider, _mask_email(to), subject, message_id)
             return message_id

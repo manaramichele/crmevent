@@ -7,7 +7,6 @@ libenchant-2-2=2.3.3-2
 libepoxy0=1.5.10-1
 libevdev2=1.13.0+dfsg-1
 libevent-2.1-7=2.1.12-stable-8+deb12u1
-libgdk-pixbuf-2.0-0=2.42.10+dfsg-1+deb12u4
 libgles2=1.6.0-1
 libglx0=1.6.0-1
 libgstreamer-gl1.0-0=1.22.0-3+deb12u7
