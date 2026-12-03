@@ -91,6 +91,7 @@ ROUTE_RULES = [
     ("/eventmap", "eventmap", None),
     ("/iscritti", "*", None),
     ("/saas/", "*", None),
+    ("/contracts", "*", None),  # verifica dedicata in contracts.py
     ("/controlroom/events/{event_id}/ops", "*", None),  # permessi e acquisto verificati in controlroom_ops
     ("/controlroom", "controlroom", None),
     ("/planner", "planner", None),

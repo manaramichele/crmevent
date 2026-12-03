@@ -67,6 +67,7 @@ import modules_hub
 import referenti_integrazione
 import gcal_availability
 import privacy_consent
+import contracts
 import pipeline_seed_sports
 import demo_booking
 import demo_slots
@@ -7179,6 +7180,7 @@ class BillingDetails(BaseModel):
     codice_sdi: Optional[str] = None
     pec: Optional[str] = None
     email_fatturazione: Optional[str] = None
+    legale_rappresentante: Optional[str] = None
 
 
 def _billing_missing(b: dict) -> list:
@@ -14595,6 +14597,24 @@ async def _optional_user(request: Request):
         return await _get_base_user(request)
     except HTTPException:
         return None
+
+async def _contract_sub_kind(org: dict) -> str:
+    """Stato dell'abbonamento per i documenti contrattuali: internal | trial | active | ended (fonte: backend)."""
+    if (org.get("type") or "cliente") != "cliente" or org.get("is_demo_official"):
+        return "internal"
+    st = subscriptions.org_state(org, await SAAS["get_config"]())
+    if st.get("enabled"):
+        return "trial" if st.get("mode") == "trial" else "active" if st.get("mode") in ("active", "past_due") else "ended"
+    s = _sub_summary(org)["status"]
+    return "trial" if s == "trial" else "active" if s == "active" else "ended"
+
+
+CONTRACTS = contracts.build(db, {"require_admin": require_admin, "require_superadmin": require_superadmin, "record_audit": record_audit,
+                                 "sub_kind": _contract_sub_kind, "send_email": email_utils.send_email, "link_email": email_utils.link_email, "app_url": APP_URL,
+                                 "logo_path": _LOGO_PATH, "client_ip": lambda request: _client_ip(request)})
+app.include_router(CONTRACTS["router"])
+app.add_event_handler("startup", CONTRACTS["ensure"])
+SAAS["hooks"].update({"nda_required": CONTRACTS["checkout_required"], "nda_intent": CONTRACTS["record_intent"], "on_sync": CONTRACTS["on_sync"]})
 
 PRIVACY = privacy_consent.build(db, {"require_superadmin": require_superadmin, "record_audit": record_audit, "optional_user": _optional_user})
 app.include_router(PRIVACY["router"])

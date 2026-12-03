@@ -37,6 +37,7 @@ import { brevoPage, brevoIdentify, brevoReset } from "@/lib/brevoTracker";
 import { CHANGE_EVENT } from "@/lib/consent";
 import CookieBanner from "@/components/Cookie/CookieBanner";
 import PrivacyCookieAdmin from "@/pages/PrivacyCookieAdmin";
+import PlatformContracts from "@/pages/PlatformContracts";
 import CalendarioItalia from "@/pages/CalendarioItalia";
 import PreferenzeVolontari from "@/pages/PreferenzeVolontari";
 import PlannerDemoAdmin from "@/pages/PlannerDemoAdmin";
@@ -201,6 +202,7 @@ function Shell() {
         <Route path="/piattaforma/moduli" element={<Navigate to="/piattaforma?sezione=moduli" replace />} />
         <Route path="/piattaforma/event-planner-map" element={<Navigate to="/piattaforma?sezione=moduli&tab=config" replace />} />
         <Route path="/piattaforma/marketplace" element={<Protected><SuperAdminOnly><MarketplaceAdmin /></SuperAdminOnly></Protected>} />
+        <Route path="/piattaforma/documenti-contrattuali" element={<Protected><SuperAdminOnly><PlatformContracts /></SuperAdminOnly></Protected>} />
         <Route path="/piattaforma/privacy-cookie" element={<Protected><SuperAdminOnly><PrivacyCookieAdmin /></SuperAdminOnly></Protected>} />
         <Route path="/piattaforma/calendario-eventi-italia" element={<Protected><SuperAdminOnly><CalendarioItalia /></SuperAdminOnly></Protected>} />
         <Route path="/piattaforma/integrazione-referenti" element={<Protected><SuperAdminOnly><PlatformReferenti /></SuperAdminOnly></Protected>} />

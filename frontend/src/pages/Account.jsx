@@ -14,6 +14,7 @@ const BFIELDS = [
   ["provincia", "Provincia", false], ["codice_fiscale", "Codice Fiscale", false],
   ["partita_iva", "Partita IVA", false], ["codice_sdi", "Codice Destinatario (SDI)", false],
   ["pec", "PEC", false], ["email_fatturazione", "Email fatturazione", false],
+  ["legale_rappresentante", "Legale rappresentante o soggetto autorizzato (nome e cognome)", false],
 ];
 
 export function ServiceCosts() {
@@ -120,11 +121,11 @@ export default function Account({ embedded = false, hideCredits = false }) {
             : (<><div className="space-y-1.5"><Label>Nome</Label><Input value={billing.nome || ""} onChange={ch("nome")} data-testid="billing-nome" /></div>
                  <div className="space-y-1.5"><Label>Cognome</Label><Input value={billing.cognome || ""} onChange={ch("cognome")} data-testid="billing-cognome" /></div></>)}
           {BFIELDS.filter(([k]) => {
-            if (!isItaly && (k === "codice_sdi" || k === "pec" || k === "codice_fiscale")) return false;
+            if (!isItaly && (k === "codice_sdi" || k === "pec")) return false;
             if (!isAzienda && k === "partita_iva") return false;
             return true;
           }).map(([k, label]) => (
-            <div key={k} className="space-y-1.5"><Label>{label}</Label><Input value={billing[k] || ""} onChange={ch(k)} data-testid={`billing-${k}`} /></div>
+            <div key={k} className="space-y-1.5"><Label>{k === "codice_fiscale" && !isItaly ? "Identificativo fiscale" : label}</Label><Input value={billing[k] || ""} onChange={ch(k)} data-testid={`billing-${k}`} /></div>
           ))}
         </div>
         {isItaly && isAzienda && <p className="text-xs text-slate-400 mt-3">Per le aziende italiane indica Codice Destinatario SDI oppure PEC per la fatturazione elettronica.</p>}

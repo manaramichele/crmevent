@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import api, { formatApiError } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { PageHeader, SectionCard, PrimaryButton, StatusBadge } from "@/components/crm";
@@ -10,6 +10,7 @@ import Account from "@/pages/Account";
 import { isOrgAdmin } from "@/lib/perms";
 import MySubscription from "@/components/MySubscription";
 import MyServices from "@/components/MyServices";
+import ContractTab from "@/components/contracts/ContractTab";
 import { useSearchParams, Navigate } from "react-router-dom";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 
@@ -31,7 +32,10 @@ export default function Profile() {
   const showSub = (isOrgAdmin(user) || !!user?.permissions?.subscription_manage) && !isSuper && saas;
   const [params, setParams] = useSearchParams();
   const showServices = !isSuper && !!user?.org_id && !isOrgAdmin(user) && !!user?.permissions?.marketplace_purchase;
-  const tabs = ["account", ...(showSub ? ["abbonamento"] : []), ...(showServices ? ["servizi"] : [])];
+  const [contracts, setContracts] = useState([]);
+  const loadContracts = useCallback(() => { if (!isSuper && user?.org_id) api.get("/contracts/me").then(({ data }) => setContracts(data.docs || [])).catch(() => {}); }, [isSuper, user?.org_id]);
+  useEffect(() => { loadContracts(); }, [loadContracts]);
+  const tabs = ["account", ...(showSub ? ["abbonamento"] : []), ...(showServices ? ["servizi"] : []), ...contracts.map((c) => c.doc)];
   const req = params.get("tab") === "crediti" ? "abbonamento" : params.get("tab");
   const tab = tabs.includes(req) ? req : "account";
   if (canManageUsers && req === "utenti") return <Navigate to="/organizzazione/utenti" replace />;
@@ -45,7 +49,9 @@ export default function Profile() {
           <TabsTrigger value="account" className="h-9" data-testid="profile-tab-account">Account</TabsTrigger>
           {showSub && <TabsTrigger value="abbonamento" className="h-9" data-testid="profile-tab-abbonamento">Il mio abbonamento</TabsTrigger>}
           {showServices && <TabsTrigger value="servizi" className="h-9" data-testid="profile-tab-servizi">Servizi aggiuntivi</TabsTrigger>}
+          {contracts.map((c) => <TabsTrigger key={c.doc} value={c.doc} className="h-9" data-testid={`profile-tab-${c.doc}`}>{c.label}</TabsTrigger>)}
         </TabsList>
+        {contracts.map((c) => <TabsContent key={c.doc} value={c.doc}><ContractTab doc={c.doc} billingHref={showSub ? "/profilo?tab=abbonamento" : "/account"} onChanged={loadContracts} /></TabsContent>)}
         {showSub && <TabsContent value="abbonamento" className="space-y-4"><MySubscription />{isOrgAdmin(user) && <div className="max-w-3xl"><Account embedded hideCredits /></div>}</TabsContent>}
         {showServices && <TabsContent value="servizi"><MyServices /></TabsContent>}
         <TabsContent value="account" className="space-y-6">

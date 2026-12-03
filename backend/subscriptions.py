@@ -228,6 +228,7 @@ class CheckoutIn(BaseModel):
     plan: str
     cycle: str
     origin_url: str
+    nda_accept: bool = False
 
 
 class ChangeIn(BaseModel):
@@ -514,6 +515,11 @@ def build(db, deps: dict):
         if status in ("active", "trialing", "past_due"):
             upd["saas.trial_status"] = "converted" if prev.get("trial_status") == "active" else prev.get("trial_status")
         await db.organizations.update_one({"id": org_id}, {"$set": upd})
+        if hooks.get("on_sync"):
+            try:
+                await hooks["on_sync"](org_id, status)
+            except Exception as e:  # noqa: BLE001
+                logger.error(f"contract on_sync error: {e}")
         cfg = await get_config()
         label = f"{plan_label(cfg, plan)} {CYCLE_LABEL.get(cycle, cycle)}"
         if prev.get("plan") and (prev.get("plan"), prev.get("billing_cycle")) != (plan, cycle) and status != "canceled":
@@ -684,7 +690,7 @@ def build(db, deps: dict):
         return out
 
     @r.post("/saas/checkout")
-    async def checkout(body: CheckoutIn, user: dict = Depends(billing_dep)):
+    async def checkout(body: CheckoutIn, request: Request, user: dict = Depends(billing_dep)):
         _assert_stripe()
         cfg = await get_config()
         _validate(cfg, body.plan, body.cycle)
@@ -699,6 +705,9 @@ def build(db, deps: dict):
                                                          "message": "Completa i dati di fatturazione: " + ", ".join(missing)})
         if await _live_sub(org):
             raise HTTPException(status_code=400, detail="Hai già un abbonamento attivo: usa Cambia piano")
+        nda_tpl = await hooks["nda_required"](org, user) if hooks.get("nda_required") else None
+        if nda_tpl and not body.nda_accept:
+            raise HTTPException(status_code=400, detail={"code": "nda_required", "message": "Per procedere devi accettare l'accordo di riservatezza reciproco"})
         adm = org["saas"].get("admin") or {}
         lim = {k: int(adm[k]) if adm.get(k) is not None else v for k, v in plan_limits(cfg, body.plan).items()}
         us = await usage(org["id"])
@@ -727,6 +736,8 @@ def build(db, deps: dict):
             raise HTTPException(status_code=502, detail="Non è stato possibile avviare il pagamento. Riprova più tardi.")
         await db.saas_checkouts.insert_one({"id": uuid.uuid4().hex, "org_id": org["id"], "session_id": sess.id, "plan": body.plan,
                                             "cycle": body.cycle, "user_id": user["user_id"], "created_at": _iso(_now())})
+        if nda_tpl:
+            await hooks["nda_intent"](org, user, nda_tpl, request, sess.id)
         return {"checkout_url": sess.url, "session_id": sess.id, "deferred_until": org["saas"].get("trial_end") if "trial_end" in sub_data or "trial_period_days" in sub_data else None}
 
     @r.get("/saas/checkout-confirmation")

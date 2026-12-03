@@ -12,6 +12,7 @@ import { UserProfileEditDialog } from "@/components/UserProfileEditDialog";
 import { usePermMeta } from "@/pages/Permissions";
 import PlanBadge, { BILLING } from "@/components/PlanBadge";
 import OrgModulesAdmin from "@/components/modules/OrgModulesAdmin";
+import ContractOrgSection from "@/components/contracts/ContractOrgSection";
 import { Boxes } from "lucide-react";
 
 const TYPE_LABEL = { cliente: "Cliente", interna: "Interna", test: "Test" };
@@ -31,6 +32,7 @@ const TABS = [
   { id: "inviti", label: "Inviti", icon: Mail },
   { id: "eventi", label: "Eventi", icon: CalendarDays },
   { id: "moduli", label: "Moduli e Attivazioni", icon: Boxes },
+  { id: "contratti", label: "Accordo di riservatezza", icon: ScrollText },
   { id: "audit", label: "Audit Log", icon: ScrollText },
 ];
 
@@ -334,6 +336,7 @@ export default function OrgDetail() {
       )}
 
       {tab === "moduli" && <OrgModulesAdmin org={org} />}
+      {tab === "contratti" && <ContractOrgSection orgId={id} />}
 
       {tab === "audit" && (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden" data-testid="org-audit-tab">
