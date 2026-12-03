@@ -38,6 +38,8 @@ import { CHANGE_EVENT } from "@/lib/consent";
 import CookieBanner from "@/components/Cookie/CookieBanner";
 import PrivacyCookieAdmin from "@/pages/PrivacyCookieAdmin";
 import PlatformContracts from "@/pages/PlatformContracts";
+import AccountSecurity from "@/pages/AccountSecurity";
+import SubscriptionPage from "@/pages/SubscriptionPage";
 import CalendarioItalia from "@/pages/CalendarioItalia";
 import PreferenzeVolontari from "@/pages/PreferenzeVolontari";
 import PlannerDemoAdmin from "@/pages/PlannerDemoAdmin";
@@ -138,8 +140,7 @@ function NoAccess() {
 // Guardia UI per sezione (il backend applica comunque i permessi).
 function AccountRedirect() {
   const { search } = useLocation();
-  const p = new URLSearchParams(search); p.set("tab", "abbonamento");
-  return <Navigate to={`/profilo?${p.toString()}`} replace />;
+  return <Navigate to={`/abbonamento${search}`} replace />;
 }
 
 function Perm({ s, children }) {
@@ -189,6 +190,8 @@ function Shell() {
         <Route path="/app" element={<Protected><HomeRoute /></Protected>} />
         <Route path="/profilo" element={<Protected><Profile /></Protected>} />
         <Route path="/account" element={<AccountRedirect />} />
+        <Route path="/account-sicurezza" element={<Protected><AccountSecurity /></Protected>} />
+        <Route path="/abbonamento" element={<Protected><SubscriptionPage /></Protected>} />
         <Route path="/permessi" element={<Navigate to="/profilo" replace />} />
         <Route path="/piattaforma" element={<Protected><SuperAdminOnly><Platform /></SuperAdminOnly></Protected>} />
         <Route path="/piattaforma/utenti" element={<Navigate to="/piattaforma?sezione=utenti" replace />} />

@@ -710,7 +710,7 @@ def public_user(u: dict) -> dict:
     return {"user_id": u["user_id"], "email": u["email"], "name": u.get("name"),
             "role": u.get("role", "admin"), "picture": u.get("picture", ""),
             "auth_provider": u.get("auth_provider", "password"), "person_id": u.get("person_id"),
-            "org_id": u.get("org_id")}
+            "org_id": u.get("org_id"), "telefono": u.get("telefono") or u.get("cellulare") or ""}
 
 
 def _user_has_phone(u: dict) -> bool:
