@@ -1209,3 +1209,13 @@ Richiesta utente: nuovo modello commerciale a 3 abbonamenti (BRONZE €19/€182
 - Colonne: Nome e cognome, Staff/Volontario, Qualifica, Associazione di appartenenza, Team, Ruolo assegnato, Disponibilità, Stato conferma, Stato email di accesso, Cellulare, Preferenza, Taglia, Evento, Azioni. Frontend: components/AccessEmails.jsx.
 - Test: iteration_214 (backend 16/16, frontend desktop+mobile). Non verificati: consegna reale dell'email (in anteprima il provider rifiuta l'invio), Event Planner e Control Room dopo la rimozione dei turni.
 - Solo sviluppo: nessun salvataggio su GitHub, Aruba non aggiornata.
+
+## Accordo di riservatezza (NDA) e documenti contrattuali (2026-12-03, solo sviluppo)
+- Backend: `contracts.py` (stati, API, accettazione, archivio), `contracts_pdf.py` (ReportLab A4, filigrana BOZZA lato server), `contract_texts.py` (modello NDA 1.0). Agganci: `subscriptions.py` (checkbox al checkout + hook on_sync), `server.py` (router, `billing.legale_rappresentante`, `_contract_sub_kind`), `permissions.py` (regola /contracts), `email_utils.py` (allegati).
+- Frontend: `components/contracts/*` (ContractTab, ContractPreview, ContractOrgSection, pdf.js), `pages/PlatformContracts.jsx`; modifiche a Profile, MySubscription, Account, Dashboard, OrgDetail, App, Layout.
+- DB (solo aggiunte): contract_templates, contract_agreements (unico org+doc+versione), contract_intents, contract_counters, platform_settings (id fornitore | contracts), security_incidents, campo billing.legale_rappresentante.
+- Stati calcolati dal server: BOZZA (prova, interne/test/demo, cessate senza accettazione) · DA ACCETTARE · ACCETTATO · ARCHIVIATO. Accetta solo admin_org (mai Super Admin, mai in sessione di assistenza). PDF definitivo generato una volta, salvato in archivio privato, verificato con SHA-256 a ogni lettura.
+- Stato lasciato: funzione DISATTIVATA, modello NDA 1.0 in BOZZA, DPA senza testo, Fornitore precompilato dalle pagine legali (codice fiscale e PEC da inserire, non verificato).
+- Attivazione: Super Admin › Documenti contrattuali › completare e verificare Dati del Fornitore › pubblicare la 1.0 › Attiva.
+- Test: `backend/tests/nda_seed.py` (68/68), iteration_215 (UI desktop+mobile). Non verificati: pagamento Stripe reale end-to-end (sessione TEST creata, conferma simulata), consegna reale dell'email con allegato.
+- Aperti prima della produzione: testo DPA, verifica contratti fornitori AI, tempi di conservazione IP/user-agent, regola fatturazione P.IVA obbligatoria per «Azienda/Ente» (ASD con solo CF).
