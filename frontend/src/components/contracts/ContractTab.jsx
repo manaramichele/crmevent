@@ -104,7 +104,7 @@ export function ContractNotice() {
   return docs.map((x) => (
     <div key={x.doc} className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl border border-tiffany/40 bg-tiffany-light/40 p-4 text-sm text-slate-800" data-testid={`contract-notice-${x.doc}`}>
       <ShieldCheck className="w-5 h-5 shrink-0 text-tiffany-active" /><span className="flex-1">Il documento «{x.label}» è in attesa della tua accettazione.</span>
-      <Link to={`/profilo?tab=${x.doc}`} className="inline-flex h-9 items-center justify-center rounded-md bg-[#0ABAB5] px-4 font-semibold text-slate-900 hover:bg-[#09A8A3]" data-testid={`contract-notice-open-${x.doc}`}>Leggi e accetta</Link>
+      <Link to={`/account-sicurezza?tab=${x.doc}`} className="inline-flex h-9 items-center justify-center rounded-md bg-[#0ABAB5] px-4 font-semibold text-slate-900 hover:bg-[#09A8A3]" data-testid={`contract-notice-open-${x.doc}`}>Leggi e accetta</Link>
     </div>
   ));
 }

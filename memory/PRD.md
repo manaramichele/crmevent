@@ -1219,3 +1219,9 @@ Richiesta utente: nuovo modello commerciale a 3 abbonamenti (BRONZE €19/€182
 - Attivazione: Super Admin › Documenti contrattuali › completare e verificare Dati del Fornitore › pubblicare la 1.0 › Attiva.
 - Test: `backend/tests/nda_seed.py` (68/68), iteration_215 (UI desktop+mobile). Non verificati: pagamento Stripe reale end-to-end (sessione TEST creata, conferma simulata), consegna reale dell'email con allegato.
 - Aperti prima della produzione: testo DPA, verifica contratti fornitori AI, tempi di conservazione IP/user-agent, regola fatturazione P.IVA obbligatoria per «Azienda/Ente» (ASD con solo CF).
+
+## Menu utente: Il mio profilo / Account & Sicurezza / Il mio abbonamento (2026-12-03, solo sviluppo)
+- Causa duplicazione: entrambe le voci aprivano `/profilo` (stessa linguetta; ancora `#sicurezza` inesistente).
+- `/profilo` (Profile.jsx): solo dati personali in sola lettura (nome, email, telefono) + Google Calendar. `/account-sicurezza` (AccountSecurity.jsx): Dati dell'organizzazione (sola lettura da billing, link a modifica), Sicurezza (password), NDA, DPA. `/abbonamento` (SubscriptionPage.jsx): sezione abbonamento invariata + Servizi aggiuntivi.
+- Vecchi link (`/profilo?tab=abbonamento|crediti|servizi|nda|dpa`, `/account`) reindirizzati mantenendo i parametri. `public_user` ora espone `telefono`.
+- NDA lasciato: modello 1.0 in bozza, funzione disattivata (la pubblica il titolare dal Super Admin).

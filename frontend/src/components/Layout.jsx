@@ -486,9 +486,14 @@ export default function Layout({ children }) {
                 <button onClick={() => { setMenuOpen(false); navigate("/profilo"); }} data-testid="profilo-link" className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-slate-600 hover:bg-slate-50 transition-colors">
                   <CircleUserRound className="w-4 h-4" />Il mio profilo
                 </button>
-                <button onClick={() => { setMenuOpen(false); navigate("/profilo?tab=account#sicurezza"); }} data-testid="account-security-link" className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-slate-600 hover:bg-slate-50 transition-colors">
-                  <ShieldCheck className="w-4 h-4" />Account e sicurezza
+                <button onClick={() => { setMenuOpen(false); navigate("/account-sicurezza"); }} data-testid="account-security-link" className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-slate-600 hover:bg-slate-50 transition-colors">
+                  <ShieldCheck className="w-4 h-4" />Account & Sicurezza
                 </button>
+                {!isSuper && !!user?.saas?.enabled && (user?.org_role === "admin_org" || !!user?.permissions?.subscription_manage) && (
+                  <button onClick={() => { setMenuOpen(false); navigate("/abbonamento"); }} data-testid="subscription-link" className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-slate-600 hover:bg-slate-50 transition-colors">
+                    <ReceiptText className="w-4 h-4" />Il mio abbonamento
+                  </button>
+                )}
                 {(isSuper ? validActing : true) && navFor(user, PROFILE_ORG_NAV, null).length > 0 && (<>
                   <div className="px-4 pt-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-t border-slate-100">Gestione organizzazione</div>
                   {navFor(user, PROFILE_ORG_NAV, null).map((n) => (

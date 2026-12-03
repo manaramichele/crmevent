@@ -158,7 +158,7 @@ function PlanPickerDialog({ open, onClose, s, plans, cycle, setCycle, isCur, cho
           <span>La tua organizzazione usa una formula gratuita concessa da CRMEvent. Scegliendo un piano passerai a un <b>abbonamento a pagamento</b>: confermo di voler procedere.</span></label>}
         {needsNda && <label className="flex items-start gap-2 text-sm rounded-lg bg-slate-50 border border-slate-200 text-slate-800 p-3" data-testid="checkout-nda">
           <input type="checkbox" checked={ndaOk} onChange={(e) => setNdaOk(e.target.checked)} className="mt-0.5 accent-[#0ABAB5]" data-testid="checkout-nda-check" />
-          <span>Dichiaro di aver letto e accettato l'<a href="/profilo?tab=nda" target="_blank" rel="noopener noreferrer" className="font-semibold text-tiffany-fg underline" data-testid="checkout-nda-link">accordo di riservatezza reciproco</a> di CRMEvent.it e di disporre dei poteri necessari per rappresentare la mia organizzazione.</span></label>}
+          <span>Dichiaro di aver letto e accettato l'<a href="/account-sicurezza?tab=nda" target="_blank" rel="noopener noreferrer" className="font-semibold text-tiffany-fg underline" data-testid="checkout-nda-link">accordo di riservatezza reciproco</a> di CRMEvent.it e di disporre dei poteri necessari per rappresentare la mia organizzazione.</span></label>}
         {s.upgrade_request && <p className="text-sm rounded-lg bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2" data-testid="plan-upgrade-pending">Richiesta di upgrade a <b>{s.upgrade_request.plan.toUpperCase()}</b> inviata il {d(s.upgrade_request.at)}: ti contatteremo a breve.</p>}
         <div className="grid gap-5 pt-3 lg:grid-cols-3">
           {shown.map((p) => {
