@@ -11,7 +11,7 @@ L.Icon.Default.mergeOptions({
   shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
 });
 
-function parseGpx(text) {
+export function parseGpx(text) {
   const doc = new DOMParser().parseFromString(text, "application/xml");
   const track = [];
   doc.querySelectorAll("trkpt, rtept").forEach((n) => {
@@ -75,10 +75,10 @@ export default function RouteMapDialog({ open, onOpenChange, gpxUrl, title }) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl w-[95vw]" data-testid="route-map-dialog">
+      <DialogContent className="max-w-none w-screen sm:w-[98vw] h-[100dvh] sm:h-[96dvh] p-3 sm:p-5 flex flex-col" data-testid="route-map-dialog">
         <DialogHeader><DialogTitle className="font-display">{title || "Percorso"}</DialogTitle></DialogHeader>
-        <div className="relative">
-          <div ref={containerRef} className="w-full h-[60vh] rounded-xl overflow-hidden bg-slate-100" data-testid="route-map-canvas" />
+        <div className="relative flex-1 min-h-0">
+          <div ref={containerRef} className="w-full h-full rounded-xl overflow-hidden bg-slate-100" data-testid="route-map-canvas" />
           {status === "error" && <div className="absolute inset-0 flex items-center justify-center text-sm text-slate-500 bg-white/70 rounded-xl">Impossibile caricare il tracciato.</div>}
           {status === "empty" && <div className="absolute inset-0 flex items-center justify-center text-sm text-slate-500 bg-white/70 rounded-xl">Il file non contiene un tracciato valido.</div>}
         </div>

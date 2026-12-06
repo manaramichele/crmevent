@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { trackEvent } from "@/lib/analytics";
 import { startGoogle, googleErrorText } from "@/lib/googleAuth";
 import GoogleLinkPrompt from "@/components/GoogleLinkPrompt";
+import InstallHint from "@/components/InstallHint";
 
 export default function Login() {
   const { setUser, setActingOrg } = useAuth();
@@ -16,6 +17,7 @@ export default function Login() {
   const [mode, setMode] = useState("login"); // login | forgot
   const [form, setForm] = useState({ email: "", password: "" });
   const [loading, setLoading] = useState(false);
+  const [remember, setRemember] = useState(() => window.matchMedia("(pointer: coarse)").matches);
   const ch = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const qs = new URLSearchParams(window.location.search);
   const linkPending = qs.get("google_link") === "1";
@@ -32,7 +34,7 @@ export default function Login() {
         setMode("login");
       } else {
         setActingOrg("", false);
-        const { data } = await api.post("/auth/login", { email: form.email, password: form.password });
+        const { data } = await api.post("/auth/login", { email: form.email, password: form.password, remember });
         setUser(data);
         trackEvent("login", { method: "email" });
         nav(data.needs_org ? "/completa-organizzazione" : "/app");
@@ -86,13 +88,19 @@ export default function Login() {
 
           <form onSubmit={submit} className="space-y-4">
             <div className="space-y-1.5"><Label htmlFor="email">Email</Label>
-              <Input id="email" type="email" data-testid="email-input" value={form.email} onChange={ch("email")} required /></div>
+              <Input id="email" name="email" type="email" autoComplete="username" inputMode="email" autoCapitalize="none" data-testid="email-input" value={form.email} onChange={ch("email")} required /></div>
             {mode !== "forgot" && (
               <div className="space-y-1.5">
                 <div className="flex justify-between items-center"><Label htmlFor="password">Password</Label>
                   {mode === "login" && <button type="button" onClick={() => setMode("forgot")} data-testid="forgot-link" className="text-xs text-tiffany-active hover:underline">Password dimenticata?</button>}
                 </div>
-                <Input id="password" type="password" data-testid="password-input" value={form.password} onChange={ch("password")} required /></div>
+                <Input id="password" name="password" type="password" autoComplete="current-password" data-testid="password-input" value={form.password} onChange={ch("password")} required /></div>
+            )}
+            {mode === "login" && (
+              <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer select-none">
+                <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="h-4 w-4 rounded border-slate-300 accent-teal-600" data-testid="remember-checkbox" />
+                Mantieni l'accesso su questo dispositivo
+              </label>
             )}
             <Button type="submit" disabled={loading} data-testid="submit-auth-button"
               className="w-full h-11 bg-tiffany hover:bg-tiffany-hover text-slate-900 font-semibold shadow-sm transition-all active:scale-[0.98]">
@@ -105,6 +113,7 @@ export default function Login() {
               <button onClick={() => setMode("login")} className="text-tiffany-active font-semibold hover:underline">Torna al login</button>
             ) : (<>Non hai un account? <Link to="/registrati" data-testid="go-register" className="text-tiffany-active font-semibold hover:underline">Prova CRMEvent gratis</Link></>)}
           </p>
+          <InstallHint className="mt-6 justify-center" />
         </div>
       </div>
     </div>

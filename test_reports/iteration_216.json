@@ -1,0 +1,15 @@
+{
+  "summary": "Hospitality (Ospitalità & Pasti) end-to-end validation for CRMEvent. Ran the provided seed-based backend suite (hosp_seed.py test): 61/61 PASS covering auto-creation of mirror lodgings, per-occupant dates + nights grammar ('1 notte'/'2 notti'), move/unlink/edit, date clearing from Camere and from the person sheet, departure<=arrival rejection, Multipla capacity (posti letto + per-night overbooking), legacy sync banner (preview, no invented dates, no duplicates, discordant protection), XLSX/PDF exports (Occupanti/Camere/Strutture/Per notte), personal area (vol-ospitalita) showing roommate names without their dates, live briefing updates, meals untouched, and cross-org/other-event isolation. Also independently verified: UI Camere tab (rooms-panel, room-title, hosp-export-xlsx/pdf, hosp-sync-banner->hosp-sync-open->hosp-sync-dialog), that clearing both date inputs on Camere tab triggers 'Date da completare' + warning banner (save on change, no submit button), mobile 390x844 layout of the Camere tab renders cleanly (no overflow), XLSX downloaded via API has all 4 sheets with correct headers and no '1 notti' string, PDF renders, and cross-org access to /hospitality, /hospitality/export, /hospitality/sync-preview correctly returns 404 for hosptest.admin2. Seed was reset and 'python3 tests/hosp_seed.py clean' was executed at the end.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/hosp_seed.py"],
+  "action_items": [],
+  "critical_code_review_comments": [],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (61/61 seed suite + manual XLSX/PDF/isolation checks)", "frontend": "100% on checks performed (Camere tab, sync banner/dialog, date clearing, mobile layout, personal area wiring)"},
+  "test_credentials": "hosptest.admin@example.com / HospTest2026! ; hosptest.bianchi@example.com / HospTest2026! ; hosptest.admin2@example.com / HospTest2026!",
+  "seed_data_creation": "Used hosp_seed.py seed (org_hosptest/org_hosptest2, event ev_hosptest, structures Hotel Test/Albergo Due, 6 people, legacy Gialli/201 w/ Blu as occupant, 1 cena for Rossi). Cleaned at end with hosp_seed.py clean.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "hosp_seed.py 'test' is the exhaustive suite (61 scenarios). It mutates data; always re-seed before UI testing and run clean at the end. Only org_hosptest/org_hosptest2 data is touched. Multipla-only testids: room-capacity-input appears only for tipologia=Multipla rooms (Doppia room 201 in the seed has none, which is correct). Camere tab date inputs save on change (no save button) and take yyyy-mm-dd. Published briefing 'Storico' snapshots are intentionally static."
+}

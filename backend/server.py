@@ -68,6 +68,7 @@ import referenti_integrazione
 import gcal_availability
 import privacy_consent
 import contracts
+import hospitality_rooms
 import pipeline_seed_sports
 import demo_booking
 import demo_slots
@@ -139,13 +140,13 @@ def verify_password(pw: str, hashed: str) -> bool:
         return False
 
 
-def create_access_token(user_id: str, email: str) -> str:
+def create_access_token(user_id: str, email: str, days: int = 7) -> str:
     payload = {"sub": user_id, "email": email, "type": "access",
-               "exp": datetime.now(timezone.utc) + timedelta(days=7)}
+               "exp": datetime.now(timezone.utc) + timedelta(days=days)}
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALG)
 
 
-def set_auth_cookie(response: Response, name: str, value: str, max_age: int):
+def set_auth_cookie(response: Response, name: str, value: str, max_age: Optional[int]):
     response.set_cookie(key=name, value=value, httponly=True, secure=True,
                         samesite="none", max_age=max_age, path="/")
 
@@ -684,6 +685,7 @@ class RegisterIn(BaseModel):
 class LoginIn(BaseModel):
     email: EmailStr
     password: str
+    remember: bool = False  # Mantieni l'accesso: 30 giorni; altrimenti cookie di sessione
 
 
 class ChangePwIn(BaseModel):
@@ -963,8 +965,8 @@ async def login(body: LoginIn, response: Response):
         raise HTTPException(status_code=401, detail="Credenziali non valide")
     if user.get("active") is False:
         raise HTTPException(status_code=403, detail="Accesso disabilitato")
-    token = create_access_token(user["user_id"], email)
-    set_auth_cookie(response, "access_token", token, 7 * 24 * 3600)
+    token = create_access_token(user["user_id"], email, 30 if body.remember else 7)
+    set_auth_cookie(response, "access_token", token, 30 * 24 * 3600 if body.remember else None)
     response.delete_cookie("session_token", path="/", secure=True, samesite="none")
     await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"last_login_at": now_iso()}})
     BRT["track"]("login_completed", user["user_id"], user.get("org_id"), {"method": "password"})
@@ -1328,7 +1330,9 @@ class EventMap(BaseModel):
     google_maps_url: Optional[str] = None
     team_id: Optional[str] = None
     area: Optional[str] = None
-    note: Optional[str] = None
+    note: Optional[str] = None  # note operative
+    nel_briefing: Optional[bool] = None  # assente = inserito (percorsi già esistenti)
+    visibilita: Optional[str] = None  # tutti | team (solo il Team collegato)
 
 
 class Activity(BaseModel):
@@ -1365,6 +1369,7 @@ class Lodging(BaseModel):  # collection: lodgings — pernottamento (persona <->
     check_in: Optional[str] = None
     check_out: Optional[str] = None
     tipo_camera: Optional[str] = None  # singola/doppia/tripla/multipla
+    posti_letto: Optional[int] = None  # solo camere multiple: capienza effettiva
     numero_camera: Optional[str] = None  # stessa struttura + stesso numero = stessa camera (date per persona)
     compagni_camera: Optional[str] = None
     occupanti: Optional[List[dict]] = None  # [{persona_id|None, nome}] — occupanti della camera (multi)
@@ -1515,7 +1520,8 @@ def _briefing_lodgings(lodgings: list, persons: dict) -> list:
         room = st["_rooms"].setdefault(num.lower(), {"numero": num or None, "tipo_camera": None, "ospiti": []})
         room["tipo_camera"] = room["tipo_camera"] or l.get("tipo_camera")
         room["ospiti"].append({"nome": p.get("nome"), "cognome": p.get("cognome"),
-                               "check_in": l.get("check_in"), "check_out": l.get("check_out")})
+                               "check_in": l.get("check_in"), "check_out": l.get("check_out"),
+                               "notti": hospitality_rooms.nights(l.get("check_in"), l.get("check_out"))})
         st["_seen"].add((num.lower(), l["persona_id"]))
         # Ospiti esterni (non in anagrafica) indicati come occupanti: stesse date della prenotazione
         if num:
@@ -1523,7 +1529,8 @@ def _briefing_lodgings(lodgings: list, persons: dict) -> list:
                 if not o.get("persona_id") and o.get("nome") and (num.lower(), "ext:" + o["nome"].lower()) not in st["_seen"]:
                     st["_seen"].add((num.lower(), "ext:" + o["nome"].lower()))
                     room["ospiti"].append({"nome": o["nome"], "cognome": "", "esterno": True,
-                                           "check_in": l.get("check_in"), "check_out": l.get("check_out")})
+                                           "check_in": o.get("check_in"), "check_out": o.get("check_out"),
+                                           "notti": hospitality_rooms.nights(o.get("check_in"), o.get("check_out"))})
     out = []
     for st in sorted(structs.values(), key=lambda x: x["nome"].lower()):
         rooms = st.pop("_rooms")
@@ -1640,7 +1647,13 @@ def crud_routes(path, coll, model, org_scoped=True):
                 if await db.staff.find_one({"org_id": user["org_id"], "persona_id": data.get("persona_id"), "evento_id": data.get("evento_id"), "categoria": data.get("categoria") or "staff"}, {"_id": 1}):
                     raise HTTPException(status_code=409, detail="La persona è già associata a questo evento con lo stesso ruolo")
             await _assert_refs_in_org(user["org_id"], data)
+        if coll == "lodgings":
+            hospitality_rooms.check_dates(data.get("check_in"), data.get("check_out"))
         doc = await _create(coll, data)
+        if coll == "lodgings":
+            await HOSP["after_save"](user, doc, data.get("occupanti"))
+            if data.get("posti_letto"):
+                await HOSP["set_capacity"](user["org_id"], doc, data["posti_letto"])
         try:
             await BRT["on_created"](user, coll, user["org_id"])
         except Exception as e:  # noqa: BLE001
@@ -1662,6 +1675,9 @@ def crud_routes(path, coll, model, org_scoped=True):
     async def _u(item_id: str, body: upd_model, user: dict = Depends(require_admin)):
         clean = {k: v for k, v in TN.normalize_fields(coll, body.model_dump(exclude_unset=True)).items() if v is not None}
         clean["updated_at"] = now_iso()
+        if coll == "lodgings":  # le date si possono anche svuotare dalla scheda
+            sent = body.model_dump(exclude_unset=True)
+            clean.update({f: None for f in ("check_in", "check_out") if f in sent and not sent[f]})
         await _assert_org_operational(user["org_id"])
         _assert_ev_allowed(user, clean.get("evento_id"))
         await _assert_refs_in_org(user["org_id"], clean)
@@ -1688,9 +1704,16 @@ def crud_routes(path, coll, model, org_scoped=True):
         old_ev = None
         if coll == "events":
             old_ev = await db[coll].find_one(oq(user, id=item_id), {"_id": 0, "data_inizio": 1, "data_fine": 1})
+        old_lod = await db.lodgings.find_one(oq(user, id=item_id), {"_id": 0}) if coll == "lodgings" else None
+        if old_lod:
+            hospitality_rooms.check_dates(clean.get("check_in", old_lod.get("check_in")), clean.get("check_out", old_lod.get("check_out")))
         res = await db[coll].update_one(oq(user, id=item_id), {"$set": clean})
         if res.matched_count == 0:
             raise HTTPException(status_code=404, detail="Elemento non trovato")
+        if old_lod:
+            await HOSP["after_save"](user, await db.lodgings.find_one(oq(user, id=item_id), {"_id": 0}), clean.get("occupanti"), hospitality_rooms.room_key(old_lod))
+            if clean.get("posti_letto"):
+                await HOSP["set_capacity"](user["org_id"], await db.lodgings.find_one(oq(user, id=item_id), {"_id": 0}), clean["posti_letto"])
         if coll == "teams" and clean.get("nome"):
             await db.staff.update_many(oq(user, team_id=item_id, mansione_auto=True), {"$set": {"ruolo": clean["nome"]}})
         if coll == "events" and old_ev and ("data_inizio" in clean or "data_fine" in clean):
@@ -1716,6 +1739,10 @@ def crud_routes(path, coll, model, org_scoped=True):
             await db.shifts.update_many(oq(user, team_id=item_id), {"$set": {"team_id": ""}})
         return {"ok": True}
 
+
+HOSP = hospitality_rooms.build(db, {"require_admin": require_admin, "oq": oq, "assert_ev": _assert_ev_allowed, "audit": lambda *a, **k: record_audit(*a, **k),
+                                     "attach_structures": lambda *a: _attach_structures(*a)})
+app.include_router(HOSP["router"])
 
 crud_routes("events", "events", Event)
 crud_routes("companies", "companies", Company)
@@ -1809,8 +1836,13 @@ async def lodgings_bulk(b: BulkAssignIn, admin: dict = Depends(require_admin)):
     if not persons:
         raise HTTPException(status_code=400, detail="Nessuna persona selezionata")
     gid = new_id()
+    hospitality_rooms.check_dates(b.data.get("check_in"), b.data.get("check_out"))
     for pid in persons:
-        await _create("lodgings", {**b.data, "org_id": admin["org_id"], "evento_id": b.evento_id, "persona_id": pid, "gruppo_id": gid})
+        if b.data.get("numero_camera") and await db.lodgings.find_one({"org_id": admin["org_id"], "evento_id": b.evento_id, "persona_id": pid,
+                                                                       "numero_camera": b.data["numero_camera"], "struttura_id": b.data.get("struttura_id")}, {"_id": 1}):
+            continue  # già in questa camera: nessun doppione
+        doc = await _create("lodgings", {**b.data, "occupanti": [], "org_id": admin["org_id"], "evento_id": b.evento_id, "persona_id": pid, "gruppo_id": gid})
+        await HOSP["after_save"](admin, doc, None)
     return {"ok": True, "gruppo_id": gid, "count": len(persons)}
 
 
@@ -1902,6 +1934,8 @@ async def event_hospitality(event_id: str, admin: dict = Depends(require_admin))
             for f in COST_FIELDS:
                 x.pop(f, None)
     await _attach_structures(lodgings + meals, admin["org_id"])
+    _pmap = {p["id"]: p for p in await db.persons.find(oq(admin, id={"$in": [x["persona_id"] for x in lodgings]}), {"_id": 0, "id": 1, "nome": 1, "cognome": 1}).to_list(5000)}
+    camere = hospitality_rooms.decorate(lodgings, _pmap)
     teams = {t["id"]: t for t in await db.teams.find(oq(admin, evento_id=event_id), {"_id": 0}).to_list(1000)}
     lod_by, meal_by = {}, {}
     for l in lodgings:
@@ -1955,13 +1989,13 @@ async def event_hospitality(event_id: str, admin: dict = Depends(require_admin))
     summary = {
         "persone_gestite": len([1 for x in persons if x["lodgings"] or x["meals"]]),
         "persone_totali": len(persons),
-        "pernottamenti": len(lodgings), "camere": len(lodgings),
+        "pernottamenti": len(lodgings), "camere": len(lodgings), "date_da_completare": len([x for x in lodgings if x.get("date_mancanti")]),
         "colazioni": _c("colazione"), "pranzi": _c("pranzo"), "cene": _c("cena"),
         "servizi_da_definire": servizi_da_def,
         "senza_sistemazione": senza_sist,
     }
     return {"event": event, "persons": persons, "lodgings": lodgings, "meals": meals,
-            "summary": summary, "rooms": _compute_rooms(lodgings), "can_view_costs": can_costs}
+            "summary": summary, "rooms": _compute_rooms(lodgings), "camere": camere, "can_view_costs": can_costs}
 
 
 class CopyServicesIn(BaseModel):
@@ -4267,6 +4301,8 @@ async def my_event_detail(event_id: str, user: dict = Depends(get_current_user))
         if lp:
             leader = {"nome": lp.get("nome"), "cognome": lp.get("cognome"), "foto_url": lp.get("foto_url")}
     maps = await db.event_maps.find({"evento_id": event_id, "org_id": oid}, {"_id": 0}).to_list(200)
+    my_teams = set(await db.staff.distinct("team_id", {"persona_id": pid, "evento_id": event_id, "org_id": oid})) - {None, ""}
+    maps = [m for m in maps if m.get("nel_briefing") is not False and (m.get("visibilita") != "team" or m.get("team_id") in my_teams)]
     prio = [m for m in maps if m.get("team_id") == presence.get("team_id") or m.get("area") == presence.get("area")]
     others = [m for m in maps if m not in prio]
     # Ospitalità e pasti: SOLO le assegnazioni di questa persona. I campi economici/amministrativi
@@ -4289,6 +4325,16 @@ async def my_event_detail(event_id: str, user: dict = Depends(get_current_user))
         for f in _STAFF_HIDE:
             x.pop(f, None)
     await _attach_structures(my_lodgings + my_meals, oid)
+    if my_lodgings:  # compagni di camera ricavati dalla camera (fonte unica: pernottamenti)
+        ev_lod = await db.lodgings.find({"evento_id": event_id, "org_id": oid}, {"_id": 0}).to_list(5000)
+        pm = {p["id"]: p for p in await db.persons.find({"org_id": oid, "id": {"$in": [x["persona_id"] for x in ev_lod]}}, {"_id": 0, "id": 1, "nome": 1, "cognome": 1}).to_list(5000)}
+        hospitality_rooms.decorate(ev_lod, pm)
+        dec = {x["id"]: x for x in ev_lod}
+        for x in my_lodgings:
+            x["compagni_camera"] = (dec.get(x["id"]) or {}).get("compagni_camera")
+            x["notti"] = (dec.get(x["id"]) or {}).get("notti")
+            x["date_mancanti"] = x["notti"] is None
+            x.pop("occupanti", None)
     my_meals.sort(key=lambda m: ((m.get("data") or ""), (m.get("orario") or "")))
     return {"event": event, "presence": presence, "team": team,
             "team_leader": leader, "colleagues": colleagues, "maps": prio + others,
@@ -6441,7 +6487,7 @@ async def _build_briefing(event_id: str, org_id: str) -> dict:
     persons = {p["id"]: p for p in await db.persons.find({"org_id": org_id}, {"_id": 0}).to_list(10000)}
     teams = await db.teams.find({"evento_id": event_id, "org_id": org_id}, {"_id": 0}).to_list(1000)
     links = await db.staff.find({"evento_id": event_id, "org_id": org_id}, {"_id": 0}).to_list(5000)
-    maps = await db.event_maps.find({"evento_id": event_id, "org_id": org_id}, {"_id": 0}).to_list(1000)
+    maps = await db.event_maps.find({"evento_id": event_id, "org_id": org_id, "nel_briefing": {"$ne": False}}, {"_id": 0}).to_list(1000)
     lodgings = await db.lodgings.find({"evento_id": event_id, "org_id": org_id}, {"_id": 0}).to_list(5000)
     meals = await db.meals.find({"evento_id": event_id, "org_id": org_id}, {"_id": 0}).to_list(20000)
     _normalize_meals(meals)
@@ -6450,6 +6496,8 @@ async def _build_briefing(event_id: str, org_id: str) -> dict:
     companies = {c["id"]: c for c in await db.companies.find({"org_id": org_id}, {"_id": 0}).to_list(10000)}
 
     team_map = {t["id"]: t for t in teams}
+    for m in maps:
+        m["team_nome"] = team_map.get(m.get("team_id"), {}).get("nome") if m.get("visibilita") == "team" else None
 
     def pfull(pid):
         p = persons.get(pid)

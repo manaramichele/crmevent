@@ -9,6 +9,7 @@ import StructureSelect from "@/components/StructureSelect";
 import MapsLink from "@/components/MapsLink";
 import { useAuth } from "@/context/AuthContext";
 import { useSearchParams } from "react-router-dom";
+import { RoomsPanel, SyncBanner, nottiLabel } from "@/components/hospitality/RoomsPanel";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -247,11 +248,12 @@ function LodgingForm({ form, set, canCosts, people = [], excludeId }) {
       </Field>
       <SelectField label="Tipologia struttura" value={form.tipo_struttura} onChange={(v) => set("tipo_struttura", v)} options={TIPO_STRUTTURA} testid="lodging-tipo" />
       <Field label="Indirizzo" full><Input value={form.indirizzo || ""} onChange={(e) => set("indirizzo", e.target.value)} /></Field>
-      <Field label="Check-in"><Input type="date" value={form.check_in || ""} onChange={(e) => set("check_in", e.target.value)} data-testid="lodging-checkin" /></Field>
-      <Field label="Check-out"><Input type="date" value={form.check_out || ""} onChange={(e) => set("check_out", e.target.value)} data-testid="lodging-checkout" /></Field>
+      <Field label="Data di arrivo"><Input type="date" value={form.check_in || ""} onChange={(e) => set("check_in", e.target.value)} data-testid="lodging-checkin" /></Field>
+      <Field label="Data di partenza"><Input type="date" value={form.check_out || ""} onChange={(e) => set("check_out", e.target.value)} data-testid="lodging-checkout" /></Field>
       <SelectField label="Tipologia camera" value={form.tipo_camera} onChange={(v) => set("tipo_camera", v)} options={TIPO_CAMERA} testid="lodging-camera" />
+      {form.tipo_camera === "multipla" && <Field label="Posti letto (camera multipla)"><Input type="number" min="1" max="100" value={form.posti_letto ?? ""} onChange={(e) => set("posti_letto", e.target.value === "" ? null : Number(e.target.value))} data-testid="lodging-posti-letto" /></Field>}
       <Field label="Numero camera"><Input value={form.numero_camera || ""} onChange={(e) => set("numero_camera", e.target.value)} placeholder="Es. 101" data-testid="lodging-numero-camera" /></Field>
-      <p className="sm:col-span-2 -mt-1 text-[11px] text-slate-400">Stessa struttura + stesso numero camera = stessa camera nel Briefing. Check-in e check-out restano di ogni singola persona.</p>
+      <p className="sm:col-span-2 -mt-1 text-[11px] text-slate-400">Stessa struttura + stesso numero camera = stessa camera. Arrivo e partenza sono di ogni singola persona: gli occupanti aggiunti qui ricevono automaticamente la stessa camera nella propria scheda, con le proprie date da completare.</p>
       <Field label="Occupanti della camera" full><OccupantiSelect people={people} excludeId={excludeId} value={form.occupanti || []} onChange={(v) => set("occupanti", v)} /></Field>
       <Field label="Codice prenotazione"><Input value={form.codice_prenotazione || ""} onChange={(e) => set("codice_prenotazione", e.target.value)} /></Field>
       <SelectField label="A carico di" value={form.a_carico_di} onChange={(v) => set("a_carico_di", v)} options={CARICO} testid="lodging-carico" />
@@ -323,6 +325,7 @@ function PersonPlanDialog({ person, eventId, canCosts, people = [], open, onOpen
 
   const saveLodging = async () => {
     try {
+        if (editL.check_in && editL.check_out && editL.check_out <= editL.check_in) return toast.error("La data di partenza deve essere successiva alla data di arrivo");
       const body = { ...editL, occupanti: editL.occupanti || [], compagni_camera: (editL.occupanti || []).map((o) => o.nome).join(", "), evento_id: eventId, persona_id: person.persona_id };
       if (editL.id) await api.put(`/lodgings/${editL.id}`, body); else await api.post("/lodgings", body);
       toast.success("Pernottamento salvato"); setEditL(null); onChanged();
@@ -401,7 +404,8 @@ function PersonPlanDialog({ person, eventId, canCosts, people = [], open, onOpen
               <div key={l.id} className="border border-slate-200 rounded-lg px-3 py-2.5 flex items-start justify-between" data-testid={`lodging-row-${l.id}`}>
                 <div className="text-sm">
                   <div className="font-medium text-slate-800">{l.struttura_nome || "Struttura da definire"}{l.tipo_struttura ? ` · ${TIPO_STRUTTURA[l.tipo_struttura]}` : ""}</div>
-                  <div className="text-xs text-slate-500">{[l.check_in && `in ${l.check_in}`, l.check_out && `out ${l.check_out}`, l.numero_camera && `camera ${l.numero_camera}`, l.tipo_camera && TIPO_CAMERA[l.tipo_camera], l.compagni_camera].filter(Boolean).join(" · ") || "—"}</div>
+                  <div className="text-xs text-slate-500">{[l.check_in && `arrivo ${l.check_in.split("-").reverse().join("/")}`, l.check_out && `partenza ${l.check_out.split("-").reverse().join("/")}`, l.numero_camera && `camera ${l.numero_camera}`, l.tipo_camera && TIPO_CAMERA[l.tipo_camera], nottiLabel(l.notti), l.compagni_camera && `con ${l.compagni_camera}`].filter(Boolean).join(" · ") || "—"}
+                    {l.date_mancanti && <span className="ml-2"><StatusBadge color="orange" data-testid={`lodging-missing-dates-${l.id}`}>Date da completare</StatusBadge></span>}</div>
                   {l.struttura?.indirizzo && <div className="text-xs text-slate-400">{[l.struttura.indirizzo, l.struttura.citta].filter(Boolean).join(", ")}</div>}
                   {l.struttura?.google_maps_url && <div className="text-xs mt-0.5"><MapsLink url={l.struttura.google_maps_url} testid={`lod-maps-${l.id}`} /></div>}
                   <div className="text-xs mt-0.5"><StatusBadge color={l.a_carico_di === "da_definire" || !l.a_carico_di ? "orange" : "tiffany"}>{CARICO[l.a_carico_di] || "A carico: da definire"}</StatusBadge>{canCosts && l.costo != null && <span className="ml-2 text-slate-500">€ {l.costo}{l.stato_pagamento ? ` · ${PAY_STATE[l.stato_pagamento]}` : ""}</span>}</div>
@@ -635,14 +639,17 @@ export default function Hospitality() {
 
   useEffect(() => { if (!eventId && events.length) { const q = sp.get("evento"); setEventId(q && events.find((e) => e.id === q) ? q : events[0].id); } }, [events, eventId, sp]);
 
-  const load = useCallback(async () => {
+  const [ver, setVer] = useState(0);
+  const load = useCallback(async (silent) => {
     if (!eventId) return;
-    setLoading(true);
+    setVer((v) => v + 1);
+    if (silent !== true) setLoading(true);
     try { const { data } = await api.get(`/events/${eventId}/hospitality`); setData(data); }
     catch (e) { toast.error(formatApiError(e.response?.data?.detail)); }
     finally { setLoading(false); }
   }, [eventId]);
   useEffect(() => { load(); }, [load]);
+  const reload = useCallback(() => load(true), [load]);
 
   const eventTeams = useMemo(() => teams.filter((t) => t.evento_id === eventId), [teams, eventId]);
   const days = useMemo(() => {
@@ -707,10 +714,12 @@ export default function Hospitality() {
         <>
           <Summary s={data.summary} />
           <RoomsSummary rooms={data.rooms} />
+          <SyncBanner eventId={eventId} version={ver} onDone={reload} />
           <Tabs defaultValue="persona">
             <TabsList className="mb-4 flex-wrap h-auto">
               <TabsTrigger value="persona" data-testid="view-persona"><Users className="w-4 h-4 mr-1" />Per persona</TabsTrigger>
               <TabsTrigger value="giorno" data-testid="view-giorno"><CalendarDays className="w-4 h-4 mr-1" />Per giorno</TabsTrigger>
+              <TabsTrigger value="camere" data-testid="view-camere"><BedDouble className="w-4 h-4 mr-1" />Camere{data.summary.date_da_completare ? <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-800" data-testid="camere-missing-count">{data.summary.date_da_completare}</span> : null}</TabsTrigger>
               <TabsTrigger value="struttura" data-testid="view-struttura"><Building2 className="w-4 h-4 mr-1" />Per struttura/servizio</TabsTrigger>
             </TabsList>
 
@@ -785,6 +794,8 @@ export default function Hospitality() {
               )}
             </TabsContent>
 
+            <TabsContent value="camere"><RoomsPanel rooms={data.camere || []} persons={persons} onChanged={reload} eventId={eventId} /></TabsContent>
+
             <TabsContent value="struttura">
               {data.rooms?.per_struttura?.length > 0 && (
                 <div className="mb-4 bg-white border border-slate-200 rounded-xl p-4" data-testid="rooms-by-structure">
@@ -818,8 +829,8 @@ export default function Hospitality() {
         </>
       )}
 
-      {selectedPerson && <PersonPlanDialog person={selectedPerson} eventId={eventId} canCosts={canCosts} people={persons} open={!!openPerson} onOpenChange={(o) => !o && setOpenPerson(null)} onChanged={load} />}
-      <BulkAssignDialog eventId={eventId} persons={persons} teams={eventTeams} canCosts={canCosts} open={bulkOpen} onOpenChange={setBulkOpen} onDone={load} />
+      {selectedPerson && <PersonPlanDialog person={selectedPerson} eventId={eventId} canCosts={canCosts} people={persons} open={!!openPerson} onOpenChange={(o) => !o && setOpenPerson(null)} onChanged={reload} />}
+      <BulkAssignDialog eventId={eventId} persons={persons} teams={eventTeams} canCosts={canCosts} open={bulkOpen} onOpenChange={setBulkOpen} onDone={reload} />
       <StructuresManager open={structOpen} onOpenChange={setStructOpen} />
     </div>
   );

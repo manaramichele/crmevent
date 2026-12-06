@@ -15,6 +15,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import MapsLink from "@/components/MapsLink";
+import InstallHint from "@/components/InstallHint";
+import { RouteCard } from "@/components/routes/RouteCard";
 import {
   ArrowLeft, RefreshCw, FileDown, History, Presentation, CheckCircle2, AlertTriangle,
   Users, Map as MapIcon, CalendarClock, Utensils, Shield, UploadCloud,
@@ -175,24 +177,12 @@ function BriefingBody({ data }) {
       </Section>
 
       <Section id="maps" icon={MapIcon} title="Mappe & percorsi" count={sections.maps.length}>
-        {sections.maps.length === 0 ? <Empty text="Nessuna mappa o percorso caricato." /> : (
-          <div className="grid gap-4 md:grid-cols-2">
+        {sections.maps.length === 0 ? <Empty text="Nessun percorso inserito nel Briefing." /> : (
+          <div className="grid gap-4 md:grid-cols-2 print:grid-cols-2">
             {sections.maps.map((m) => (
-              <div key={m.id} className="border border-slate-200 rounded-lg overflow-hidden" data-testid={`briefing-map-${m.id}`}>
-                {m.immagine_url && <img src={fileUrl(m.immagine_url)} alt={m.nome} className="w-full h-40 object-cover" />}
-                <div className="p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="font-semibold text-slate-800">{m.nome}</div>
-                    {m.distanza != null && m.distanza !== "" && <StatusBadge color="tiffany">{m.distanza} km</StatusBadge>}
-                  </div>
-                  {m.tipologia && <StatusBadge color="gray">{m.tipologia}</StatusBadge>}
-                  {m.descrizione && <p className="text-xs text-slate-500 mt-1">{m.descrizione}</p>}
-                  <div className="flex flex-wrap gap-2 mt-2 text-xs">
-                    {m.google_maps_url && <a href={m.google_maps_url} target="_blank" rel="noreferrer" className="text-tiffany-active hover:underline">Google Maps</a>}
-                    {m.gpx_url && <a href={fileUrl(m.gpx_url)} target="_blank" rel="noreferrer" className="text-tiffany-active hover:underline">GPX</a>}
-                    {m.pdf_url && <a href={fileUrl(m.pdf_url)} target="_blank" rel="noreferrer" className="text-tiffany-active hover:underline">PDF</a>}
-                  </div>
-                </div>
+              <div key={m.id} data-testid={`briefing-map-${m.id}`}>
+                <RouteCard m={m} eventId={event.id} printQr />
+                {m.team_nome && <div className="mt-1 text-xs text-slate-500 no-print">Visibile solo al Team: {m.team_nome}</div>}
               </div>
             ))}
           </div>
@@ -360,7 +350,7 @@ function MealsList({ days }) {
 const Guest = ({ o }) => (
   <div className="text-sm text-slate-700" data-testid="briefing-guest">
     <span className="font-medium">{`${o.cognome || ""} ${o.nome || ""}`.trim()}</span>
-    <span className="text-slate-500"> · check-in {ddmm(o.check_in)} · check-out {ddmm(o.check_out)}</span>
+    <span className="text-slate-500"> · check-in {ddmm(o.check_in)} · check-out {ddmm(o.check_out)}{o.notti != null ? ` · ${o.notti === 1 ? "1 notte" : `${o.notti} notti`}` : ""}</span>
     {o.esterno && <span className="text-xs text-slate-400"> (esterno)</span>}
   </div>
 );
@@ -515,6 +505,8 @@ export default function Briefing() {
           {!viewing && <Button size="sm" className="bg-tiffany hover:bg-tiffany-hover text-slate-900 font-semibold" onClick={() => setShowPublish(true)} data-testid="briefing-publish-btn"><UploadCloud className="w-4 h-4 mr-1.5" />Pubblica versione</Button>}
         </div>
       </div>
+
+      <InstallHint className="mb-3" />
 
       {/* Mode banner */}
       {viewing ? (

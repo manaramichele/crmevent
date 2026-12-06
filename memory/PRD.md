@@ -1225,3 +1225,27 @@ Richiesta utente: nuovo modello commerciale a 3 abbonamenti (BRONZE €19/€182
 - `/profilo` (Profile.jsx): solo dati personali in sola lettura (nome, email, telefono) + Google Calendar. `/account-sicurezza` (AccountSecurity.jsx): Dati dell'organizzazione (sola lettura da billing, link a modifica), Sicurezza (password), NDA, DPA. `/abbonamento` (SubscriptionPage.jsx): sezione abbonamento invariata + Servizi aggiuntivi.
 - Vecchi link (`/profilo?tab=abbonamento|crediti|servizi|nda|dpa`, `/account`) reindirizzati mantenendo i parametri. `public_user` ora espone `telefono`.
 - NDA lasciato: modello 1.0 in bozza, funzione disattivata (la pubblica il titolare dal Super Admin).
+
+## Ospitalità: camere, occupanti e date individuali (2026-12-06, solo sviluppo)
+- Fonte unica: `lodgings` (un pernottamento per persona con le proprie date). Camera = struttura + numero camera (o `camera_ref` se senza numero). `occupanti` salvato contiene solo gli esterni; gli occupanti-persona sono ricavati dalla camera.
+- `backend/hospitality_rooms.py`: after_save su POST/PUT /lodgings e bulk (crea/collega il pernottamento degli occupanti, senza date; attiva servizio ospitalità; mai pasti), `/api/hospitality/rooms/{dates,add,move,unlink}`, `/api/events/{id}/hospitality/sync-preview|sync-apply` (dati pregressi: riepilogo, conferma, discordanti mai modificati). Validazione partenza > arrivo. Capienza per notte (singola 1, doppia 2, tripla 3; multipla non verificata).
+- Frontend: `components/hospitality/RoomsPanel.jsx` (linguetta «Camere» + avviso di sincronizzazione) in `Hospitality.jsx`; etichette Arrivo/Partenza, notti e «Date da completare» nella scheda persona.
+- Test: `backend/tests/hosp_seed.py` (31/31) + verifica visiva desktop/mobile. Testing agent non eseguito. Aruba non toccata.
+
+## Ospitalità: completamento (2026-12-06, solo sviluppo)
+- Camere multiple: `lodgings.posti_letto` (stesso valore su tutta la camera), `PUT /api/hospitality/rooms/capacity`, campo anche nel modulo pernottamento; capienza per notte come le altre tipologie.
+- Date svuotabili anche dalla scheda persona (PUT /lodgings accetta check_in/check_out vuoti).
+- «Briefing individuale» = pagina evento dell'Area personale (`/evento/:id`, «La mia ospitalità»): struttura, indirizzo, camera, tipologia, nomi altri occupanti (senza date), arrivo, partenza, notti, sempre live. Nessun link pubblico (scelta utente). Versioni pubblicate del Briefing evento = fotografie statiche (scelta utente).
+- Briefing evento: notti per ospite; gli esterni non ereditano più le date del titolare.
+- Nuovo: `GET /api/events/{id}/hospitality/export?format=xlsx|pdf` (`backend/hospitality_export.py`), pulsanti nella linguetta «Camere». Riepiloghi: occupanti, camere, strutture, per notte.
+- «1 notte / N notti» ovunque.
+- Test: `tests/hosp_seed.py` 61/61, testing agent `test_reports/iteration_216.json` (nessun problema). Dati di prova rimossi. Nessun salvataggio GitHub, Aruba non toccata.
+
+## Briefing percorsi, PWA e accesso da smartphone (2026-12-06, solo sviluppo)
+- Percorsi (`event_maps`): nuovi campi `nel_briefing` (assente = inserito), `visibilita` (tutti|team) + `team_id`, `note` = note operative; modulo in `Events.jsx` (MapsDialog). GPX facoltativo, link Google Maps facoltativo.
+- `components/routes/RouteCard.jsx`: scheda percorso con anteprima statica leggera (tile OpenStreetMap + tracciato SVG, P/A, waypoint), pulsanti Apri mappa (RouteMapDialog a schermo intero), Apri in Google Maps, Scarica GPX; in stampa QR + link (Google Maps se presente, altrimenti `/evento/:id?percorso=:mapId`, con login). Usata in Briefing.jsx e VolunteerEvent.jsx. Nessuna API Google (scelta utente).
+- Backend: `_build_briefing` esclude `nel_briefing=false`; `/me/events/{id}` filtra per nel_briefing e Team.
+- PWA: manifest (id/start_url `/app`, icone any 192/512 + `icon-maskable-512.png`), meta Apple; NESSUN service worker/cache offline (scelta utente); controllo nuova versione al rientro dopo 30 min in background (`index.js`, solo build di produzione).
+- `components/InstallHint.jsx` («Aggiungi CRMEvent alla schermata Home») in Login, VolunteerLayout, MyEvents, Briefing.
+- Login: autocomplete username/current-password, «Mantieni l'accesso» (`remember`: 30 giorni; altrimenti cookie di sessione). Google login invariato (7 giorni).
+- Test: `tests/routes_seed.py` 21/21, `tests/hosp_seed.py` 61/61, testing agent `iteration_217.json` (nessun problema). Non provato su dispositivi reali. Ruoli Collaboratore/Amministratore e link personale event_user non provati in questa iterazione (codice non toccato).
