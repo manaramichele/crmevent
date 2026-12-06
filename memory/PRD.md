@@ -1277,3 +1277,20 @@ Richiesta utente: nuovo modello commerciale a 3 abbonamenti (BRONZE €19/€182
 - Mail Staff/Volontari: riquadro Incarico/Incarichi (anteprima con `person_id`). Nessun invio automatico.
 - Test: `tests/incarichi_seed.py` 23/23, regressioni 132/132, testing agent `iteration_220.json` (1 difetto elenco già corretto e riverificato).
 - Non coperto: Utenti con solo link personale (event_user: incarico testo libero), link Google Maps del luogo di ritrovo, PDF elenco Staff/Team non verificati nel contenuto.
+
+## Mail link generico, disponibilità, visibilità Briefing, Colazione, duplicati (2026-12-06, solo sviluppo)
+- Mail Staff/Volontari: pulsante «Accedi alla tua area personale» + link testuale = `ACCESS_URL` = `PUBLIC_SITE_URL/accesso` (default https://crmevent.it/accesso), nessun token; attivazione via «Primo accesso» (link temporaneo separato). Riquadro Incarico/Incarichi con `label` (Team · Mansione, una volta se uguali), turni solo se assegnati, «Disponibilità» (`_disponibilita_view`: giorno, Mattina/Pomeriggio, orari fascia) solo se manca qualche turno. «Orario da definire» eliminato ovunque.
+- Area personale: stesse regole; `/me/events/{id}` → `disponibilita`, `briefing_visibile`; sezione «Briefing generale» solo se autorizzati.
+- Briefing: `briefing_settings.published` (default false) + `audience {staff, volontari, team_ids, person_ids}`; `PUT /api/events/{id}/general-briefing/visibility`; `/me/.../general-briefing(/pdf)` 404 se non autorizzati (controllo server, effetto immediato); audit `briefing_published|suspended|audience_changed`. UI: `components/briefing/BriefingVisibility.jsx`.
+- Colazione: nuova sezione (toggle + nota) come Pranzo/Cena. Duplicati strutture uniti solo in visualizzazione (`_same_place`/`_merge_place`: id, oppure nome normalizzato + via e primo civico; CAP ignorato); DB invariato.
+- Test: `tests/vis_seed.py` 23/23; totale 178/178; testing agent `iteration_221.json` (nessun difetto; nota: spazio bianco moderato a fine pag. 1 del PDF di prova).
+- PDF di prova in `frontend/public/briefing-prova/` (anche `briefing_colazione.pdf`): DATI FINTI, rimuovere prima della pubblicazione.
+- In sospeso: invio reale di prova mail (manca indirizzo); mail senza sezioni ospitalità/pasti (scelta utente precedente).
+
+## Completamento prima del salvataggio (2026-12-06, solo sviluppo)
+- Mail partecipazione: sezioni «Pernottamento» (struttura, indirizzo, camera, arrivo, partenza, notti) e «Pasti» (Colazione/Pranzo/Cena, senza date) solo se assegnati; stesse regole di `servizio_ospitalita` dell'Area personale (`server._mail_ospitalita`, `email_utils._ospitalita_html`).
+- Briefing: regola permessi `/events/{event_id}/general-briefing` → sezione `briefing`; pubblicazione/autorizzazioni solo Super Admin (X-Org-Id), Organizzatore, Amministratore (`user`) con sezione Briefing e solo sui propri eventi; Collaboratori 403.
+- Link personale (`event_user`): Briefing visibile se la stessa email corrisponde a un'anagrafica dell'organizzazione autorizzata sull'evento (`briefing_general._viewer`); `/my-event-access` → `briefing_visibile`, `event_id`; pagina `/miei-eventi/:id/briefing`. Utente link senza anagrafica: non autorizzabile.
+- PDF: `FitOr` (pasti affiancati se entrano, altrimenti a flusso). Lo spazio residuo a fine pagina resta al massimo l'altezza di un blocco indivisibile (titolo+prima riga / scheda).
+- Test: `tests/final_seed.py` 24/24; totale 7 suite 202/202; testing agent `iteration_222.json` senza difetti. PDF di prova rimossi da `frontend/public`; dati hosptest rimossi (`final_seed.py clean`).
+- Mail di prova inviata a manara.michele.pro@gmail.com (Resend 401 in sviluppo → inviata dal provider di riserva).

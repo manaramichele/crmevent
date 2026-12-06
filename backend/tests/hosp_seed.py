@@ -17,7 +17,7 @@ def ok(c, m):
 
 
 def clean():
-    for c in ("users", "memberships", "events", "persons", "staff", "lodgings", "meals", "structures", "audit_logs", "event_maps", "teams", "files"):
+    for c in ("users", "memberships", "events", "persons", "staff", "lodgings", "meals", "structures", "audit_logs", "event_maps", "teams", "files", "availabilities", "briefing_settings"):
         db[c].delete_many({"org_id": {"$in": [ORG, ORG2]}})
     db.users.delete_many({"email": {"$regex": "^hosptest\\."}})
     db.memberships.delete_many({"user_id": {"$regex": "^user_hosptest"}})

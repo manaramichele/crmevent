@@ -6,13 +6,14 @@ import { Input } from "@/components/ui/input";
 import GeneralBriefingView from "@/components/briefing/GeneralBriefingView";
 import CopyAccessLink from "@/components/access/CopyAccessLink";
 import InstallHint from "@/components/InstallHint";
+import BriefingVisibility from "@/components/briefing/BriefingVisibility";
 import { ArrowDown, ArrowLeft, ArrowUp, FileDown, Link2, Plus, Printer, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 const SECTIONS = [["info", "Informazioni generali"], ["programma", "Programma dell'evento"], ["organigramma", "Organigramma"], ["percorsi", "Percorsi e mappe"], ["ospitalita", "Ospitalità"],
-  ["pranzo", "Pranzo"], ["cena", "Cena"], ["operative", "Informazioni operative"], ["contatti", "Contatti utili"], ["area_personale", "Area personale CRMEvent"]];
+  ["colazione", "Colazione"], ["pranzo", "Pranzo"], ["cena", "Cena"], ["operative", "Informazioni operative"], ["contatti", "Contatti utili"], ["area_personale", "Area personale CRMEvent"]];
 const TEXTS = [["info_extra", "Informazioni generali aggiuntive"], ["programma_extra", "Note al programma"], ["ospitalita_note", "Ospitalità: indicazioni generali (check-in, check-out, note)"],
-  ["pranzo_note", "Pranzo: indicazioni organizzative"], ["cena_note", "Cena: indicazioni organizzative"]];
+  ["colazione_note", "Colazione: indicazioni organizzative"], ["pranzo_note", "Pranzo: indicazioni organizzative"], ["cena_note", "Cena: indicazioni organizzative"]];
 const ta = "w-full rounded-md border border-slate-200 px-3 py-2 text-sm";
 const Box = ({ title, hint, children, testid }) => (
   <div className="bg-white rounded-xl border border-slate-200 p-4" data-testid={testid}><div className="font-semibold text-slate-900">{title}</div>{hint && <p className="text-xs text-slate-500 mb-2">{hint}</p>}<div className="mt-2 space-y-2">{children}</div></div>
@@ -87,6 +88,7 @@ export default function Briefing() {
       <InstallHint className="mb-3" />
       <div className="grid gap-5 xl:grid-cols-[400px_minmax(0,1fr)] items-start">
         <div className="space-y-3" data-testid="briefing-editor">
+          <BriefingVisibility eventId={id} visibility={g.visibility} candidates={g.candidates} teams={g.teams} onChanged={() => load(true)} />
           <Box title="Sezioni da includere" hint="Le sezioni senza contenuti non vengono mostrate." testid="briefing-sections">
             <div className="grid grid-cols-2 gap-1.5">{SECTIONS.map(([k, l]) => <label key={k} className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer"><input type="checkbox" className="h-4 w-4 accent-teal-600" checked={st.sections[k] !== false} onChange={(e) => upd("sections", { ...st.sections, [k]: e.target.checked })} data-testid={`briefing-section-toggle-${k}`} />{l}</label>)}</div>
           </Box>

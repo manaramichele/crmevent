@@ -192,6 +192,7 @@ function Shell() {
         <Route path="/invito" element={<Invite />} />
         <Route path="/accesso-evento/:token" element={<EventAccess />} />
         <Route path="/miei-eventi" element={<EventUserOnly><MyEvents /></EventUserOnly>} />
+        <Route path="/miei-eventi/:id/briefing" element={<EventUserOnly><div className="min-h-screen bg-slate-50"><div className="max-w-3xl mx-auto p-4 sm:p-8"><VolunteerBriefing back="/miei-eventi" backLabel="I miei eventi" /></div></div></EventUserOnly>} />
         <Route path="/app" element={<Protected><HomeRoute /></Protected>} />
         <Route path="/profilo" element={<Protected><Profile /></Protected>} />
         <Route path="/account" element={<AccountRedirect />} />

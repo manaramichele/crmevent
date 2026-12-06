@@ -108,6 +108,7 @@ ROUTE_RULES = [
     ("/pipeline/tasks/{task_id}/duplicate", "pipeline", "create"),
     ("/pipeline/", "pipeline", None),
     ("/events/{event_id}/briefing", "briefing", None),
+    ("/events/{event_id}/general-briefing", "briefing", None),
     ("/briefing-versions", "briefing", None),
     ("/events/{event_id}/hospitality", "ospitalita", None),
     ("/hospitality", "ospitalita", None),

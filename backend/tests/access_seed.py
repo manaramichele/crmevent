@@ -122,7 +122,7 @@ def test():
     from PIL import Image
     im = Image.open(io.BytesIO(r.content)) if r.status_code == 200 else None
     ok(r.status_code == 200 and r.headers["content-type"] == "image/png" and im.format == "PNG" and abs(im.size[0] / im.size[1] - 3) < 0.02, "logo raggiungibile senza login, servito come PNG (l'originale è WebP), proporzioni conservate")
-    ok("Puoi accedere alla tua area personale anche direttamente da CRMEvent" in html and re.search(r'href="https://[^"]+/accesso"', html) and "/attiva?token=" in html and "NuovaPass" not in html, "mail: pulsante personale mantenuto + testo e link generico; nessuna password")
+    ok("Accedi alla tua area personale" in html and 'href="https://crmevent.it/accesso"' in html and "/attiva?token=" not in html and "NuovaPass" not in html, "mail: pulsante personale mantenuto + testo e link generico; nessuna password")
     open("/tmp/mail_con_logo.html", "w").write(html)
     pv2 = s.get(f"{API}/events/ev_hosptest2/staff-email-preview", params={"kind": "esistente"}).json()["html"]
     ok("event-logo" not in pv2 and pv2.count("<img") == 1, "evento senza logo: nessuna immagine mancante (iniziali dell'evento)")

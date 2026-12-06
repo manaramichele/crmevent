@@ -59,7 +59,7 @@ def build(db, deps: dict):
             await email_utils.send_email(to=u["email"], subject=f"I tuoi eventi con {org_name} su CRMEvent", html=email_utils.link_email(
                 name=(u.get("name") or "").split(" ")[0], cta_label="Apri i miei eventi", url=f"{deps['app_url']}/accesso-evento/{token}",
                 intro=f"«{org_name}» ti ha assegnato a uno o più eventi. Apri il link per vedere l'evento e il tuo incarico: per sicurezza ti invieremo un codice di verifica a questo indirizzo.",
-                footer_note=f"Il link è personale, non inoltrarlo. Scade tra {LINK_DAYS} giorni.", access_url=f"{deps['app_url']}/accesso"))
+                footer_note=f"Il link è personale, non inoltrarlo. Scade tra {LINK_DAYS} giorni.", access_url=f"{deps['site']}/accesso"))
             return True
         except Exception:
             return False
@@ -225,7 +225,8 @@ def build(db, deps: dict):
                 ev["descrizione"] = e.get("descrizione")
             if "contatti" in info:
                 ev.update({"responsabile": e.get("responsabile"), "email": e.get("email"), "telefono": e.get("telefono"), "sito_web": e.get("sito_web")})
-            out.append({"assignment_id": a["id"], "event": ev, "incarico": a.get("incarico"), "note": a.get("note"), "info": [k for k in INFO if k in info]})
+            vis = await deps["briefing_ok"](user, e["id"])
+            out.append({"assignment_id": a["id"], "briefing_visibile": vis, "event_id": e["id"] if vis else None, "event": ev, "incarico": a.get("incarico"), "note": a.get("note"), "info": [k for k in INFO if k in info]})
         out.sort(key=lambda x: x["event"].get("data_inizio") or "9999")
         return {"org_name": org.get("nome"), "events": out, "info_labels": INFO}
 

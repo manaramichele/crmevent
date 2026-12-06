@@ -81,7 +81,7 @@ export default function VolunteerEvent() {
   }, [id, nav]);
 
   if (!d) return <div className="text-slate-400 text-center py-10">Caricamento...</div>;
-  const { event, presence, team, team_leader, colleagues, maps, lodgings = [], meals = [], incarichi = [] } = d;
+  const { event, presence, team, team_leader, colleagues, maps, lodgings = [], meals = [], incarichi = [], disponibilita = [] } = d;
   const multi = incarichi.length > 1;
   const giorni = event.giorni_descrizioni && Object.keys(event.giorni_descrizioni).length
     ? Object.entries(event.giorni_descrizioni).sort(([a], [b]) => a.localeCompare(b)) : [];
@@ -125,7 +125,7 @@ export default function VolunteerEvent() {
             {OP_STATO[presence.stato] && <StatusBadge color={OP_STATO[presence.stato].color} data-testid="vol-op-stato">{OP_STATO[presence.stato].label}</StatusBadge>}
           </div>
           {!multi && <>
-          <Row icon={UserCog} label="Ruolo" value={presence.ruolo} />
+          <Row icon={UserCog} label="Ruolo" value={incarichi[0] ? incarichi[0].mansione : presence.ruolo} />
           <Row icon={MapIcon} label="Area" value={presence.area} />
           <Row icon={Users} label="Team" value={team?.nome} />
           <Row icon={UserCog} label="Team Leader" value={team_leader ? `${team_leader.cognome || ""} ${team_leader.nome}`.trim() : null} />
@@ -139,11 +139,11 @@ export default function VolunteerEvent() {
           </>}
           {multi && incarichiByDay(incarichi).map((g) => (
             <div key={g.day} className="space-y-2" data-testid="vol-incarichi-day">
-              <div className="text-sm font-bold text-slate-900 capitalize pt-1">{g.day === "tbd" ? "Orario da definire" : dayLabel(g.day)}</div>
+              {g.day !== "tbd" && <div className="text-sm font-bold text-slate-900 capitalize pt-1">{dayLabel(g.day)}</div>}
               {g.items.map(({ inc, orari }) => (
                 <div key={`${inc.n}-${g.day}`} className={`rounded-xl border p-3 ${inc.n === 1 ? "border-tiffany/60 bg-tiffany-light/30" : "border-violet-200 bg-violet-50/50"}`} data-testid={`vol-incarico-card-${inc.n}`}>
                   <div className="text-xs font-bold uppercase tracking-wide text-slate-500">{inc.titolo}{inc.team ? ` – ${inc.team}` : ""}</div>
-                  <div className="text-lg font-bold text-slate-900 mt-0.5" data-testid="vol-incarico-orario">{orari.length ? orari.map((o) => `${o.dalle} – ${o.alle}`).join(" · ") : "Orario da definire"}</div>
+                  {orari.length > 0 && <div className="text-lg font-bold text-slate-900 mt-0.5" data-testid="vol-incarico-orario">{orari.map((o) => `${o.dalle} – ${o.alle}`).join(" · ")}</div>}
                   <div className="mt-1">
                     <Row icon={UserCog} label="Mansione" value={inc.mansione} />
                     <Row icon={Users} label="Team Leader" value={inc.team_leader} />
@@ -154,6 +154,10 @@ export default function VolunteerEvent() {
                   {inc.note && <p className="text-sm text-slate-600 mt-1 whitespace-pre-wrap">{inc.note}</p>}
                 </div>
               ))}
+          {disponibilita.length > 0 && <div className="pt-2" data-testid="vol-disponibilita">
+            <div className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">Disponibilità</div>
+            {disponibilita.map((x) => <div key={x.data} className="text-sm text-slate-700">{x.giorno} – {x.fasce}</div>)}
+          </div>}
             </div>
           ))}
           {presence.note_operative && <p className="text-sm text-slate-600 bg-slate-50 rounded-lg p-3 mt-2 whitespace-pre-wrap">{presence.note_operative}</p>}
@@ -165,7 +169,7 @@ export default function VolunteerEvent() {
         <Block title="Data evento" icon={ClipboardList} testid="vol-briefing">
           <div className="space-y-3">
             {event.data_inizio && <div className="font-semibold text-slate-900" data-testid="vol-event-dates">{itDate(event.data_inizio)}{event.data_fine && event.data_fine !== event.data_inizio ? ` – ${itDate(event.data_fine)}` : ""}</div>}
-            <button type="button" onClick={() => nav(`/evento/${id}/briefing`)} className="inline-flex items-center gap-1.5 rounded-lg bg-tiffany hover:bg-tiffany-hover px-3.5 h-10 text-sm font-semibold text-slate-900" data-testid="vol-open-general-briefing"><ClipboardList className="w-4 h-4" />Apri il Briefing generale</button>
+{d.briefing_visibile && <div data-testid="vol-briefing-generale"><div className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1.5">Briefing generale</div><button type="button" onClick={() => nav(`/evento/${id}/briefing`)} className="inline-flex items-center gap-1.5 rounded-lg bg-tiffany hover:bg-tiffany-hover px-3.5 h-10 text-sm font-semibold text-slate-900" data-testid="vol-open-general-briefing"><ClipboardList className="w-4 h-4" />Apri il Briefing generale</button></div>}
             {giorni.map(([day, desc]) => (
               <div key={day} className="border-l-2 border-tiffany pl-3">
                 <div className="text-xs font-semibold text-slate-700">{day}</div>
