@@ -1,0 +1,36 @@
+{
+  "summary": "Validated the increment: (1) staff email preview (button + text-link only to https://crmevent.it/accesso, no token/attiva/7 giorni/'Orario da definire'/briefing link, event logo present, two INCARICHI shown as 'Primo/Secondo incarico' with 'Team · Mansione' once when equal, DISPONIBILITÀ with weekday+date+Mattina/Pomeriggio and slot times from event.fasce_disponibilita, zero overflow at 640px and 390px); (2) personal area /evento/ev_hosptest mobile 390x844 (Verdi: vol-incarico 'Incarichi' with vol-incarico-card-1 'Primo incarico – Segreteria' + mansione row, vol-incarico-card-2 'Secondo incarico – Finish Line' no duplicated mansione, vol-disponibilita with 'Sabato 19 dicembre – Pomeriggio (14:00–19:00)' and 'Domenica 20 dicembre – Mattina e Pomeriggio'; no 'Orario da definire' anywhere); (3) Briefing visibility editor UI (briefing-visibility present, briefing-visibility-status 'Non pubblicato' → publish dialog with aud-none/aud-staff/aud-volontari/aud-team-t_fin/aud-search/aud-count/aud-save/aud-person-*; counter updates (4 autorizzate for staff, 3 for team+person); search by surname 'Rossi', by team 'Segreteria' and by mansione 'Addetto' all filter rows; Modifica autorizzazioni/Sospendi work; status returns to 'Non pubblicato'); (4) Full authorization matrix via live HTTP with separate browser contexts for admin/admin2/verdi/rossi: unpublished→(404,404); staff→(V404,R200); volontari→(V200,R404); team t_fin→(V200 via secondary team, R404); person hp_rossi→(V404,R200); revoke→R briefing 404 while /api/me/events/ev_hosptest remains 200 with briefing_visibile=False and incarichi still present; suspend→(404,404); admin2 PUT visibility→404; verdi (volunteer) PUT→403; (5) Briefing content payload: Villa Madrè Pisa shown ONCE in Ospitalità with full address 'Viale delle Cascine, 142 - 144, 56122 Pisa, Pisa' and phone '050 531605'; Lucca entry separate; Colazione section present with 'Villa Madrè Apartments 20/12 – 21/12 · ore 07:00, 07:30'; Pranzo also has Villa Madrè (allowed); (6) PDF 206KB/2 pages renders cleanly: logo, header, Organigramma table, Percorsi+QR, Ospitalità (Hotel Test + Villa Madrè Pisa) on page 1; page 2 continues with Villa Madrè Lucca then Colazione/Pranzo/Cena side-by-side (Colazione '20/12 – 21/12 · ore 07:00, 07:30', Pranzo '20/12 · ore 13:00', Cena 'Hotel Test 20/12 · ore 20:00'), disclaimer, Area personale CRMEvent box with crmevent.it/accesso link+QR, page numbers 'Pagina 1 di 2' / 'Pagina 2 di 2'; no blank page, no clipped text, no orphan titles, no personal data (VEGANO / names / room numbers absent). Backend suites: vis_seed 23/23, incarichi_seed 23/23, briefing_seed 20/20, access_seed 30/30, routes_seed 21/21, hosp_seed 61/61 = 178/178 PASS. All seeds cleaned.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/events/{id}/general-briefing/pdf", "issue": "Moderate white gap (~15% of page height) at the bottom of page 1, between Ospitalità (which only fits 2 of 3 strutture) and the page break. Not excessive and consistent with a flowing layout, but could be reduced by letting the Ospitalità KeepTogether group break earlier or by tightening its vertical margins so all 3 strutture fit."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/vis_seed.py",
+    "/app/backend/tests/incarichi_seed.py",
+    "/app/backend/tests/briefing_seed.py",
+    "/app/backend/tests/access_seed.py",
+    "/app/backend/tests/routes_seed.py",
+    "/app/backend/tests/hosp_seed.py"
+  ],
+  "action_items": [
+    "(Optional) Shrink the white gap at bottom of PDF page 1 by letting the Ospitalità block break between strutture, or by tightening spacers so all 3 strutture fit before the page break."
+  ],
+  "critical_code_review_comments": [
+    "Server-side authorization is correctly enforced: /api/me/events/{id}/general-briefing and /pdf both return 404 when unpublished or when the person is not in the audience; secondary team membership is honoured in the union; /api/me/events/{id} returns briefing_visibile for UI gating.",
+    "Duplicate structure merge (_same_place/_merge_place) works as specified: same normalized name + compatible address (same street and first civic number) merges Villa Madrè Pisa entries; Lucca entry with same name but different address stays separate; DB is left untouched (verified via briefing_seed 20/20).",
+    "Colazione section is wired identically to Pranzo/Cena (one card per place, no people), toggle persists, PDF renders them side-by-side when short.",
+    "No forbidden strings in email/area personale: 'Orario da definire', '/attiva', 'token', '7 giorni', links to Briefing are all absent across the three previews tested (Verdi/Rossi/Gialli, both kinds).",
+    "server.py still ~15k lines – split into modules remains a recurring recommendation."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (178/178 across 6 suites)", "frontend": "100% on all critical flows (email preview rendering, visibility editor dialog, personal area mobile, authorization matrix, PDF visual QA)"},
+  "test_credentials": "hosptest.admin@example.com / HospTest2026! ; hosptest.admin2@example.com / HospTest2026! ; hosptest.verdi@example.com / HospTest2026! ; hosptest.rossi@example.com / HospTest2026! ; hosptest.bianchi@example.com / HospTest2026!",
+  "seed_data_creation": "vis_seed.py seeded + tested + cleaned; incarichi/briefing/access/routes/hosp seeds seeded+tested+cleaned in parallel order.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "For multi-user API tests from the browser, use browser.new_context() per user; page.context cookies are shared and the last login wins. The cookie banner [data-testid=cookie-banner] overlays interactive elements and must be removed with page.evaluate('document.querySelector(...)?.remove()') after every navigation. The /api/events/{id}/general-briefing payload has shape {visibility, candidates, data:{ospitalita:{strutture:[...]}, colazione:{luoghi:[...]}, pranzo, cena, ...}, settings:{sections:{...}}, maps, teams, people}. For audit log checks: there is NO /api/events/{id}/audit-logs endpoint exposed (returns 404); audit records live in the Mongo audit_logs collection (actions briefing_published / briefing_suspended / briefing_audience_changed) and vis_seed.py test already asserts them there. PDF has 2 pages; a moderate white gap at the bottom of page 1 is expected but not excessive.",
+  "rca of the issue": "No defects found."
+}
