@@ -125,6 +125,11 @@ def clean():
     for c in ("user_sessions", "event_user_codes", "event_user_links", "memberships"):
         db[c].delete_many({"user_id": {"$in": uids}})
     subprocess.run(VS + ["clean"], check=True)
+    T = {"$regex": "^(user|org)_hosptest"}  # solo tracce degli account/organizzazioni di prova
+    for c in ("access_logins", "access_sessions", "access_users", "user_sessions", "brevo_tracker_log"):
+        db[c].delete_many({"user_id": T})
+    db.brevo_tracker_log.delete_many({"email": {"$regex": "^hosptest\\."}})
+    db.settings.delete_many({"id": T})
 
 
 {"seed": seed, "test": test, "clean": clean}[sys.argv[1]]()

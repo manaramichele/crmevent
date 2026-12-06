@@ -1286,3 +1286,11 @@ Richiesta utente: nuovo modello commerciale a 3 abbonamenti (BRONZE €19/€182
 - Test: `tests/vis_seed.py` 23/23; totale 178/178; testing agent `iteration_221.json` (nessun difetto; nota: spazio bianco moderato a fine pag. 1 del PDF di prova).
 - PDF di prova in `frontend/public/briefing-prova/` (anche `briefing_colazione.pdf`): DATI FINTI, rimuovere prima della pubblicazione.
 - In sospeso: invio reale di prova mail (manca indirizzo); mail senza sezioni ospitalità/pasti (scelta utente precedente).
+
+## Completamento prima del salvataggio (2026-12-06, solo sviluppo)
+- Mail partecipazione: sezioni «Pernottamento» (struttura, indirizzo, camera, arrivo, partenza, notti) e «Pasti» (Colazione/Pranzo/Cena, senza date) solo se assegnati; stesse regole di `servizio_ospitalita` dell'Area personale (`server._mail_ospitalita`, `email_utils._ospitalita_html`).
+- Briefing: regola permessi `/events/{event_id}/general-briefing` → sezione `briefing`; pubblicazione/autorizzazioni solo Super Admin (X-Org-Id), Organizzatore, Amministratore (`user`) con sezione Briefing e solo sui propri eventi; Collaboratori 403.
+- Link personale (`event_user`): Briefing visibile se la stessa email corrisponde a un'anagrafica dell'organizzazione autorizzata sull'evento (`briefing_general._viewer`); `/my-event-access` → `briefing_visibile`, `event_id`; pagina `/miei-eventi/:id/briefing`. Utente link senza anagrafica: non autorizzabile.
+- PDF: `FitOr` (pasti affiancati se entrano, altrimenti a flusso). Lo spazio residuo a fine pagina resta al massimo l'altezza di un blocco indivisibile (titolo+prima riga / scheda).
+- Test: `tests/final_seed.py` 24/24; totale 7 suite 202/202; testing agent `iteration_222.json` senza difetti. PDF di prova rimossi da `frontend/public`; dati hosptest rimossi (`final_seed.py clean`).
+- Mail di prova inviata a manara.michele.pro@gmail.com (Resend 401 in sviluppo → inviata dal provider di riserva).
