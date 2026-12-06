@@ -1225,3 +1225,9 @@ Richiesta utente: nuovo modello commerciale a 3 abbonamenti (BRONZE €19/€182
 - `/profilo` (Profile.jsx): solo dati personali in sola lettura (nome, email, telefono) + Google Calendar. `/account-sicurezza` (AccountSecurity.jsx): Dati dell'organizzazione (sola lettura da billing, link a modifica), Sicurezza (password), NDA, DPA. `/abbonamento` (SubscriptionPage.jsx): sezione abbonamento invariata + Servizi aggiuntivi.
 - Vecchi link (`/profilo?tab=abbonamento|crediti|servizi|nda|dpa`, `/account`) reindirizzati mantenendo i parametri. `public_user` ora espone `telefono`.
 - NDA lasciato: modello 1.0 in bozza, funzione disattivata (la pubblica il titolare dal Super Admin).
+
+## Ospitalità: camere, occupanti e date individuali (2026-12-06, solo sviluppo)
+- Fonte unica: `lodgings` (un pernottamento per persona con le proprie date). Camera = struttura + numero camera (o `camera_ref` se senza numero). `occupanti` salvato contiene solo gli esterni; gli occupanti-persona sono ricavati dalla camera.
+- `backend/hospitality_rooms.py`: after_save su POST/PUT /lodgings e bulk (crea/collega il pernottamento degli occupanti, senza date; attiva servizio ospitalità; mai pasti), `/api/hospitality/rooms/{dates,add,move,unlink}`, `/api/events/{id}/hospitality/sync-preview|sync-apply` (dati pregressi: riepilogo, conferma, discordanti mai modificati). Validazione partenza > arrivo. Capienza per notte (singola 1, doppia 2, tripla 3; multipla non verificata).
+- Frontend: `components/hospitality/RoomsPanel.jsx` (linguetta «Camere» + avviso di sincronizzazione) in `Hospitality.jsx`; etichette Arrivo/Partenza, notti e «Date da completare» nella scheda persona.
+- Test: `backend/tests/hosp_seed.py` (31/31) + verifica visiva desktop/mobile. Testing agent non eseguito. Aruba non toccata.
