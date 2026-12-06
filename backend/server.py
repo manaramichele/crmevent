@@ -4310,7 +4310,7 @@ async def _portal_links(user: dict) -> list:
     oid, pid, links = user.get("org_id"), user.get("person_id"), []
     if oid and pid:
         p = await db.persons.find_one({"id": pid, "org_id": oid}, {"_id": 0, "invite_status": 1})
-        if p and p.get("invite_status") != "accesso_disabilitato":
+        if p is not None and p.get("invite_status") != "accesso_disabilitato":
             links.append((oid, pid))
     if pid and user.get("email") and user.get("role") in ("staff", "volunteer"):
         q = {"email": {"$regex": f"^{re.escape(user['email'])}$", "$options": "i"}, "org_id": {"$ne": oid},

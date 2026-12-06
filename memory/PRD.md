@@ -1249,3 +1249,12 @@ Richiesta utente: nuovo modello commerciale a 3 abbonamenti (BRONZE €19/€182
 - `components/InstallHint.jsx` («Aggiungi CRMEvent alla schermata Home») in Login, VolunteerLayout, MyEvents, Briefing.
 - Login: autocomplete username/current-password, «Mantieni l'accesso» (`remember`: 30 giorni; altrimenti cookie di sessione). Google login invariato (7 giorni).
 - Test: `tests/routes_seed.py` 21/21, `tests/hosp_seed.py` 61/61, testing agent `iteration_217.json` (nessun problema). Non provato su dispositivi reali. Ruoli Collaboratore/Amministratore e link personale event_user non provati in questa iterazione (codice non toccato).
+
+## Accesso permanente Utenti, link generico, logo mail (2026-12-06, solo sviluppo)
+- `/accesso` = Login.jsx variante `portal` (stessa pagina, senza Google/registrazione). «Primo accesso»: `POST /api/auth/first-access` (risposta sempre neutra; solo account già autorizzati senza password → link `/attiva?token` 24h; con password → mail di reset; throttle 2 min).
+- Multi-organizzazione: `_portal_links(user)` = anagrafica collegata + stessa email in altre org con `last_invite_at` e non `accesso_disabilitato`. Usato da `/me/events*` e download file. `_do_person_invite` non sposta più l'account su un'altra org. `PUT /persons/{id}/access` revoca solo la propria org; account inattivo quando non resta alcun accesso.
+- Area personale: gruppi In corso / Prossimi / Conclusi; titoli Partecipazione, Incarico, Data evento (con date), Ospitalità, Team. Date dei pasti nella pagina NON rimosse (in attesa di conferma utente).
+- `components/access/CopyAccessLink.jsx` in Staff/Volontari e Briefing (nessun invio automatico).
+- Logo mail: causa = `<img>` puntava a `crmevent.it/api/...` (il sito non serve le API → HTML). Ora `BACKEND_PUBLIC_URL/api/public/event-logo/{id}.png` sempre PNG; logo assente/non leggibile → nessuna immagine. Vale anche per le mail disponibilità. Testo + link generico (`ACCESS_URL = APP_URL/accesso`) in mail Staff/Volontari e mail link Utente.
+- `send_email` non invia mai a @example.com/.org/.net.
+- Test: `tests/access_seed.py` 30/30, hosp 61/61, routes 21/21, testing agent `iteration_218.json`. Invio reale di prova NON eseguito (manca indirizzo di test). SVG come logo non convertibile (iniziali).

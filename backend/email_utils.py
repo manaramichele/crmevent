@@ -266,7 +266,7 @@ def link_email(*, name: str, intro: str, cta_label: str, url: str, footer_note: 
         '</td></tr></table>'
         '<p style="color:#94a3b8;font-size:12px;line-height:1.6;margin:0 0 4px">Se il pulsante non funziona, copia e incolla questo link nel browser:</p>'
         f'<p style="margin:0 0 18px;word-break:break-all"><span style="color:#088F8A;font-size:12px">{safe_url}</span></p>'
-        + (f'<p style="color:#334155;font-size:13px;line-height:1.6;margin:0 0 18px;padding:12px 14px;background:#f0fbfa;border-radius:8px">{ACCESS_NOTE} '
+        + (f'<p style="color:#334155;font-size:13px;line-height:1.6;margin:0 0 18px;padding:12px 14px;background:#f0fbfa;border-radius:8px;word-break:break-word;overflow-wrap:anywhere">{ACCESS_NOTE} '
            f'<a href="{escape(access_url)}" style="color:#088F8A;font-weight:700;text-decoration:underline">{escape(access_url.split("://", 1)[-1])}</a></p>' if access_url else "") +
         f'<p style="color:#94a3b8;font-size:12px;line-height:1.6;margin:0">{escape(footer_note)}</p>'
     )
@@ -311,7 +311,7 @@ def staff_event_email(*, kind: str, event_name: str, event_date: str, logo_url: 
                f'<a href="{u}" style="display:inline-block;padding:14px 30px;font-family:Arial,Helvetica,sans-serif;font-size:15px;'
                f'font-weight:700;color:#0f172a;text-decoration:none;border-radius:8px">{escape(cta_label)}</a></td></tr></table>'
                '<p style="color:#94a3b8;font-size:12px;line-height:1.6;margin:0 0 4px">Se il pulsante non funziona, copia questo link nel browser:</p>'
-               f'<p style="margin:0 0 16px;word-break:break-all"><span style="color:#088F8A;font-size:12px">{u}</span></p>')
+               f'<p style="margin:0 0 16px;word-break:break-all;overflow-wrap:anywhere"><span style="color:#088F8A;font-size:12px">{u}</span></p>')
     html = (
         '<!--[if mso]><style>body,table,td,a{font-family:Arial,Helvetica,sans-serif !important}</style><![endif]-->'
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f4f6f8;margin:0;padding:24px 12px">'
@@ -326,7 +326,7 @@ def staff_event_email(*, kind: str, event_name: str, event_date: str, logo_url: 
         + greeting_html(name) +
         f'<p style="color:#334155;font-size:15px;line-height:1.7;margin:0 0 20px">{body.format(evento=ev, ruolo=ruolo)}</p>'
         f'{cta}<p style="color:#64748b;font-size:13px;line-height:1.6;margin:0 0 18px">{escape(hint)}</p>'
-        + (f'<p style="color:#334155;font-size:13px;line-height:1.6;margin:0 0 18px;padding:12px 14px;background:#f0fbfa;border-radius:8px">{ACCESS_NOTE} '
+        + (f'<p style="color:#334155;font-size:13px;line-height:1.6;margin:0 0 18px;padding:12px 14px;background:#f0fbfa;border-radius:8px;word-break:break-word;overflow-wrap:anywhere">{ACCESS_NOTE} '
            f'<a href="{escape(access_url)}" style="color:#088F8A;font-weight:700;text-decoration:underline">{escape(access_url.split("://", 1)[-1])}</a></p>' if access_url else "") +
         '</td></tr>'
         '<tr><td align="center" style="padding:14px 32px 22px;border-top:1px solid #eef1f5;font-family:Arial,Helvetica,sans-serif">'
