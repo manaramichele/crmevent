@@ -225,7 +225,8 @@ def build(db, deps: dict):
                 ev["descrizione"] = e.get("descrizione")
             if "contatti" in info:
                 ev.update({"responsabile": e.get("responsabile"), "email": e.get("email"), "telefono": e.get("telefono"), "sito_web": e.get("sito_web")})
-            out.append({"assignment_id": a["id"], "event": ev, "incarico": a.get("incarico"), "note": a.get("note"), "info": [k for k in INFO if k in info]})
+            vis = await deps["briefing_ok"](user, e["id"])
+            out.append({"assignment_id": a["id"], "briefing_visibile": vis, "event_id": e["id"] if vis else None, "event": ev, "incarico": a.get("incarico"), "note": a.get("note"), "info": [k for k in INFO if k in info]})
         out.sort(key=lambda x: x["event"].get("data_inizio") or "9999")
         return {"org_name": org.get("nome"), "events": out, "info_labels": INFO}
 

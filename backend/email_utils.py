@@ -293,6 +293,27 @@ def _incarichi_html(incs, disp=None) -> str:
     return f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px">{rows}</table>' if rows else ""
 
 
+def _ospitalita_html(osp) -> str:
+    """Pernottamento e pasti assegnati alla persona (pasti senza date). Solo ciò che esiste: niente righe vuote."""
+    osp = osp or {}
+    td = 'style="padding:8px 0;border-top:1px solid #e2e8f0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#0f172a"'
+    cap = 'style="font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.05em;padding:6px 0"'
+    sub = 'style="color:#475569;font-size:13px"'
+    rows = ""
+    for l in osp.get("lodgings") or []:
+        date = " · ".join(x for x in (f'Arrivo {l["arrivo"]}' if l.get("arrivo") else "", f'Partenza {l["partenza"]}' if l.get("partenza") else "",
+                                      ("1 notte" if l["notti"] == 1 else f'{l["notti"]} notti') if l.get("notti") else "") if x)
+        bits = [escape(l["indirizzo"]) if l.get("indirizzo") else "", f'Camera {escape(l["camera"])}' if l.get("camera") else "", date]
+        rows += f'<tr><td {td}><b>{escape(l.get("nome") or "Struttura")}</b>' + "".join(f'<br><span {sub}>{b}</span>' for b in bits if b) + '</td></tr>'
+    if rows:
+        rows = f'<tr><td {cap}>Pernottamento</td></tr>' + rows
+    meals = osp.get("meals") or []
+    if meals:
+        rows += f'<tr><td {cap}>Pasti</td></tr><tr><td {td}>' + "<br>".join(
+            f'<b>{escape(m["tipo"])}</b>' + (f' <span {sub}>– {escape(m["luogo"])}</span>' if m.get("luogo") else "") for m in meals) + '</td></tr>'
+    return f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px">{rows}</table>' if rows else ""
+
+
 _ACCESS_HINT = ("Al primo accesso, utilizza la tua email e segui le istruzioni per impostare la password. Se hai già attivato il tuo account, utilizza le tue credenziali.\n"
                 "Ti consigliamo di aggiungere CRMEvent alla schermata Home del tuo smartphone per accedere rapidamente alla tua area personale.")
 STAFF_KINDS = {
@@ -306,7 +327,7 @@ STAFF_KINDS = {
 }
 
 
-def staff_event_email(*, kind: str, event_name: str, event_date: str, logo_url: str | None, name: str, role: str, cta_url: str | None, access_url: str | None = None, incarichi: list | None = None, disponibilita: list | None = None):
+def staff_event_email(*, kind: str, event_name: str, event_date: str, logo_url: str | None, name: str, role: str, cta_url: str | None, access_url: str | None = None, incarichi: list | None = None, disponibilita: list | None = None, ospitalita: dict | None = None):
     """Email Staff/Volontari con l'evento in primo piano. Ritorna (oggetto, html, nome mittente)."""
     subj, cta_label, body, hint = STAFF_KINDS[kind]
     ev = escape(event_name or "Evento")
@@ -341,7 +362,7 @@ def staff_event_email(*, kind: str, event_name: str, event_date: str, logo_url: 
         '<tr><td style="padding:24px 32px 8px;font-family:Arial,Helvetica,sans-serif">'
         + greeting_html(name) +
         f'<p style="color:#334155;font-size:15px;line-height:1.7;margin:0 0 20px">{body.format(evento=ev, ruolo=ruolo)}</p>'
-        + _incarichi_html(incarichi, disponibilita) +
+        + _incarichi_html(incarichi, disponibilita) + _ospitalita_html(ospitalita) +
         f'{cta}<p style="color:#64748b;font-size:13px;line-height:1.6;margin:0 0 18px">{escape(hint).replace(chr(10), "<br>")}</p>'
         + (f'<p style="color:#334155;font-size:13px;line-height:1.6;margin:0 0 18px;padding:12px 14px;background:#f0fbfa;border-radius:8px;word-break:break-word;overflow-wrap:anywhere">{ACCESS_NOTE} '
            f'<a href="{escape(access_url)}" style="color:#088F8A;font-weight:700;text-decoration:underline">{escape(access_url.split("://", 1)[-1])}</a></p>' if access_url else "") +

@@ -225,11 +225,12 @@ async def get_current_user(request: Request) -> dict:
                                            "superadmin_name": user.get("name") or user.get("email")}}
     if user.get("active") is False:
         raise HTTPException(status_code=403, detail="Accesso disabilitato")
-    if user.get("role") == "event_user" and request.url.path not in EVENT_USER_PATHS:  # Utente via link: mai API gestionali
+    if user.get("role") == "event_user" and request.url.path not in EVENT_USER_PATHS and not EVENT_USER_BRIEFING.match(request.url.path):  # Utente via link: mai API gestionali
         raise HTTPException(status_code=403, detail="Area riservata: gli Utenti vedono solo i propri eventi")
     return user
 
 
+EVENT_USER_BRIEFING = re.compile(r"^/api/me/events/[^/]+/general-briefing(/pdf)?$")  # il Briefing dipende da persona ed evento, non dal tipo di accesso
 EVENT_USER_PATHS = {"/api/auth/me", "/api/auth/logout", "/api/my-event-access"}
 
 
@@ -2635,6 +2636,29 @@ async def _staff_mail_event(org_id: str, person_id: str, evento_id: Optional[str
 ACCESS_URL = (os.environ.get("PUBLIC_SITE_URL") or "https://crmevent.it").rstrip("/") + "/accesso"  # link generico permanente, uguale per tutti
 
 
+async def _mail_ospitalita(link: dict) -> dict:
+    """Pernottamento e pasti della persona per la mail: stesse regole dell'Area personale (stato servizio), pasti senza date."""
+    srv = link.get("servizio_ospitalita") or "da_definire"
+    q = {"org_id": link["org_id"], "evento_id": link["evento_id"], "persona_id": link["persona_id"]}
+    lod = await db.lodgings.find(q, {"_id": 0}).to_list(100) if srv in ("solo_ospitalita", "ospitalita_pasti") else []
+    meals = await db.meals.find(q, {"_id": 0}).to_list(500) if srv in ("solo_pasti", "ospitalita_pasti") else []
+    await _attach_structures(lod + meals, link["org_id"])
+    it = lambda d: "/".join(reversed(d[:10].split("-"))) if d else None  # noqa: E731
+    addr = lambda x: ", ".join(dict.fromkeys(v.strip() for v in ((x.get("struttura") or {}).get("indirizzo") or x.get("indirizzo"), (x.get("struttura") or {}).get("citta")) if v and v.strip()))  # noqa: E731
+    L = []
+    for x in sorted(lod, key=lambda x: x.get("check_in") or "9"):
+        try:
+            notti = (datetime.strptime(x["check_out"][:10], "%Y-%m-%d") - datetime.strptime(x["check_in"][:10], "%Y-%m-%d")).days
+        except (KeyError, TypeError, ValueError):
+            notti = None
+        L.append({"nome": x.get("struttura_nome"), "indirizzo": addr(x), "camera": x.get("numero_camera"), "arrivo": it(x.get("check_in")), "partenza": it(x.get("check_out")), "notti": notti if notti and notti > 0 else None})
+    M = []
+    for tipo in sorted({m.get("tipo_pasto") for m in meals if m.get("tipo_pasto") in _MEAL_ORDER}, key=_MEAL_ORDER.get):
+        luoghi = list(dict.fromkeys(n for n in (m.get("struttura_nome") or m.get("luogo") for m in meals if m.get("tipo_pasto") == tipo) if n))
+        M.append({"tipo": tipo.capitalize(), "luogo": ", ".join(luoghi)})
+    return {"lodgings": L, "meals": M}
+
+
 async def _staff_mail(kind: str, ev: Optional[dict], name: str, role: str, url: Optional[str], person_id: Optional[str] = None):
     ev = ev or {}
     link = await db.staff.find_one({"org_id": ev.get("org_id"), "evento_id": ev.get("id"), "persona_id": person_id}, {"_id": 0}) if person_id and ev.get("id") else None
@@ -2643,7 +2667,8 @@ async def _staff_mail(kind: str, ev: Optional[dict], name: str, role: str, url: 
     return email_utils.staff_event_email(kind=kind, event_name=ev.get("nome") or "CRMEvent", event_date=_fmt_event_dates(ev),
                                          logo_url=logo, name=name, role=role, cta_url=ACCESS_URL if kind in ("nuovo", "esistente") else url,
                                          incarichi=[i for i in incs if i["team"] or i["mansione"]],
-                                         disponibilita=await _disponibilita_view(ev, link, incs) if link else [])
+                                         disponibilita=await _disponibilita_view(ev, link, incs) if link else [],
+                                         ospitalita=await _mail_ospitalita(link) if link and kind in ("nuovo", "esistente") else None)
 
 
 async def _do_person_invite(admin: dict, person: dict, role: str, email: str, evento_id: Optional[str] = None) -> dict:
@@ -14878,7 +14903,7 @@ BRIEF = briefing_general.build(db, {"audit": lambda *a, **k: record_audit(*a, **
 app.include_router(BRIEF["router"])
 app.include_router(event_users.build(db, {"require_admin": require_admin, "get_current_user": get_current_user, "record_audit": record_audit,
                                          "now_iso": now_iso, "new_id": new_id, "email_utils": email_utils, "app_url": APP_URL,
-                                         "set_auth_cookie": set_auth_cookie})["router"])
+                                         "set_auth_cookie": set_auth_cookie, "briefing_ok": BRIEF["link_ok"]})["router"])
 ADDONS = addons.build(db, {"require_admin": require_admin, "require_superadmin": require_superadmin, "record_audit": record_audit,
                            "state_for": SAAS["state_for"], "ensure_customer": _ensure_stripe_customer, "billing_missing": _billing_missing,
                            "stripe_mode": STRIPE_MODE})

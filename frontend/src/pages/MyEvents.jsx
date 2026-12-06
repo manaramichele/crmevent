@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import api from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
-import { CalendarDays, MapPin, Phone, LogOut, BadgeCheck } from "lucide-react";
+import { CalendarDays, MapPin, Phone, LogOut, BadgeCheck, ClipboardList } from "lucide-react";
 import InstallHint from "@/components/InstallHint";
 
 const today = new Date().toISOString().slice(0, 10);
@@ -10,6 +11,7 @@ const d = (s) => (s ? new Date(s).toLocaleDateString("it-IT", { day: "numeric", 
 
 function EventCard({ x }) {
   const e = x.event;
+  const nav = useNavigate();
   const where = [e.localita, e.indirizzo, e.citta, e.provincia].filter(Boolean).join(", ");
   return (
     <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3" data-testid={`my-event-${x.assignment_id}`}>
@@ -21,6 +23,7 @@ function EventCard({ x }) {
       {x.info.includes("luogo") && where && <div className="flex gap-2 text-sm text-slate-600"><MapPin className="w-4 h-4 mt-0.5" />{where}</div>}
       {x.info.includes("descrizione") && e.descrizione && <p className="text-sm text-slate-700 whitespace-pre-line">{e.descrizione}</p>}
       {x.info.includes("contatti") && (e.email || e.telefono || e.responsabile) && <div className="flex gap-2 text-sm text-slate-600"><Phone className="w-4 h-4 mt-0.5" />{[e.responsabile, e.telefono, e.email].filter(Boolean).join(" · ")}</div>}
+      {x.briefing_visibile && x.event_id && <button type="button" onClick={() => nav(`/miei-eventi/${x.event_id}/briefing`)} className="inline-flex items-center gap-1.5 rounded-lg bg-tiffany hover:bg-tiffany-hover px-3.5 h-10 text-sm font-semibold text-slate-900" data-testid={`my-event-briefing-${x.assignment_id}`}><ClipboardList className="w-4 h-4" />Apri il Briefing generale</button>}
     </div>
   );
 }

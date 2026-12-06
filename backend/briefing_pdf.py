@@ -75,6 +75,23 @@ class Title(Flowable):
         c.line(0, 0.8 * mm, self.width, 0.8 * mm)
 
 
+class FitOr(Flowable):
+    """Blocco compatto se entra nello spazio rimasto; altrimenti la versione a flusso (divisibile), per non lasciare vuota la fine pagina."""
+    def __init__(self, main, alt, min_space=40 * mm):
+        super().__init__()
+        self.main, self.alt, self.min_space = main, alt, min_space
+
+    def wrap(self, aw, ah):
+        self.width, self.height = self.main.wrap(aw, ah)
+        return self.width, self.height
+
+    def draw(self):
+        self.main.drawOn(self.canv, 0, 0)
+
+    def split(self, aw, ah):
+        return self.alt if ah >= self.min_space else []
+
+
 def render(d: dict, logo_png, map_imgs: dict, app_url: str) -> bytes:
     ev = d["event"]
     accent_hex = accent_from_logo(logo_png) if logo_png else DEFAULT_ACCENT
@@ -209,6 +226,12 @@ def render(d: dict, logo_png, map_imgs: dict, app_url: str) -> bytes:
         if m.get("note"):
             out.append(Paragraph(tx(m["note"]), body))
         return out
+
+    def stacked():
+        out = []
+        for lbl, m in meals:
+            out += [CondPageBreak(36 * mm)] + meal_block(lbl, m, CW, 2 if len(m.get("luoghi") or []) > 1 else 1)
+        return out
     if len(meals) in (2, 3) and all(len(m.get("luoghi") or []) <= 3 for _, m in meals):
         gap = 6 * mm
         cw_ = (CW - gap * (len(meals) - 1)) / len(meals)
@@ -218,10 +241,10 @@ def render(d: dict, logo_png, map_imgs: dict, app_url: str) -> bytes:
             widths += ([gap] if i else []) + [cw_]
         t = Table([row], colWidths=widths)
         t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
-        story += [CondPageBreak(40 * mm), KeepTogether(t)]
+        n[0] -= len(meals)
+        story.append(FitOr(t, stacked()))
     else:
-        for lbl, m in meals:
-            story += [CondPageBreak(32 * mm)] + meal_block(lbl, m, CW, 2 if len(m.get("luoghi") or []) > 1 else 1)
+        story += stacked()
     if meals or osp.get("strutture"):
         from briefing_general import MEAL_DISCLAIMER
         story.append(Paragraph(MEAL_DISCLAIMER, ParagraphStyle("dis", parent=small, fontName="Helvetica-Oblique", spaceBefore=3)))

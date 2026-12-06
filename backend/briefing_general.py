@@ -306,6 +306,34 @@ def build(db, deps: dict):
         st = await _settings(org_id, eid)
         return bool(st.get("published")) and any(p["id"] == pid for p in _authorized(st, await _people(org_id, eid)))
 
+    async def _viewer(user: dict, eid: str) -> tuple:
+        """(org_id, persona_id) di chi consulta. Accesso con link personale: stessa persona (email verificata) nell'anagrafica
+        dell'organizzazione, assegnata all'evento e con accesso al link ancora attivo."""
+        if user.get("role") != "event_user":
+            _, oid, pid = await deps["presence"](user, eid)
+            return oid, pid
+        oid = user.get("org_id")
+        if not oid or not user.get("email") or not await db.event_user_assignments.find_one({"user_id": user["user_id"], "org_id": oid, "event_id": eid, "status": "active"}, {"_id": 1}):
+            raise HTTPException(status_code=404, detail="Non trovato")
+        pids = [p["id"] for p in await db.persons.find({"org_id": oid, "email": {"$regex": f"^{re.escape(user['email'])}$", "$options": "i"}}, {"_id": 0, "id": 1}).to_list(20)]
+        for pid in pids:
+            if await can_view(oid, eid, pid):
+                return oid, pid
+        raise HTTPException(status_code=404, detail="Non trovato")
+
+    async def _viewer_ok(user: dict, eid: str) -> tuple:
+        oid, pid = await _viewer(user, eid)
+        if not await can_view(oid, eid, pid):  # non pubblicato o persona non autorizzata: come se non esistesse
+            raise HTTPException(status_code=404, detail="Non trovato")
+        return oid, pid
+
+    async def link_ok(user: dict, eid: str) -> bool:
+        try:
+            await _viewer_ok(user, eid)
+            return True
+        except HTTPException:
+            return False
+
     async def _gpx(url: str, org_id: str):
         fid = (url or "").split("?", 1)[0].rstrip("/").split("/")[-1]
         rec = await db.files.find_one({"$or": [{"id": fid}, {"public_token": fid}], "is_deleted": {"$ne": True}}, {"_id": 0})
@@ -360,6 +388,8 @@ def build(db, deps: dict):
     @r.put("/events/{event_id}/general-briefing/visibility")
     async def put_visibility(event_id: str, body: VisibilityIn, user: dict = Depends(adm)):
         deps["assert_ev"](user, event_id)
+        if user.get("org_role") not in ("superadmin", "admin_org", "user"):  # pubblicazione: solo Super Admin, Organizzatore e Amministratori abilitati
+            raise HTTPException(status_code=403, detail="Solo gli amministratori possono pubblicare il Briefing")
         ev = await db.events.find_one(oq(user, id=event_id), {"_id": 0, "nome": 1})
         if not ev:
             raise HTTPException(status_code=404, detail="Evento non trovato")
@@ -388,16 +418,12 @@ def build(db, deps: dict):
     # ---------------- Area personale: solo chi è assegnato all'evento ----------------
     @r.get("/me/events/{event_id}/general-briefing")
     async def my_general(event_id: str, user: dict = Depends(cur)):
-        _, oid, pid = await deps["presence"](user, event_id)
-        if not await can_view(oid, event_id, pid):  # non pubblicato o persona non autorizzata: come se non esistesse
-            raise HTTPException(status_code=404, detail="Non trovato")
+        oid, _ = await _viewer_ok(user, event_id)
         return await general(oid, event_id)
 
     @r.get("/me/events/{event_id}/general-briefing/pdf")
     async def my_pdf(event_id: str, user: dict = Depends(cur)):
-        _, oid, pid = await deps["presence"](user, event_id)
-        if not await can_view(oid, event_id, pid):  # non pubblicato o persona non autorizzata: come se non esistesse
-            raise HTTPException(status_code=404, detail="Non trovato")
+        oid, _ = await _viewer_ok(user, event_id)
         return _pdf_resp(*await pdf(oid, event_id))
 
-    return {"router": r, "general": general, "can_view": can_view}
+    return {"router": r, "general": general, "can_view": can_view, "link_ok": link_ok}
