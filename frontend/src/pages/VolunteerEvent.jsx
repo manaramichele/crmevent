@@ -173,9 +173,13 @@ export default function VolunteerEvent() {
                   <div className="font-semibold text-slate-800 text-sm">{st.nome || l.struttura_nome || "Struttura"}{l.tipo_struttura ? ` · ${l.tipo_struttura}` : ""}</div>
                   <div className="mt-1 space-y-1">
                     <Row icon={MapPin} label="Indirizzo" value={addr} />
-                    <Row icon={CalendarDays} label="Check-in" value={l.check_in} />
-                    <Row icon={CalendarDays} label="Check-out" value={l.check_out} />
-                    <Row icon={BedDouble} label="Camera" value={l.tipo_camera} />
+                    <Row icon={BedDouble} label="Camera" value={[l.numero_camera, l.tipo_camera && `${l.tipo_camera.charAt(0).toUpperCase()}${l.tipo_camera.slice(1)}`].filter(Boolean).join(" · ")} />
+                    <Row icon={Users} label="Altri occupanti" value={l.compagni_camera} />
+                    <Row icon={CalendarDays} label="Arrivo" value={l.check_in && l.check_in.split("-").reverse().join("/")} />
+                    <Row icon={CalendarDays} label="Partenza" value={l.check_out && l.check_out.split("-").reverse().join("/")} />
+                    <Row icon={CalendarDays} label="Notti" value={l.notti != null ? (l.notti === 1 ? "1 notte" : `${l.notti} notti`) : null} />
+                  </div>
+                  <div>{l.date_mancanti && <p className="mt-1 text-xs text-amber-700" data-testid="vol-lodging-missing-dates">Date da completare</p>}
                   </div>
                   {l.note && <p className="text-sm text-slate-600 bg-slate-50 rounded-lg p-3 mt-2 whitespace-pre-wrap">{l.note}</p>}
                   <GMapsButton url={gmaps(st.google_maps_url, fullAddr)} />

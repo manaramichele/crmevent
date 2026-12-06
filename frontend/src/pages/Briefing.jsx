@@ -360,7 +360,7 @@ function MealsList({ days }) {
 const Guest = ({ o }) => (
   <div className="text-sm text-slate-700" data-testid="briefing-guest">
     <span className="font-medium">{`${o.cognome || ""} ${o.nome || ""}`.trim()}</span>
-    <span className="text-slate-500"> · check-in {ddmm(o.check_in)} · check-out {ddmm(o.check_out)}</span>
+    <span className="text-slate-500"> · check-in {ddmm(o.check_in)} · check-out {ddmm(o.check_out)}{o.notti != null ? ` · ${o.notti === 1 ? "1 notte" : `${o.notti} notti`}` : ""}</span>
     {o.esterno && <span className="text-xs text-slate-400"> (esterno)</span>}
   </div>
 );

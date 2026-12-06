@@ -9,7 +9,7 @@ import StructureSelect from "@/components/StructureSelect";
 import MapsLink from "@/components/MapsLink";
 import { useAuth } from "@/context/AuthContext";
 import { useSearchParams } from "react-router-dom";
-import { RoomsPanel, SyncBanner } from "@/components/hospitality/RoomsPanel";
+import { RoomsPanel, SyncBanner, nottiLabel } from "@/components/hospitality/RoomsPanel";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -251,6 +251,7 @@ function LodgingForm({ form, set, canCosts, people = [], excludeId }) {
       <Field label="Data di arrivo"><Input type="date" value={form.check_in || ""} onChange={(e) => set("check_in", e.target.value)} data-testid="lodging-checkin" /></Field>
       <Field label="Data di partenza"><Input type="date" value={form.check_out || ""} onChange={(e) => set("check_out", e.target.value)} data-testid="lodging-checkout" /></Field>
       <SelectField label="Tipologia camera" value={form.tipo_camera} onChange={(v) => set("tipo_camera", v)} options={TIPO_CAMERA} testid="lodging-camera" />
+      {form.tipo_camera === "multipla" && <Field label="Posti letto (camera multipla)"><Input type="number" min="1" max="100" value={form.posti_letto ?? ""} onChange={(e) => set("posti_letto", e.target.value === "" ? null : Number(e.target.value))} data-testid="lodging-posti-letto" /></Field>}
       <Field label="Numero camera"><Input value={form.numero_camera || ""} onChange={(e) => set("numero_camera", e.target.value)} placeholder="Es. 101" data-testid="lodging-numero-camera" /></Field>
       <p className="sm:col-span-2 -mt-1 text-[11px] text-slate-400">Stessa struttura + stesso numero camera = stessa camera. Arrivo e partenza sono di ogni singola persona: gli occupanti aggiunti qui ricevono automaticamente la stessa camera nella propria scheda, con le proprie date da completare.</p>
       <Field label="Occupanti della camera" full><OccupantiSelect people={people} excludeId={excludeId} value={form.occupanti || []} onChange={(v) => set("occupanti", v)} /></Field>
@@ -403,7 +404,7 @@ function PersonPlanDialog({ person, eventId, canCosts, people = [], open, onOpen
               <div key={l.id} className="border border-slate-200 rounded-lg px-3 py-2.5 flex items-start justify-between" data-testid={`lodging-row-${l.id}`}>
                 <div className="text-sm">
                   <div className="font-medium text-slate-800">{l.struttura_nome || "Struttura da definire"}{l.tipo_struttura ? ` · ${TIPO_STRUTTURA[l.tipo_struttura]}` : ""}</div>
-                  <div className="text-xs text-slate-500">{[l.check_in && `in ${l.check_in}`, l.check_out && `out ${l.check_out}`, l.numero_camera && `camera ${l.numero_camera}`, l.tipo_camera && TIPO_CAMERA[l.tipo_camera], l.notti != null && `${l.notti} notti`, l.compagni_camera && `con ${l.compagni_camera}`].filter(Boolean).join(" · ") || "—"}
+                  <div className="text-xs text-slate-500">{[l.check_in && `arrivo ${l.check_in.split("-").reverse().join("/")}`, l.check_out && `partenza ${l.check_out.split("-").reverse().join("/")}`, l.numero_camera && `camera ${l.numero_camera}`, l.tipo_camera && TIPO_CAMERA[l.tipo_camera], nottiLabel(l.notti), l.compagni_camera && `con ${l.compagni_camera}`].filter(Boolean).join(" · ") || "—"}
                     {l.date_mancanti && <span className="ml-2"><StatusBadge color="orange" data-testid={`lodging-missing-dates-${l.id}`}>Date da completare</StatusBadge></span>}</div>
                   {l.struttura?.indirizzo && <div className="text-xs text-slate-400">{[l.struttura.indirizzo, l.struttura.citta].filter(Boolean).join(", ")}</div>}
                   {l.struttura?.google_maps_url && <div className="text-xs mt-0.5"><MapsLink url={l.struttura.google_maps_url} testid={`lod-maps-${l.id}`} /></div>}
@@ -793,7 +794,7 @@ export default function Hospitality() {
               )}
             </TabsContent>
 
-            <TabsContent value="camere"><RoomsPanel rooms={data.camere || []} persons={persons} onChanged={reload} /></TabsContent>
+            <TabsContent value="camere"><RoomsPanel rooms={data.camere || []} persons={persons} onChanged={reload} eventId={eventId} /></TabsContent>
 
             <TabsContent value="struttura">
               {data.rooms?.per_struttura?.length > 0 && (

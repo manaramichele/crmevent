@@ -39,6 +39,11 @@ def seed():
     for k, n, c in PEOPLE:
         db.persons.insert_one({"id": f"hp_{k}", "org_id": ORG, "nome": n, "cognome": c, "created_at": now})
         db.staff.insert_one({"id": f"hl_{k}", "org_id": ORG, "persona_id": f"hp_{k}", "evento_id": EV, "categoria": "staff", "stato": "confermato", "created_at": now})
+    for k in ("rossi", "bianchi"):
+        db.users.insert_one({"user_id": f"user_hosptest_{k}", "email": f"hosptest.{k}@example.com", "name": k, "password_hash": h, "role": "staff", "auth_provider": "password",
+                             "org_id": ORG, "person_id": f"hp_{k}", "telefono": "+393331112233", "welcome_demo": "done", "active": True, "accepted_terms_at": now, "created_at": now})
+        db.memberships.insert_one({"id": uuid.uuid4().hex, "user_id": f"user_hosptest_{k}", "org_id": ORG, "role": "staff", "person_id": f"hp_{k}", "active": True, "permissions": {}, "created_at": now, "updated_at": now})
+    db.structures.insert_one({"id": "st_hosptest2", "org_id": ORG, "nome": "Albergo Due", "tipologia": "Hotel", "indirizzo": "Via Monti 9", "citta": "Lucca", "created_at": now})
     db.staff.insert_one({"id": "hl_rossi2", "org_id": ORG, "persona_id": "hp_rossi", "evento_id": EV2, "categoria": "staff", "stato": "confermato", "created_at": now})
     db.meals.insert_one({"id": "hm_rossi", "org_id": ORG, "evento_id": EV, "persona_id": "hp_rossi", "tipo_pasto": "cena", "data_inizio": "2026-12-18", "data_fine": "2026-12-18", "created_at": now})
     # dati "già presenti" in vecchio formato: Gialli ospita Blu come occupante, ma Blu non ha un proprio pernottamento
@@ -145,7 +150,100 @@ def test():
     ok(s2.put(f"{API}/hospitality/rooms/dates", json={"lodging_id": lid, "check_in": "2026-12-01", "check_out": "2026-12-02"}).status_code == 404
        and s2.post(f"{API}/hospitality/rooms/unlink", json={"lodging_id": lid}).status_code == 404 and s2.get(f"{API}/events/{EV}/hospitality/sync-preview").status_code == 404
        and s.post(f"{API}/hospitality/rooms/add", json={"host_lodging_id": lid, "persona_id": "hp_other"}).status_code == 400, "altra organizzazione: nessun accesso né modifica")
+    extra(s, s2, hosp, room, pl, mine, base)
     print(f"\nRISULTATO: {sum(RES)}/{len(RES)} PASS")
+
+
+def extra(s, s2, hosp, room, pl, mine, base):
+    import io, subprocess, openpyxl
+    def me(k):
+        x = requests.Session(); assert x.post(f"{API}/auth/login", json={"email": f"hosptest.{k}@example.com", "password": PW}).status_code == 200
+        r = x.get(f"{API}/me/events/{EV}"); assert r.status_code == 200, r.text
+        return r.json()["lodgings"]
+    def brief(cognome):
+        br = s.get(f"{API}/events/{EV}/briefing-live").json()
+        return [(st["nome"], c["numero"], o) for st in br["sections"]["lodging_structures"] for c in st["camere"] + [{"numero": None, "ospiti": st["da_assegnare"]}] for o in c["ospiti"] if o["cognome"] == cognome]
+    rid, bid = mine("rossi")[0]["id"], mine("bianchi")[0]["id"]
+
+    print("--- B1 briefing individuale (area personale)")
+    mr, mb = me("rossi"), me("bianchi")
+    ok(len(mr) == 1 and (mr[0]["struttura"]["nome"], mr[0]["struttura"]["indirizzo"], mr[0]["numero_camera"], mr[0]["tipo_camera"], mr[0]["check_in"], mr[0]["check_out"], mr[0]["notti"]) == ("Hotel Test", "Via Mare 1", "105", "doppia", "2026-12-18", "2026-12-21", 3), "area personale di Rossi: struttura, indirizzo, camera 105 doppia, 18-21/12, 3 notti")
+    ok(len(mb) == 1 and (mb[0]["numero_camera"], mb[0]["check_in"], mb[0]["check_out"], mb[0]["notti"]) == ("105", "2026-12-19", "2026-12-20", 1) and "Mario Rossi" in mb[0]["compagni_camera"], "area personale di Bianchi: stessa camera, date proprie 19-20/12, 1 notte, vede il nome di Rossi")
+    ok("occupanti" not in mb[0] and "2026-12-18" not in str(mb[0]) and not any(f in mb[0] for f in ("costo", "a_carico_di", "codice_prenotazione")), "Bianchi non vede le date di Rossi né i dati economici")
+
+    print("--- B2 svuotamento date da scheda e da camera")
+    r = s.put(f"{API}/lodgings/{bid}", json={"check_in": "", "check_out": None})
+    b = mine("bianchi")[0]
+    ok(r.status_code == 200 and b["check_in"] is None and b["check_out"] is None and next(o for o in room("105")["occupanti"] if o["cognome"] == "Bianchi")["date_mancanti"] and me("bianchi")[0]["date_mancanti"], "date svuotate dalla scheda: camera e area personale mostrano Date da completare")
+    s.put(f"{API}/lodgings/{bid}", json={"check_in": "2026-12-19", "check_out": "2026-12-20"})
+    s.put(f"{API}/hospitality/rooms/dates", json={"lodging_id": bid, "check_in": None, "check_out": None})
+    ok(pl("bianchi")["lodgings"][0]["date_mancanti"] and mine("rossi")[0]["check_in"] == "2026-12-18", "date svuotate dalla camera: scheda aggiornata, date di Rossi intatte")
+    s.put(f"{API}/lodgings/{bid}", json={"check_in": "2026-12-19", "check_out": "2026-12-20"})
+    ok(brief("Bianchi")[0][2]["notti"] == 1 and brief("Rossi")[0][2]["notti"] == 3, "briefing evento: notti individuali")
+
+    print("--- B3 camera multipla")
+    s.post(f"{API}/lodgings", json={**base, "numero_camera": "400", "tipo_camera": "multipla", "persona_id": "hp_verdi", "check_in": "2026-12-18", "check_out": "2026-12-20"})
+    vid = next(x for x in mine("verdi") if x.get("numero_camera") == "400")["id"]
+    for k in ("gialli", "blu"):
+        s.post(f"{API}/hospitality/rooms/add", json={"host_lodging_id": vid, "persona_id": f"hp_{k}"})
+    gid = next(x for x in mine("gialli") if x.get("numero_camera") == "400")["id"]
+    lid = next(x for x in mine("blu") if x.get("numero_camera") == "400")["id"]
+    s.put(f"{API}/hospitality/rooms/dates", json={"lodging_id": gid, "check_in": "2026-12-18", "check_out": "2026-12-20"})
+    s.put(f"{API}/hospitality/rooms/dates", json={"lodging_id": lid, "check_in": "2026-12-19", "check_out": "2026-12-21"})
+    rm = room("400")
+    ok(rm["capienza"] is None and rm["notti_oltre_capienza"] == [], "multipla senza posti letto: capienza non verificabile")
+    ok(s.put(f"{API}/hospitality/rooms/capacity", json={"lodging_id": vid, "posti_letto": 0}).status_code == 400, "posti letto non validi rifiutati")
+    s.put(f"{API}/hospitality/rooms/capacity", json={"lodging_id": vid, "posti_letto": 2})
+    rm = room("400")
+    ok(rm["capienza"] == 2 and rm["notti_oltre_capienza"] == ["2026-12-19"] and db.lodgings.count_documents({"org_id": ORG, "numero_camera": "400", "posti_letto": 2}) == 3, "multipla da 2 posti: superata solo la notte del 19/12 (3 presenti)")
+    s.put(f"{API}/lodgings/{gid}", json={"posti_letto": 3})
+    ok(room("400")["capienza"] == 3 and room("400")["notti_oltre_capienza"] == [], "posti letto portati a 3 dalla scheda: nessuna segnalazione")
+    s.put(f"{API}/hospitality/rooms/capacity", json={"lodging_id": vid, "posti_letto": 2})
+    ok(s2.put(f"{API}/hospitality/rooms/capacity", json={"lodging_id": vid, "posti_letto": 9}).status_code == 404, "altra organizzazione: non può cambiare i posti letto")
+
+    print("--- B4 esportazioni")
+    r = s.get(f"{API}/events/{EV}/hospitality/export", params={"format": "xlsx"})
+    wb = openpyxl.load_workbook(io.BytesIO(r.content))
+    sh = {n: [list(x) for x in wb[n].iter_rows(values_only=True)] for n in wb.sheetnames}
+    ok(wb.sheetnames == ["Occupanti", "Camere", "Strutture", "Per notte"], "Excel: fogli Occupanti, Camere, Strutture, Per notte")
+    occ = {x[0]: x for x in sh["Occupanti"][1:] if x[3] == "105"}
+    ok(occ["Bianchi Luca"][1:8] == ["Hotel Test", "Via Mare 1, Pisa", "105", "Doppia", "19/12/2026", "20/12/2026", "1 notte"] and occ["Rossi Mario"][5:8] == ["18/12/2026", "21/12/2026", "3 notti"] and "Rossi Mario" in occ["Bianchi Luca"][8], "Excel occupanti: date individuali, 1 notte / 3 notti, altri occupanti")
+    ok(any(x[1] == "400" and x[3] == 2 and "Capienza superata: 19/12/2026" in (x[8] or "") for x in sh["Camere"][1:]), "Excel camere: multipla con 2 posti letto e segnalazione")
+    n19 = next(x for x in sh["Per notte"][1:] if x[0] == "19/12/2026" and x[2] == "400")
+    n18 = next(x for x in sh["Per notte"][1:] if x[0] == "18/12/2026" and x[2] == "105")
+    ok(n19[4] == 3 and n19[7] == "Capienza superata" and n18[4] == 1 and n18[6] == "Rossi Mario", "Excel per notte: presenti per singola notte")
+    ht = next(x for x in sh["Strutture"][1:] if x[0] == "Hotel Test")
+    ok(ht[2] == len([c for c in hosp()["camere"] if c["struttura_nome"] == "Hotel Test"]) and "1 notti" not in str(sh), "Excel strutture: numero camere corretto; mai «1 notti»")
+    r = s.get(f"{API}/events/{EV}/hospitality/export", params={"format": "pdf"})
+    open("/tmp/ospitalita.pdf", "wb").write(r.content)
+    txt = subprocess.run(["pdftotext", "-layout", "/tmp/ospitalita.pdf", "-"], capture_output=True, text=True).stdout
+    ok(r.content[:4] == b"%PDF" and all(t in txt for t in ("Riepilogo per camera", "Riepilogo per occupante", "Riepilogo per struttura", "Riepilogo per singola notte", "Bianchi Luca", "19/12/2026", "1 notte", "3 notti")) and "1 notti" not in txt, "PDF: quattro riepiloghi con date individuali e notti")
+    ok(s2.get(f"{API}/events/{EV}/hospitality/export").status_code == 404, "altra organizzazione: esportazione negata")
+
+    print("--- B5 aggiornamento dinamico del briefing")
+    s.post(f"{API}/hospitality/rooms/move", json={"lodging_id": bid, "target_lodging_id": mine("neri")[0]["id"] if mine("neri")[0].get("numero_camera") == "106" else next(x for x in mine("neri") if x.get("numero_camera") == "106")["id"]})
+    mb, mr = me("bianchi"), me("rossi")
+    ok((mb[0]["numero_camera"], mb[0]["tipo_camera"], mb[0]["check_in"], mb[0]["check_out"], mb[0]["notti"]) == ("106", "singola", "2026-12-19", "2026-12-20", 1) and "Rossi" not in (mb[0]["compagni_camera"] or "") and "Neri" in mb[0]["compagni_camera"], "spostamento: area personale di Bianchi mostra subito camera 106, stesse date")
+    ok("Bianchi" not in (mr[0]["compagni_camera"] or ""), "spostamento: Bianchi non compare più tra gli occupanti visti da Rossi")
+    ok(brief("Bianchi")[0][1] == "106", "spostamento: briefing evento aggiornato")
+    s.put(f"{API}/lodgings/{bid}", json={"struttura_id": "st_hosptest2", "struttura_nome": "Albergo Due", "indirizzo": "Via Monti 9", "numero_camera": "7", "tipo_camera": "singola"})
+    mb = me("bianchi")
+    ok((mb[0]["struttura"]["nome"], mb[0]["struttura"]["indirizzo"], mb[0]["numero_camera"], mb[0]["check_in"]) == ("Albergo Due", "Via Monti 9", "7", "2026-12-19") and brief("Bianchi")[0][0] == "Albergo Due" and len(mine("neri")) == len([x for x in mine("neri") if x.get("struttura_id") != "st_hosptest2"]), "cambio struttura: area personale e briefing aggiornati, Neri non spostata")
+    s.put(f"{API}/lodgings/{rid}", json={"check_in": "2026-12-17"})
+    ok(me("rossi")[0]["notti"] == 4 and brief("Rossi")[0][2]["check_in"] == "2026-12-17", "modifica arrivo dalla scheda: 4 notti in area personale e briefing")
+    s.put(f"{API}/hospitality/rooms/dates", json={"lodging_id": rid, "check_in": "2026-12-18", "check_out": "2026-12-20"})
+    ok(me("rossi")[0]["notti"] == 2 and brief("Rossi")[0][2]["check_out"] == "2026-12-20", "modifica partenza dalla camera: 2 notti in area personale e briefing")
+    s.post(f"{API}/hospitality/rooms/add", json={"host_lodging_id": rid, "persona_id": "hp_gialli"})
+    ok("Ugo Gialli" in me("rossi")[0]["compagni_camera"], "occupante aggiunto: visibile a Rossi")
+    s.post(f"{API}/hospitality/rooms/unlink", json={"lodging_id": next(x for x in mine("gialli") if x.get("numero_camera") == "105")["id"]})
+    ok("Gialli" not in (me("rossi")[0]["compagni_camera"] or ""), "occupante rimosso: non più visibile a Rossi")
+    s.post(f"{API}/hospitality/rooms/unlink", json={"lodging_id": bid})
+    mb = me("bianchi")
+    ok(len(mb) == 1 and not mb[0].get("numero_camera") and not mb[0].get("compagni_camera") and brief("Bianchi")[0][1] is None, "assegnazione camera rimossa: area personale senza camera, briefing «camera da assegnare»")
+    r = s.delete(f"{API}/lodgings/{bid}")
+    ok(r.status_code == 200 and me("bianchi") == [] and brief("Bianchi") == [], "pernottamento eliminato dalla scheda: sparisce da area personale e briefing")
+    ok(db.meals.count_documents({"org_id": ORG}) == 1 and s.get(f"{API}/events/{EV}/briefing-live").json()["stats"]["pasti"] == 1, "pasti invariati e ancora presenti nel briefing")
+    ok(all(len({(x.get("struttura_id"), x.get("numero_camera")) for x in mine(k)}) == len(mine(k)) for k, _, _ in PEOPLE), "nessun duplicato dopo tutte le operazioni")
 
 
 {"seed": seed, "test": test, "clean": clean}[sys.argv[1]]()

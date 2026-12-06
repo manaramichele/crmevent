@@ -5,10 +5,11 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Optional, List
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
 from pydantic import BaseModel
 
 CAPACITY = {"singola": 1, "doppia": 2, "tripla": 3}
-ROOM_FIELDS = ("struttura_id", "struttura_nome", "tipo_struttura", "indirizzo", "tipo_camera", "numero_camera", "referente", "telefono")
+ROOM_FIELDS = ("struttura_id", "struttura_nome", "tipo_struttura", "indirizzo", "tipo_camera", "numero_camera", "posti_letto", "referente", "telefono")
 SERVIZIO_UP = {None: "solo_ospitalita", "": "solo_ospitalita", "da_definire": "solo_ospitalita", "nessun_servizio": "solo_ospitalita", "solo_pasti": "ospitalita_pasti"}
 
 
@@ -57,7 +58,9 @@ def build_rooms(lodgings: list, persons: dict) -> list:
         if not k:
             continue
         r = rooms.setdefault(k, {"key": k, "struttura_id": l.get("struttura_id"), "struttura_nome": l.get("struttura_nome") or "Struttura da definire",
-                                 "numero_camera": (l.get("numero_camera") or "").strip() or None, "host_lodging_id": l["id"], "tipi": [], "occupanti": [], "_ext": set()})
+                                 "numero_camera": (l.get("numero_camera") or "").strip() or None, "host_lodging_id": l["id"], "tipi": [], "posti": [], "occupanti": [], "_ext": set()})
+        if l.get("posti_letto"):
+            r["posti"].append(int(l["posti_letto"]))
         if l.get("tipo_camera"):
             r["tipi"].append(l["tipo_camera"])
         p = persons.get(l.get("persona_id")) or {}
@@ -75,7 +78,9 @@ def build_rooms(lodgings: list, persons: dict) -> list:
         tipi = r.pop("tipi")
         r["tipo_camera"] = tipi[0] if tipi else None
         r["tipo_discordante"] = len(set(tipi)) > 1
-        r["capienza"] = CAPACITY.get(r["tipo_camera"])
+        posti = r.pop("posti")
+        r["posti_letto"] = max(posti) if posti and r["tipo_camera"] == "multipla" else None
+        r["capienza"] = CAPACITY.get(r["tipo_camera"]) or r["posti_letto"]
         per_night = {}
         for o in r["occupanti"]:
             o["notti"] = nights(o["check_in"], o["check_out"])
@@ -122,6 +127,11 @@ class MoveIn(BaseModel):
 class AddIn(BaseModel):
     host_lodging_id: str
     persona_id: str
+
+
+class CapacityIn(BaseModel):
+    lodging_id: str
+    posti_letto: Optional[int] = None
 
 
 class UnlinkIn(BaseModel):
@@ -244,6 +254,34 @@ def build(db, deps: dict):
             await _unlink(user["org_id"], x)
         return {"ok": True}
 
+    async def set_capacity(org: str, x: dict, n: Optional[int]):
+        """Posti letto della camera multipla: stesso valore su tutti i pernottamenti della camera."""
+        if n is not None and not 1 <= n <= 100:
+            raise HTTPException(status_code=400, detail="Indica un numero di posti letto tra 1 e 100")
+        key = room_key(x)
+        same = [y["id"] for y in await db.lodgings.find({"org_id": org, "evento_id": x["evento_id"]}, {"_id": 0}).to_list(5000) if key and room_key(y) == key] or [x["id"]]
+        await db.lodgings.update_many({"org_id": org, "id": {"$in": same}}, {"$set": {"posti_letto": n, "updated_at": _now()}})
+
+    @r.put("/hospitality/rooms/capacity")
+    async def capacity(b: CapacityIn, user: dict = Depends(adm)):
+        await set_capacity(user["org_id"], await _lod(user, b.lodging_id), b.posti_letto)
+        return {"ok": True}
+
+    @r.get("/events/{event_id}/hospitality/export")
+    async def export(event_id: str, format: str = "xlsx", user: dict = Depends(adm)):
+        import hospitality_export as hx
+        ev = await db.events.find_one(oq(user, id=event_id), {"_id": 0, "nome": 1})
+        if not ev:
+            raise HTTPException(status_code=404, detail="Evento non trovato")
+        deps["assert_ev"](user, event_id)
+        lods = await db.lodgings.find(oq(user, evento_id=event_id), {"_id": 0}).to_list(5000)
+        await deps["attach_structures"](lods, user["org_id"])
+        persons = {p["id"]: p for p in await db.persons.find(oq(user, id={"$in": [x["persona_id"] for x in lods]}), {"_id": 0, "id": 1, "nome": 1, "cognome": 1}).to_list(5000)}
+        rep = hx.build_report(lods, persons)
+        if format == "pdf":
+            return Response(hx.to_pdf(rep, ev.get("nome") or ""), media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="ospitalita.pdf"'})
+        return Response(hx.to_xlsx(rep), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": 'attachment; filename="ospitalita.xlsx"'})
+
     async def _preview(user: dict, event_id: str) -> dict:
         if not await db.events.find_one(oq(user, id=event_id), {"_id": 1}):
             raise HTTPException(status_code=404, detail="Evento non trovato")
@@ -300,4 +338,4 @@ def build(db, deps: dict):
         await deps["audit"](user, "hospitality_sync", org_id=user["org_id"], detail=f"Evento {event_id}: {done} assegnazioni sincronizzate")
         return {"ok": True, "sincronizzate": done}
 
-    return {"router": r, "after_save": after_save}
+    return {"router": r, "after_save": after_save, "set_capacity": set_capacity}

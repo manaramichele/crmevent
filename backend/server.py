@@ -1366,6 +1366,7 @@ class Lodging(BaseModel):  # collection: lodgings — pernottamento (persona <->
     check_in: Optional[str] = None
     check_out: Optional[str] = None
     tipo_camera: Optional[str] = None  # singola/doppia/tripla/multipla
+    posti_letto: Optional[int] = None  # solo camere multiple: capienza effettiva
     numero_camera: Optional[str] = None  # stessa struttura + stesso numero = stessa camera (date per persona)
     compagni_camera: Optional[str] = None
     occupanti: Optional[List[dict]] = None  # [{persona_id|None, nome}] — occupanti della camera (multi)
@@ -1516,7 +1517,8 @@ def _briefing_lodgings(lodgings: list, persons: dict) -> list:
         room = st["_rooms"].setdefault(num.lower(), {"numero": num or None, "tipo_camera": None, "ospiti": []})
         room["tipo_camera"] = room["tipo_camera"] or l.get("tipo_camera")
         room["ospiti"].append({"nome": p.get("nome"), "cognome": p.get("cognome"),
-                               "check_in": l.get("check_in"), "check_out": l.get("check_out")})
+                               "check_in": l.get("check_in"), "check_out": l.get("check_out"),
+                               "notti": hospitality_rooms.nights(l.get("check_in"), l.get("check_out"))})
         st["_seen"].add((num.lower(), l["persona_id"]))
         # Ospiti esterni (non in anagrafica) indicati come occupanti: stesse date della prenotazione
         if num:
@@ -1524,7 +1526,8 @@ def _briefing_lodgings(lodgings: list, persons: dict) -> list:
                 if not o.get("persona_id") and o.get("nome") and (num.lower(), "ext:" + o["nome"].lower()) not in st["_seen"]:
                     st["_seen"].add((num.lower(), "ext:" + o["nome"].lower()))
                     room["ospiti"].append({"nome": o["nome"], "cognome": "", "esterno": True,
-                                           "check_in": o.get("check_in") or l.get("check_in"), "check_out": o.get("check_out") or l.get("check_out")})
+                                           "check_in": o.get("check_in"), "check_out": o.get("check_out"),
+                                           "notti": hospitality_rooms.nights(o.get("check_in"), o.get("check_out"))})
     out = []
     for st in sorted(structs.values(), key=lambda x: x["nome"].lower()):
         rooms = st.pop("_rooms")
@@ -1646,6 +1649,8 @@ def crud_routes(path, coll, model, org_scoped=True):
         doc = await _create(coll, data)
         if coll == "lodgings":
             await HOSP["after_save"](user, doc, data.get("occupanti"))
+            if data.get("posti_letto"):
+                await HOSP["set_capacity"](user["org_id"], doc, data["posti_letto"])
         try:
             await BRT["on_created"](user, coll, user["org_id"])
         except Exception as e:  # noqa: BLE001
@@ -1667,6 +1672,9 @@ def crud_routes(path, coll, model, org_scoped=True):
     async def _u(item_id: str, body: upd_model, user: dict = Depends(require_admin)):
         clean = {k: v for k, v in TN.normalize_fields(coll, body.model_dump(exclude_unset=True)).items() if v is not None}
         clean["updated_at"] = now_iso()
+        if coll == "lodgings":  # le date si possono anche svuotare dalla scheda
+            sent = body.model_dump(exclude_unset=True)
+            clean.update({f: None for f in ("check_in", "check_out") if f in sent and not sent[f]})
         await _assert_org_operational(user["org_id"])
         _assert_ev_allowed(user, clean.get("evento_id"))
         await _assert_refs_in_org(user["org_id"], clean)
@@ -1701,6 +1709,8 @@ def crud_routes(path, coll, model, org_scoped=True):
             raise HTTPException(status_code=404, detail="Elemento non trovato")
         if old_lod:
             await HOSP["after_save"](user, await db.lodgings.find_one(oq(user, id=item_id), {"_id": 0}), clean.get("occupanti"), hospitality_rooms.room_key(old_lod))
+            if clean.get("posti_letto"):
+                await HOSP["set_capacity"](user["org_id"], await db.lodgings.find_one(oq(user, id=item_id), {"_id": 0}), clean["posti_letto"])
         if coll == "teams" and clean.get("nome"):
             await db.staff.update_many(oq(user, team_id=item_id, mansione_auto=True), {"$set": {"ruolo": clean["nome"]}})
         if coll == "events" and old_ev and ("data_inizio" in clean or "data_fine" in clean):
@@ -1727,7 +1737,8 @@ def crud_routes(path, coll, model, org_scoped=True):
         return {"ok": True}
 
 
-HOSP = hospitality_rooms.build(db, {"require_admin": require_admin, "oq": oq, "assert_ev": _assert_ev_allowed, "audit": lambda *a, **k: record_audit(*a, **k)})
+HOSP = hospitality_rooms.build(db, {"require_admin": require_admin, "oq": oq, "assert_ev": _assert_ev_allowed, "audit": lambda *a, **k: record_audit(*a, **k),
+                                     "attach_structures": lambda *a: _attach_structures(*a)})
 app.include_router(HOSP["router"])
 
 crud_routes("events", "events", Event)
@@ -4317,6 +4328,7 @@ async def my_event_detail(event_id: str, user: dict = Depends(get_current_user))
         for x in my_lodgings:
             x["compagni_camera"] = (dec.get(x["id"]) or {}).get("compagni_camera")
             x["notti"] = (dec.get(x["id"]) or {}).get("notti")
+            x["date_mancanti"] = x["notti"] is None
             x.pop("occupanti", None)
     my_meals.sort(key=lambda m: ((m.get("data") or ""), (m.get("orario") or "")))
     return {"event": event, "presence": presence, "team": team,

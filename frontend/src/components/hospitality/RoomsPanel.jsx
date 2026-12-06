@@ -5,11 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { StatusBadge } from "@/components/crm";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
-import { AlertTriangle, BedDouble, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, BedDouble, FileDown, FileSpreadsheet, RefreshCw, X } from "lucide-react";
 
 const TIPO = { singola: "Singola", doppia: "Doppia", tripla: "Tripla", multipla: "Multipla" };
 const err = (e) => toast.error(formatApiError(e.response?.data?.detail));
 const itDate = (d) => (d ? d.slice(0, 10).split("-").reverse().join("/") : "");
+export const nottiLabel = (n) => (n == null ? "" : n === 1 ? "1 notte" : `${n} notti`);
 const sel = "h-9 rounded-md border border-slate-200 bg-white px-2 text-sm";
 export const roomLabel = (r) => `${r.struttura_nome} · Camera ${r.numero_camera || "senza numero"}${r.tipo_camera ? ` – ${TIPO[r.tipo_camera] || r.tipo_camera}` : ""}`;
 
@@ -38,7 +39,7 @@ function OccupantRow({ o, room, rooms, onChanged }) {
         {o.date_mancanti && <span className="ml-2"><StatusBadge color="orange" data-testid={`room-occ-missing-${id}`}>Date da completare</StatusBadge></span>}</div>
       <label className="text-xs text-slate-500">Arrivo<Input type="date" value={ci} onChange={(e) => { setCi(e.target.value); save(e.target.value, co); }} className="h-9" data-testid={`room-occ-in-${id}`} /></label>
       <label className="text-xs text-slate-500">Partenza<Input type="date" value={co} min={ci || undefined} onChange={(e) => { setCo(e.target.value); save(ci, e.target.value); }} className="h-9" data-testid={`room-occ-out-${id}`} /></label>
-      <div className="text-slate-700" data-testid={`room-occ-nights-${id}`}><span className="md:hidden text-xs text-slate-400">Notti: </span>{o.notti ?? "—"}</div>
+      <div className="text-slate-700" data-testid={`room-occ-nights-${id}`}>{nottiLabel(o.notti) || "—"}</div>
       <div className="flex items-center gap-1.5 justify-end">
         {!o.esterno && rooms.length > 1 && <select className={`${sel} max-w-[150px]`} value="" onChange={(e) => move(e.target.value)} aria-label="Sposta in un'altra camera" data-testid={`room-occ-move-${id}`}>
           <option value="">Sposta in…</option>{rooms.filter((r) => r.key !== room.key).map((r) => <option key={r.key} value={r.key}>{roomLabel(r)}</option>)}</select>}
@@ -48,7 +49,25 @@ function OccupantRow({ o, room, rooms, onChanged }) {
   );
 }
 
-export function RoomsPanel({ rooms = [], persons = [], onChanged }) {
+function Capacity({ room, onChanged }) {
+  const [v, setV] = useState(room.posti_letto || "");
+  useEffect(() => setV(room.posti_letto || ""), [room.posti_letto]);
+  const save = async () => {
+    const n = v === "" ? null : Number(v);
+    if (n === (room.posti_letto || null)) return;
+    try { await api.put("/hospitality/rooms/capacity", { lodging_id: room.host_lodging_id, posti_letto: n }); onChanged(); } catch (e) { err(e); }
+  };
+  return <label className="flex items-center gap-1.5 text-xs text-slate-500">Posti letto
+    <Input type="number" min="1" max="100" value={v} onChange={(e) => setV(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && e.target.blur()} className="h-8 w-20" data-testid="room-capacity-input" /></label>;
+}
+
+export function RoomsPanel({ rooms = [], persons = [], onChanged, eventId }) {
+  const download = async (format) => {
+    try {
+      const { data } = await api.get(`/events/${eventId}/hospitality/export`, { params: { format }, responseType: "blob" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(data); a.download = `ospitalita.${format}`; a.click(); URL.revokeObjectURL(a.href);
+    } catch { toast.error("Esportazione non riuscita"); }
+  };
   const add = async (room, pid) => {
     if (!pid) return;
     try { await api.post("/hospitality/rooms/add", { host_lodging_id: room.host_lodging_id, persona_id: pid }); toast.success("Occupante aggiunto: assegnazione creata nella sua scheda"); onChanged(); } catch (e) { err(e); }
@@ -56,6 +75,10 @@ export function RoomsPanel({ rooms = [], persons = [], onChanged }) {
   if (!rooms.length) return <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-slate-500" data-testid="rooms-empty">Nessuna camera. Assegna un pernottamento con struttura e numero camera per gestire qui gli occupanti.</div>;
   return (
     <div className="space-y-4" data-testid="rooms-panel">
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" size="sm" onClick={() => download("xlsx")} data-testid="hosp-export-xlsx"><FileSpreadsheet className="w-4 h-4 mr-1.5" />Esporta Excel</Button>
+        <Button variant="outline" size="sm" onClick={() => download("pdf")} data-testid="hosp-export-pdf"><FileDown className="w-4 h-4 mr-1.5" />Stampa PDF</Button>
+      </div>
       {rooms.map((r) => {
         const inRoom = new Set(r.occupanti.map((o) => o.persona_id));
         return (
@@ -63,6 +86,8 @@ export function RoomsPanel({ rooms = [], persons = [], onChanged }) {
             <div className="flex flex-wrap items-center gap-2 mb-1">
               <BedDouble className="w-4 h-4 text-tiffany-active" /><span className="font-semibold text-slate-900" data-testid="room-title">{roomLabel(r)}</span>
               <StatusBadge color="gray">{r.occupanti.length} occupanti{r.capienza ? ` · ${r.capienza} posti letto` : ""}</StatusBadge>
+              {r.tipo_camera === "multipla" && <Capacity room={r} onChanged={onChanged} />}
+              {r.tipo_camera === "multipla" && !r.capienza && <StatusBadge color="orange" data-testid="room-capacity-missing">Posti letto da indicare</StatusBadge>}
               {r.notti_oltre_capienza.length > 0 && <StatusBadge color="red" data-testid="room-overbooked">Capienza superata</StatusBadge>}
               {r.date_mancanti && <StatusBadge color="orange" data-testid="room-incomplete">Date da completare</StatusBadge>}
             </div>
