@@ -1311,6 +1311,8 @@ class Team(BaseModel):
     punto_ritrovo: Optional[str] = None
     note: Optional[str] = None
     volontari_richiesti: Optional[int] = Field(None, ge=0, le=100000)  # fabbisogno inserito dall'Admin
+    vice_ids: Optional[List[str]] = None  # vice responsabili (Briefing generale)
+    mostra_telefono: Optional[bool] = None  # telefono del Team Leader condivisibile nel Briefing generale
 
 
 TEAM_RINUNCIA = {"rinunciato", "non_disponibile"}
@@ -14779,6 +14781,10 @@ app.include_router(collab_access.build(db, {"require_admin": require_admin, "req
                                             "now_iso": now_iso, "new_id": new_id, "create_invite": _create_invite, "send_invite_email": _send_invite_email,
                                             "invite_status": _invite_status, "org_or_404": _org_or_404, "guard_last_admin": _guard_last_admin,
                                             "check_limit": lambda o, k: SAAS["check_limit"](o, k), "blocking_admin_orgs": _blocking_admin_orgs})["router"])
+import briefing_general  # noqa: E402
+app.include_router(briefing_general.build(db, {"require_admin": require_admin, "get_current_user": get_current_user, "oq": oq, "assert_ev": _assert_ev_allowed,
+                                               "access_url": ACCESS_URL, "app_url": APP_URL, "read_file": _read_file_rec, "logo_png": _event_logo_png,
+                                               "presence": _portal_presence})["router"])
 app.include_router(event_users.build(db, {"require_admin": require_admin, "get_current_user": get_current_user, "record_audit": record_audit,
                                          "now_iso": now_iso, "new_id": new_id, "email_utils": email_utils, "app_url": APP_URL,
                                          "set_auth_cookie": set_auth_cookie})["router"])

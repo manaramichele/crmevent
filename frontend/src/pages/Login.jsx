@@ -43,7 +43,8 @@ export default function Login({ portal = false }) {
         const { data } = await api.post("/auth/login", { email: form.email, password: form.password, remember });
         setUser(data);
         trackEvent("login", { method: "email" });
-        nav(data.needs_org ? "/completa-organizzazione" : "/app");
+        const next = new URLSearchParams(window.location.search).get("next");
+        nav(data.needs_org ? "/completa-organizzazione" : next && next.startsWith("/evento/") ? next : "/app");
       }
     } catch (err) { toast.error(formatApiError(err.response?.data?.detail)); }
     finally { setLoading(false); }

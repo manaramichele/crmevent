@@ -129,6 +129,7 @@ export default function VolunteerEvent() {
         <Block title="Data evento" icon={ClipboardList} testid="vol-briefing">
           <div className="space-y-3">
             {event.data_inizio && <div className="font-semibold text-slate-900" data-testid="vol-event-dates">{itDate(event.data_inizio)}{event.data_fine && event.data_fine !== event.data_inizio ? ` – ${itDate(event.data_fine)}` : ""}</div>}
+            <button type="button" onClick={() => nav(`/evento/${id}/briefing`)} className="inline-flex items-center gap-1.5 rounded-lg bg-tiffany hover:bg-tiffany-hover px-3.5 h-10 text-sm font-semibold text-slate-900" data-testid="vol-open-general-briefing"><ClipboardList className="w-4 h-4" />Apri il Briefing generale</button>
             {giorni.map(([day, desc]) => (
               <div key={day} className="border-l-2 border-tiffany pl-3">
                 <div className="text-xs font-semibold text-slate-700">{day}</div>

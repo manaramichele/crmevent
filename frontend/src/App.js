@@ -68,6 +68,7 @@ import EventPipeline from "@/pages/EventPipeline";
 import LeadFinder from "@/pages/LeadFinder";
 import VolunteerDashboard from "@/pages/VolunteerDashboard";
 import VolunteerEvent from "@/pages/VolunteerEvent";
+import VolunteerBriefing from "@/pages/VolunteerBriefing";
 import { can, isOrgAdmin, planBlocks } from "@/lib/perms";
 import PlanUpgrade from "@/components/PlanUpgrade";
 import PlatformDemo from "@/pages/PlatformDemo";
@@ -99,7 +100,10 @@ const isSuper = (u) => u && u.role === "superadmin";
 function Protected({ children }) {
   const { user, loading } = useAuth();
   if (loading || user === null) return <div className="min-h-screen flex items-center justify-center text-slate-400">Caricamento...</div>;
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) {
+    const p = window.location.pathname + window.location.search;
+    return <Navigate to={p.startsWith("/evento/") ? `/accesso?next=${encodeURIComponent(p)}` : "/login"} replace />;
+  }
   if (isEventUser(user)) return <Navigate to="/miei-eventi" replace />;
   if (!isSuper(user) && user.needs_org) return <Navigate to="/completa-organizzazione" replace />;
   if (!isSuper(user) && !user.needs_org && user.needs_phone) return <Navigate to="/completa-profilo" replace />;
@@ -233,6 +237,7 @@ function Shell() {
         <Route path="/piattaforma/org/:id" element={<Protected><SuperAdminOnly><OrgDetail /></SuperAdminOnly></Protected>} />
         <Route path="/audit" element={<Protected><SuperAdminOnly><AuditLog /></SuperAdminOnly></Protected>} />
         <Route path="/evento/:id" element={<Protected><VolunteerEvent /></Protected>} />
+        <Route path="/evento/:id/briefing" element={<Protected><VolunteerBriefing /></Protected>} />
         <Route path="/eventi" element={<Protected><Perm s="eventi"><Events /></Perm></Protected>} />
         <Route path="/eventi/:id/briefing" element={<Protected><Perm s="briefing"><Briefing /></Perm></Protected>} />
         <Route path="/eventi/:id/planner" element={<Protected><Perm s="eventi"><EventPlanner /></Perm></Protected>} />
