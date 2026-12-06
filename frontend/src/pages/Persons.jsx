@@ -77,11 +77,11 @@ function PeopleTable({ rows, loading, tab, events = [], teams = [], staffLinks =
   const multiCell = (r, f, testid) => {
     const vals = multi(r, f);
     if (!vals.length) return <span className="text-slate-400">—</span>;
-    if (vals.length > 1 && evFilter === "all") {
+    if (vals.length > 1 && evFilter === "all" && new Set(asg(r).map((x) => x.evento_id)).size > 1) {
       const detail = asg(r).map((a) => `${evName(a.evento_id)}: ${f(a) || "—"}`).join("\n");
       return <span title={detail} className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 whitespace-nowrap" data-testid={`${testid}-multi-${r.id}`}>{vals.length} associazioni</span>;
     }
-    return <span className="text-slate-700" data-testid={`${testid}-${r.id}`}>{vals.join(", ")}</span>;
+    return <span className="text-slate-700" data-testid={`${testid}-${r.id}`}>{vals.map((v, i) => <span key={i} className={`block ${v.endsWith("(2° incarico)") ? "text-violet-700 text-xs" : ""}`}>{v}</span>)}</span>;
   };
   const mansioniOf = (r) => (r.mansioni || []).filter((m) => evFilter === "all" || m.evento_id === evFilter);
   const mansioneText = (r) => { const ms = mansioniOf(r).map((m) => m.ruolo).filter(Boolean); return ms.length ? [...new Set(ms)].join(", ") : (isStaffTab ? "" : r.ruolo || ""); };

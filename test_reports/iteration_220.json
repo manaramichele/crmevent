@@ -1,0 +1,38 @@
+{
+  "summary": "Full validation of the NEW 'two assignments per event' (incarichi + incarichi_extra) feature. Backend: incarichi_seed.py seed+test = 23/23 PASS (overlap warning, availability warning, invalid end<start rejected, list filters, coverage view, email preview with 'Incarichi' box, xlsx sheet 'Incarichi', secondary removal, briefing without individual assignments, isolation). Regressions: briefing_seed 20/20, access_seed 30/30, routes_seed 21/21, hosp_seed 61/61 (all PASS). Isolation re-verified live via HTTP: admin2 PUT/GET on hl_verdi -> 404/404, GET /api/team-leaders?evento_id=ev_hosptest -> {}; volontario Verdi PUT/GET on admin endpoints -> 403/403. UI (desktop 1920): opened Verdi mask, verified mask-extra-add-0 reveals mask-extra-0 with -team/-mansione/-orari-*/-remove testids; filling extra 2026-12-20 08:30-10:00 against existing main 06:30-09:00 renders live mask-overlap-0: 'Attenzione: i turni dei due incarichi si sovrappongono.'. PUT /api/staff/hl_verdi with incarichi_extra[t_fin + Distribuzione medaglie + 09:30-15:00] -> 200; reopening the mask shows both mask-team-leader entries ('Mario Rossi' for main, 'Luca Bianchi' for secondary) and the mask-extra-0 box. Sara Neri (single) correctly has no mask-extra-0 (only mask-extra-add-0). List: Verdi stays on ONE row, Totale persone remains 7, team filter Finish Line shows Verdi, team filter Segreteria shows Verdi, mansione filter 'Distribuzione medaglie' shows Verdi. Team tab: edit-team-t_fin opens the members dialog; badges team-member-kind-hp_gialli='Incarico principale' and team-member-kind-hp_verdi='Incarico secondario' are correctly rendered. Personal area (390x844) as hosptest.verdi@example.com: single event shown once in /app; /evento/ev_hosptest renders vol-incarico with title 'Incarichi', vol-incarichi-day='domenica 20 dicembre', vol-incarico-card-1 'Primo incarico – Segreteria' 06:30 – 09:00 Mario Rossi + +39 phone (team with 'Mostra telefono' enabled), vol-incarico-card-2 'Secondo incarico – Finish Line' 09:30 – 15:00 Luca Bianchi WITHOUT phone (team hidden), Ritrovo 'Gazebo Segreteria' / 'Gazebo Finish Line'; no horizontal overflow.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "/staff-volontari list (Persons.jsx multiCell at line 77-85)",
+        "issue": "When a person has 2 in-event assignments (incarichi_extra), the Team and 'Ruolo assegnato' cells collapse to the pill '2 associazioni' instead of listing both values with the secondary suffixed '(2° incarico)'. This happens whenever vals.length>1 && evFilter==='all'. The briefing explicitly requires: 'Team and Ruolo assegnato cells show both values, the secondary suffixed (2° incarico)'. The tooltip has the detail but the visible cell is wrong, both on desktop and on mobile card view. Fix: the collapse should only trigger when the two values come from different EVENTS, not when they are secondary incarichi in the same event. Suggestion: change the condition to `if (vals.length > 1 && new Set(asg(r).map(a=>a.evento_id)).size > 1 && evFilter === 'all')`, so same-event secondary incarichi always render inline as 'Segreteria, Finish Line (2° incarico)'.",
+        "selector": "[data-testid=team-multi-hp_verdi], [data-testid=mansione-multi-hp_verdi]",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/incarichi_seed.py",
+    "/app/backend/tests/briefing_seed.py",
+    "/app/backend/tests/access_seed.py",
+    "/app/backend/tests/routes_seed.py",
+    "/app/backend/tests/hosp_seed.py"
+  ],
+  "action_items": [
+    "Fix multiCell in /app/frontend/src/pages/Persons.jsx so that a person with 2 in-event assignments renders both labels inline (comma-separated, secondary with '(2° incarico)' suffix) instead of the '2 associazioni' pill. The pill is only meaningful for multi-event aggregation."
+  ],
+  "critical_code_review_comments": [
+    "Persons.jsx multiCell (lines 77-85) treats 'multiple assignments' as 'multiple events' and shows a collapsed pill. With incarichi_extra the same event can contribute several assignments for one person, which breaks the required rendering. Inline rendering is already supported by sec()/teamLbl/mansLbl – just the cell gating is wrong.",
+    "incarichi.py and server.py integration looks clean: _incarichi_view, /staff/{id}/incarichi-check, /team-leaders, /me/events/{id}, coverage _load and xlsx 'Incarichi' sheet all pass the full 23-case contract and remain backward-compatible with staff docs lacking the new fields."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (23/23 incarichi + 20+30+21+61 regressions = 155/155)", "frontend": "~90% (one UI bug on list cell collapse; mask, team dialog badges, mobile personal area, filters, counters, overlap warning all OK)"},
+  "test_credentials": "hosptest.admin@example.com / HospTest2026!; hosptest.admin2@example.com / HospTest2026!; hosptest.verdi@example.com / HospTest2026! (also rossi/bianchi same password).",
+  "seed_data_creation": "Seeded and cleaned incarichi_seed.py around the UI runs, plus briefing/access/routes/hosp seeds for regressions (all cleaned). Final state: incarichi_seed.py clean executed.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "The ONLY failing scenario is the list cell on /staff-volontari where a person with a secondary incarico is shown as '2 associazioni' instead of 'Segreteria, Finish Line (2° incarico)'. Fix is in Persons.jsx multiCell (gate the pill behind multi-event, not just vals.length>1). All other paths (mask with mask-extra-*, mask-team-leader, mask-overlap-0, mask-orari-*, filters, counters, Team dialog badges team-member-kind-<id>, mobile personal area vol-incarico/vol-incarichi-day/vol-incarico-card-1/vol-incarico-card-2, PDF/XLSX/email) are green. Custom comboboxes (TeamSelect, MansioneSelect) are Radix Popover based – native select_option does not work; click the data-testid button then target option by visible text via JS (NOT Playwright get_by_text, because a hidden <option> element also contains the same text). A convenient alternative is to drive the save via PUT /api/staff/{id} as done in this iteration.",
+  "rca of the issue": "Persons.jsx multiCell was designed when the only reason to have multiple labels was multi-event aggregation. The condition `vals.length > 1 && evFilter === 'all'` fires for any person with 2 distinct team (or mansione) values, which now also includes anyone with a secondary incarico inside the same event. The requested per-row rendering is already implemented in sec/teamLbl/mansLbl but is short-circuited by the pill. Reproduction: seed incarichi_seed.py, PUT /api/staff/hl_verdi with incarichi_extra for t_fin, open /staff-volontari?evento_id=ev_hosptest, Verdi row shows '2 associazioni' in Team and Ruolo assegnato cells."
+}

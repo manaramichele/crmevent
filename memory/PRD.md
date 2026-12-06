@@ -1267,3 +1267,13 @@ Richiesta utente: nuovo modello commerciale a 3 abbonamenti (BRONZE €19/€182
 - Frontend: `pages/Briefing.jsx` (riscritta), `components/briefing/GeneralBriefingView.jsx`, `pages/VolunteerBriefing.jsx` (`/evento/:id/briefing`, login richiesto, redirect `/accesso?next=`).
 - PDF di prova per il cliente in `frontend/public/briefing-prova/briefing_{A..D}.pdf` (DATI FINTI: rimuovere prima della pubblicazione).
 - Test: `tests/briefing_seed.py` 20/20, testing agent `iteration_219.json` (132/132 complessivi, nessun problema). Utenti con solo link personale (event_user) non vedono il Briefing generale online (non richiesto).
+
+## Doppio incarico Team/Mansione (2026-12-06, solo sviluppo)
+- Dati: `staff` resta 1 doc per persona+evento = incarico principale (team_id, ruolo) + nuovi `orari` [{data,dalle,alle}] e `incarichi_extra` [{id,team_id,ruolo,note,orari}] (UI: max 1 extra; dati: fino a 5). Nessuna migrazione. `backend/incarichi.py` (clean, all_of, team_ids, team_q, overlaps, outside_availability).
+- Turni: inseriti dentro ogni incarico nella scheda persona (scelta utente; nessuna sezione Turni separata).
+- API: `/api/staff/{id}/incarichi-check`, `/api/team-leaders?evento_id=`, `/api/me/events/{id}` → `incarichi`; `persons-enriched.assegnazioni` include righe virtuali `secondario` (id `link#n`, `parent_id`).
+- Copertura (`coverage._load`): Team con turni conta solo nei turni; principale senza turni = disponibilità meno turni altri incarichi; secondario senza turni non conta; totale persona = 1. Excel: foglio «Incarichi» + Numero persone/incarichi.
+- Frontend: PersonMask (OrariEditor, «+ Aggiungi secondo incarico»), Persons (celle con «(2° incarico)», filtri), TeamMembersDialog (expandLinks, badge principale/secondario), VolunteerEvent («Incarichi», schede per giornata).
+- Mail Staff/Volontari: riquadro Incarico/Incarichi (anteprima con `person_id`). Nessun invio automatico.
+- Test: `tests/incarichi_seed.py` 23/23, regressioni 132/132, testing agent `iteration_220.json` (1 difetto elenco già corretto e riverificato).
+- Non coperto: Utenti con solo link personale (event_user: incarico testo libero), link Google Maps del luogo di ritrovo, PDF elenco Staff/Team non verificati nel contenuto.
