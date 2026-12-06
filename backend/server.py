@@ -51,6 +51,7 @@ import anagrafica
 import option_lists
 import people_pdf
 import coverage
+import incarichi
 import collab_access
 import event_users
 import plan_addons
@@ -1299,6 +1300,8 @@ class Presence(BaseModel):  # collection: staff (Persona <-> Evento)
     servizio_ospitalita: Optional[str] = None
     esigenze_alimentari: Optional[List[str]] = None
     esigenze_note: Optional[str] = None
+    orari: Optional[List[dict]] = None  # turni dell'incarico principale: [{data, dalle, alle}]
+    incarichi_extra: Optional[List[dict]] = None  # incarichi aggiuntivi: [{id, team_id, ruolo, note, orari}]
 
 
 class Team(BaseModel):
@@ -1325,7 +1328,7 @@ def _team_coverage(teams: list, staff: list) -> dict:
         req = t.get("volontari_richiesti")
         if req is None:
             continue
-        n = len({s["persona_id"] for s in staff if s.get("team_id") == t["id"] and s.get("categoria") == "volontario"
+        n = len({s["persona_id"] for s in staff if t["id"] in incarichi.team_ids(s) and s.get("categoria") == "volontario"
                  and s.get("stato") not in TEAM_RINUNCIA and s.get("persona_id")})
         tot["volontari_richiesti"] += req
         tot["volontari_assegnati"] += n
@@ -1676,6 +1679,7 @@ def crud_routes(path, coll, model, org_scoped=True):
             if data.get("evento_id"):
                 await _assert_event_operational(user["org_id"], data["evento_id"])
             if coll == "staff":
+                incarichi.clean(data)
                 await SAAS["check_people"](user["org_id"], data.get("persona_id"))
                 if await db.staff.find_one({"org_id": user["org_id"], "persona_id": data.get("persona_id"), "evento_id": data.get("evento_id"), "categoria": data.get("categoria") or "staff"}, {"_id": 1}):
                     raise HTTPException(status_code=409, detail="La persona è già associata a questo evento con lo stesso ruolo")
@@ -1708,6 +1712,8 @@ def crud_routes(path, coll, model, org_scoped=True):
     async def _u(item_id: str, body: upd_model, user: dict = Depends(require_admin)):
         clean = {k: v for k, v in TN.normalize_fields(coll, body.model_dump(exclude_unset=True)).items() if v is not None}
         clean["updated_at"] = now_iso()
+        if coll == "staff":
+            incarichi.clean(clean)
         if coll == "lodgings":  # le date si possono anche svuotare dalla scheda
             sent = body.model_dump(exclude_unset=True)
             clean.update({f: None for f in ("check_in", "check_out") if f in sent and not sent[f]})
@@ -2235,8 +2241,10 @@ async def persons_enriched(admin: dict = Depends(require_admin)):
                     "last_login_at": (accounts.get(pid) or {}).get("last_login_at"),
                     "disponibilita": [d for d in disp.get(pid, []) if evs_ok is None or d["evento_id"] in evs_ok],
                     "provenienza_tipo": (p.get("provenienza") or {}).get("tipo") or "non_determinata",
-                    "assegnazioni": [{k: x.get(k) for k in ("id", "evento_id", "categoria", "team_id", "ruolo", "preferenza", "stato", "mansione_auto")} for x in prs],
-                    "mansioni": [{"evento_id": x["evento_id"], "ruolo": x.get("ruolo")} for x in prs]})
+                    "assegnazioni": [{k: x.get(k) for k in ("id", "evento_id", "categoria", "team_id", "ruolo", "preferenza", "stato", "mansione_auto", "orari", "incarichi_extra")} for x in prs]
+                    + [{"id": f"{x['id']}#{i['n']}", "parent_id": x["id"], "secondario": True, "evento_id": x["evento_id"], "categoria": x.get("categoria"), "stato": x.get("stato"),
+                        "team_id": i["team_id"], "ruolo": i["ruolo"]} for x in prs for i in incarichi.all_of(x)[1:]],
+                    "mansioni": [{"evento_id": x["evento_id"], "ruolo": i["ruolo"]} for x in prs for i in incarichi.all_of(x)]})
     return out
 
 
@@ -2627,11 +2635,14 @@ async def _staff_mail_event(org_id: str, person_id: str, evento_id: Optional[str
 ACCESS_URL = f"{APP_URL}/accesso"  # link generico permanente, uguale per tutti
 
 
-async def _staff_mail(kind: str, ev: Optional[dict], name: str, role: str, url: Optional[str]):
+async def _staff_mail(kind: str, ev: Optional[dict], name: str, role: str, url: Optional[str], person_id: Optional[str] = None):
     ev = ev or {}
+    link = await db.staff.find_one({"org_id": ev.get("org_id"), "evento_id": ev.get("id"), "persona_id": person_id}, {"_id": 0}) if person_id and ev.get("id") else None
+    incs = await _incarichi_view(ev["org_id"], link) if link else []
     logo = _event_logo_url(ev) if await _event_logo_png(ev) else None  # logo non leggibile: nessuna immagine mancante
     return email_utils.staff_event_email(kind=kind, event_name=ev.get("nome") or "CRMEvent", event_date=_fmt_event_dates(ev),
-                                         logo_url=logo, name=name, role=role, cta_url=url, access_url=ACCESS_URL)
+                                         logo_url=logo, name=name, role=role, cta_url=url, access_url=ACCESS_URL,
+                                         incarichi=[i for i in incs if i["team"] or i["mansione"]])
 
 
 async def _do_person_invite(admin: dict, person: dict, role: str, email: str, evento_id: Optional[str] = None) -> dict:
@@ -2659,7 +2670,7 @@ async def _do_person_invite(admin: dict, person: dict, role: str, email: str, ev
     sent = True
     try:
         subject, html, from_name = await _staff_mail("esistente" if activated else "nuovo", await _staff_mail_event(admin["org_id"], person_id, evento_id),
-                                                     person["nome"], role, link)
+                                                     person["nome"], role, link, person_id=person_id)
         await email_utils.send_email(to=email, subject=subject, html=html, from_name=from_name)
     except Exception as e:
         logger.error(f"invite email failed: {e}")
@@ -2678,14 +2689,14 @@ async def _do_person_invite(admin: dict, person: dict, role: str, email: str, ev
 
 
 @api.get("/events/{event_id}/staff-email-preview")
-async def staff_email_preview(event_id: str, kind: str = "nuovo", role: str = "staff", admin: dict = Depends(require_admin)):
+async def staff_email_preview(event_id: str, kind: str = "nuovo", role: str = "staff", person_id: Optional[str] = None, admin: dict = Depends(require_admin)):
     if kind not in email_utils.STAFF_KINDS or role not in ("staff", "volunteer"):
         raise HTTPException(status_code=400, detail="Tipo di anteprima non valido")
     ev = await db.events.find_one(oq(admin, id=event_id), {"_id": 0})
     if not ev:
         raise HTTPException(status_code=404, detail="Evento non trovato")
     url = {"nuovo": f"{APP_URL}/attiva?token=ANTEPRIMA", "esistente": f"{APP_URL}/login"}.get(kind)
-    subject, html, from_name = await _staff_mail(kind, ev, admin.get("name") or "Mario", role, url)
+    subject, html, from_name = await _staff_mail(kind, ev, admin.get("name") or "Mario", role, url, person_id=person_id)
     return {"subject": subject, "from_name": from_name, "html": html}
 
 
@@ -3127,12 +3138,12 @@ async def _my_teams_overview(user: dict) -> list:
     oid, led = user["org_id"], user["perm"]["led_team_ids"]
     teams = await db.teams.find({"org_id": oid, "id": {"$in": led}, **_ev_scope(user)}, {"_id": 0}).to_list(500)
     evs = {e["id"]: e.get("nome") for e in await db.events.find({"org_id": oid, "id": {"$in": [t.get("evento_id") for t in teams]}}, {"_id": 0, "id": 1, "nome": 1}).to_list(500)}
-    links = await db.staff.find({"org_id": oid, "team_id": {"$in": led}}, {"_id": 0}).to_list(20000)
+    links = await db.staff.find({"org_id": oid, **incarichi.team_q(led)}, {"_id": 0}).to_list(20000)
     pids = list({l["persona_id"] for l in links if l.get("persona_id")})
     inv = {p["id"]: p.get("invite_status") for p in await db.persons.find({"org_id": oid, "id": {"$in": pids}}, {"_id": 0, "id": 1, "invite_status": 1}).to_list(20000)}
     out = []
     for t in sorted(teams, key=lambda x: (x.get("nome") or "").lower()):
-        mine = [l for l in links if l.get("team_id") == t["id"] and l.get("stato") not in TEAM_RINUNCIA and l.get("persona_id")]
+        mine = [l for l in links if t["id"] in incarichi.team_ids(l) and l.get("stato") not in TEAM_RINUNCIA and l.get("persona_id")]
         st = {l["persona_id"] for l in mine if l.get("categoria") in ("staff", "collaboratore")}
         vo = {l["persona_id"] for l in mine if l.get("categoria") == "volontario"}
         members = st | vo
@@ -4342,6 +4353,47 @@ async def my_events(user: dict = Depends(get_current_user)):
     return {"events": out}
 
 
+async def _incarichi_view(oid: str, link: dict) -> list:
+    """Incarichi della persona con Team, Team Leader e turni, in ordine cronologico (senza orari: in coda)."""
+    incs = incarichi.all_of(link)
+    teams = {t["id"]: t for t in await db.teams.find({"org_id": oid, "id": {"$in": [i["team_id"] for i in incs if i["team_id"]]}}, {"_id": 0}).to_list(50)}
+    lead = {p["id"]: p for p in await db.persons.find({"org_id": oid, "id": {"$in": [t.get("responsabile_id") for t in teams.values() if t.get("responsabile_id")]}},
+                                                      {"_id": 0, "id": 1, "nome": 1, "cognome": 1, "cellulare": 1, "telefono": 1}).to_list(50)}
+    out = []
+    for i in incs:
+        if not i["principale"] and not (i["team_id"] or i["ruolo"]):
+            continue
+        t = teams.get(i["team_id"]) or {}
+        lp = lead.get(t.get("responsabile_id"))
+        out.append({"principale": i["principale"], "team": t.get("nome"), "mansione": i["ruolo"] or None,
+                    "team_leader": f"{lp.get('nome') or ''} {lp.get('cognome') or ''}".strip() if lp else None,
+                    "team_leader_telefono": (lp.get("cellulare") or lp.get("telefono")) if lp and t.get("mostra_telefono") else None,
+                    "luogo": (link.get("luogo_operativo") if i["principale"] else None) or t.get("luogo_operativo"),
+                    "ritrovo": (link.get("punto_ritrovo") if i["principale"] else None) or t.get("punto_ritrovo"),
+                    "note": i["note"] or None, "orari": i["orari"]})
+    out.sort(key=lambda x: ((x["orari"][0]["data"], x["orari"][0]["dalle"]) if x["orari"] else ("9999", ""), not x["principale"]))
+    for n, x in enumerate(out):
+        x["n"], x["titolo"] = n + 1, f"{incarichi.ORD[n] if n < 5 else str(n + 1) + '°'} incarico"
+    return out
+
+
+@api.get("/staff/{link_id}/incarichi-check")
+async def incarichi_check(link_id: str, user: dict = Depends(require_admin)):
+    link = await db.staff.find_one(oq(user, id=link_id), {"_id": 0})
+    if not link:
+        raise HTTPException(status_code=404, detail="Assegnazione non trovata")
+    tn = {t["id"]: t.get("nome") for t in await db.teams.find(oq(user, evento_id=link["evento_id"]), {"_id": 0, "id": 1, "nome": 1}).to_list(1000)}
+    av = await db.availabilities.find(oq(user, evento_id=link["evento_id"], persona_id=link["persona_id"]), {"_id": 0}).sort("updated_at", -1).to_list(1)
+    return {"sovrapposizioni": incarichi.overlaps(link, tn), "fuori_disponibilita": incarichi.outside_availability(link, av[0] if av else None)}
+
+
+@api.get("/team-leaders")
+async def team_leaders(evento_id: str, user: dict = Depends(require_admin)):
+    teams = await db.teams.find(oq(user, evento_id=evento_id), {"_id": 0, "id": 1, "responsabile_id": 1}).to_list(1000)
+    pm = {p["id"]: f"{p.get('nome') or ''} {p.get('cognome') or ''}".strip() for p in await db.persons.find(oq(user, id={"$in": [t["responsabile_id"] for t in teams if t.get("responsabile_id")]}), {"_id": 0, "id": 1, "nome": 1, "cognome": 1}).to_list(1000)}
+    return {t["id"]: pm.get(t.get("responsabile_id")) for t in teams}
+
+
 @api.get("/me/events/{event_id}")
 async def my_event_detail(event_id: str, user: dict = Depends(get_current_user)):
     presence, oid, pid = await _portal_presence(user, event_id)
@@ -4361,7 +4413,8 @@ async def my_event_detail(event_id: str, user: dict = Depends(get_current_user))
         if lp:
             leader = {"nome": lp.get("nome"), "cognome": lp.get("cognome"), "foto_url": lp.get("foto_url")}
     maps = await db.event_maps.find({"evento_id": event_id, "org_id": oid}, {"_id": 0}).to_list(200)
-    my_teams = set(await db.staff.distinct("team_id", {"persona_id": pid, "evento_id": event_id, "org_id": oid})) - {None, ""}
+    my_teams = incarichi.team_ids(presence)
+    incs = await _incarichi_view(oid, presence)
     maps = [m for m in maps if m.get("nel_briefing") is not False and (m.get("visibilita") != "team" or m.get("team_id") in my_teams)]
     prio = [m for m in maps if m.get("team_id") == presence.get("team_id") or m.get("area") == presence.get("area")]
     others = [m for m in maps if m not in prio]
@@ -4396,7 +4449,7 @@ async def my_event_detail(event_id: str, user: dict = Depends(get_current_user))
             x["date_mancanti"] = x["notti"] is None
             x.pop("occupanti", None)
     my_meals.sort(key=lambda m: ((m.get("data") or ""), (m.get("orario") or "")))
-    return {"event": event, "presence": presence, "team": team,
+    return {"event": event, "presence": presence, "incarichi": incs, "team": team,
             "team_leader": leader, "colleagues": colleagues, "maps": prio + others,
             "lodgings": my_lodgings, "meals": my_meals}
 

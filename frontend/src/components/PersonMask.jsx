@@ -58,7 +58,36 @@ function Section({ title, children, testid }) {
   return <section className="space-y-3" data-testid={testid}><h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-100 pb-1.5">{title}</h3>{children}</section>;
 }
 
+const blankOrario = { data: "", dalle: "", alle: "" };
+const mins = (s) => { const m = /^(\d{1,2}):(\d{2})$/.exec(s || ""); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+export const orariOverlap = (a = [], b = []) => a.some((x) => b.some((y) => x.data && x.data === y.data && mins(x.dalle) != null && mins(y.dalle) != null && mins(x.dalle) < mins(y.alle) && mins(y.dalle) < mins(x.alle)));
+
+function OrariEditor({ value = [], onChange, testid }) {
+  const set = (i, k, v) => onChange(value.map((o, j) => (j === i ? { ...o, [k]: v } : o)));
+  return (
+    <div className="space-y-1.5" data-testid={testid}>
+      <div className="text-xs text-slate-500">Turni (facoltativi)</div>
+      {value.map((o, i) => (
+        <div key={i} className="flex flex-wrap items-center gap-1.5" data-testid={`${testid}-row`}>
+          <Input type="date" value={o.data || ""} onChange={(e) => set(i, "data", e.target.value)} className="h-9 w-[150px] text-sm" data-testid={`${testid}-data`} />
+          <Input type="time" value={o.dalle || ""} onChange={(e) => set(i, "dalle", e.target.value)} className="h-9 w-[110px] text-sm" data-testid={`${testid}-dalle`} />
+          <span className="text-slate-400">–</span>
+          <Input type="time" value={o.alle || ""} onChange={(e) => set(i, "alle", e.target.value)} className="h-9 w-[110px] text-sm" data-testid={`${testid}-alle`} />
+          <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-slate-400 hover:text-red-500" onClick={() => onChange(value.filter((_, j) => j !== i))} data-testid={`${testid}-remove`}><Trash2 className="h-4 w-4" /></Button>
+        </div>
+      ))}
+      <button type="button" className="text-xs font-semibold text-tiffany-active hover:underline" onClick={() => onChange([...value, { ...blankOrario }])} data-testid={`${testid}-add`}>+ Aggiungi turno</button>
+    </div>
+  );
+}
+
 function AssignRow({ r, i, events, ruoli, availPref, onChange, onRemove }) {
+  const [leaders, setLeaders] = useState({});
+  useEffect(() => { if (r.evento_id) api.get("/team-leaders", { params: { evento_id: r.evento_id } }).then(({ data }) => setLeaders(data)).catch(() => setLeaders({})); }, [r.evento_id]);
+  const Leader = ({ tid }) => (tid ? <div className="text-xs text-slate-500 sm:col-span-2" data-testid="mask-team-leader">Team Leader: <span className="font-medium text-slate-800">{leaders[tid] || "da assegnare"}</span></div> : null);
+  const x = r.extra;
+  const setX = (k, v) => onChange({ ...r, extra: { ...x, [k]: v } });
+  const mansOpts = (cur) => sortIt([...new Set([...ruoli, ...(cur ? [cur] : [])])]);
   const set = (k, v) => onChange({ ...r, [k]: v, ...(k === "evento_id" ? { team_id: "" } : {}), ...(k === "ruolo" ? { mansione_auto: false } : {}) });
   const { teams } = useTeams();
   const setTeam = (v) => {
@@ -82,7 +111,25 @@ function AssignRow({ r, i, events, ruoli, availPref, onChange, onRemove }) {
           <select className={sel} value={r.preferenza || ""} onChange={(e) => set("preferenza", e.target.value)} data-testid={`mask-assign-pref-${i}`}><option value="">{availPref ? `Dal link: ${availPref}` : "— Nessuna —"}</option>{prefOpts.map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
         <div className="text-xs text-slate-500">Team<TeamSelect value={r.team_id || ""} eventoId={r.evento_id} onChange={setTeam} testid={`mask-assign-team-${i}`} /></div>
         <label className="text-xs text-slate-500">Mansione<select className={sel} value={r.ruolo || ""} onChange={(e) => { if (e.target.value === ADD_OPTION) setAddM(true); else set("ruolo", e.target.value); }} data-testid={`mask-assign-mansione-${i}`}><option value="">— Nessuna —</option>{sortIt([...new Set([...ruoli, ...(r.ruolo ? [r.ruolo] : [])])]).map((x) => <option key={x} value={x}>{x}</option>)}<option value={ADD_OPTION}>+ Aggiungi</option></select>{addM && <InlineAddOption listKey="ruoli_staff" small testid={`mask-assign-mansione-add-${i}`} onDone={(v) => { setAddM(false); if (v) set("ruolo", v); }} />}</label>
+        <Leader tid={r.team_id} />
       </div>
+      {x && <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Assegnazione principale</div>}
+      <OrariEditor value={r.orari} onChange={(v) => onChange({ ...r, orari: v })} testid={`mask-orari-${i}`} />
+      {x ? (
+        <div className="rounded-lg border border-dashed border-tiffany/60 bg-tiffany-light/20 p-3 space-y-2" data-testid={`mask-extra-${i}`}>
+          <div className="flex items-center justify-between"><span className="text-[11px] font-semibold uppercase tracking-wide text-tiffany-fg">Assegnazione secondaria</span>
+            <button type="button" className="text-xs text-red-500 hover:underline" onClick={() => onChange({ ...r, extra: null })} data-testid={`mask-extra-remove-${i}`}>Rimuovi secondo incarico</button></div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="text-xs text-slate-500">Team<TeamSelect value={x.team_id || ""} eventoId={r.evento_id} onChange={(v) => setX("team_id", v)} testid={`mask-extra-team-${i}`} /></div>
+            <label className="text-xs text-slate-500">Mansione<select className={sel} value={x.ruolo || ""} onChange={(e) => setX("ruolo", e.target.value)} data-testid={`mask-extra-mansione-${i}`}><option value="">— Nessuna —</option>{mansOpts(x.ruolo).map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
+            <Leader tid={x.team_id} />
+          </div>
+          <OrariEditor value={x.orari} onChange={(v) => setX("orari", v)} testid={`mask-extra-orari-${i}`} />
+          {orariOverlap(r.orari, x.orari) && <p className="text-xs font-medium text-amber-700" data-testid={`mask-overlap-${i}`}>Attenzione: i turni dei due incarichi si sovrappongono.</p>}
+        </div>
+      ) : r.evento_id && r.categoria !== "da_classificare" && (
+        <button type="button" className="text-sm font-semibold text-tiffany-active hover:underline" onClick={() => onChange({ ...r, extra: { team_id: "", ruolo: "", orari: [] } })} data-testid={`mask-extra-add-${i}`}>+ Aggiungi secondo incarico</button>
+      )}
     </div>
   );
 }
@@ -94,8 +141,8 @@ export default function PersonMask({ person, defaultCategoria = "staff", fields,
   const [cfHint, setCfHint] = useState(null);
   const initial = useMemo(() => ({
     data: pick(person, names),
-    rows: (person?.assegnazioni || []).filter((a) => ["staff", "volontario", "collaboratore", "da_classificare"].includes(a.categoria))
-      .map((a) => ({ key: a.id, id: a.id, evento_id: a.evento_id, categoria: a.categoria === "collaboratore" ? "staff" : a.categoria, team_id: a.team_id || "", ruolo: a.ruolo || "", mansione_auto: !!a.mansione_auto, preferenza: a.preferenza || "", stato: a.stato, orig: a.categoria })),
+    rows: (person?.assegnazioni || []).filter((a) => !a.secondario && ["staff", "volontario", "collaboratore", "da_classificare"].includes(a.categoria))
+      .map((a) => ({ key: a.id, id: a.id, evento_id: a.evento_id, categoria: a.categoria === "collaboratore" ? "staff" : a.categoria, team_id: a.team_id || "", ruolo: a.ruolo || "", mansione_auto: !!a.mansione_auto, preferenza: a.preferenza || "", stato: a.stato, orig: a.categoria, orari: a.orari || [], extra: (a.incarichi_extra || [])[0] || null, rest: (a.incarichi_extra || []).slice(1) })),
   }), [person]); // eslint-disable-line react-hooks/exhaustive-deps
   const [data, setData] = useState(initial.data);
   const [rows, setRows] = useState(initial.rows.length || person ? initial.rows : [blankRow(defaultCategoria)]);
@@ -157,7 +204,8 @@ export default function PersonMask({ person, defaultCategoria = "staff", fields,
       const keep = new Set(rows.filter((r) => r.id).map((r) => r.id));
       for (const a of initial.rows) if (!keep.has(a.id)) await api.delete(`/staff/${a.id}`);
       for (const r of rows) {
-        const payload = { persona_id: pid, evento_id: r.evento_id, categoria: r.id && r.orig === "collaboratore" && r.categoria === "staff" ? "collaboratore" : r.categoria, team_id: r.team_id || "", ruolo: r.ruolo || "", mansione_auto: !!r.mansione_auto, preferenza: r.preferenza || "" };
+        const payload = { persona_id: pid, evento_id: r.evento_id, categoria: r.id && r.orig === "collaboratore" && r.categoria === "staff" ? "collaboratore" : r.categoria, team_id: r.team_id || "", ruolo: r.ruolo || "", mansione_auto: !!r.mansione_auto, preferenza: r.preferenza || "",
+          orari: (r.orari || []).filter((o) => o.data || o.dalle || o.alle), incarichi_extra: [...(r.extra && (r.extra.team_id || r.extra.ruolo) ? [{ ...r.extra, orari: (r.extra.orari || []).filter((o) => o.data || o.dalle || o.alle) }] : []), ...(r.rest || [])] };
         if (!r.id) { const { data: s } = await api.post("/staff", { ...payload, stato: r.stato || "da_contattare" }); setRows((cur) => cur.map((x) => (x.key === r.key ? { ...x, id: s.id } : x))); r.id = s.id; }
         else {
           const o = initial.rows.find((x) => x.id === r.id);
@@ -166,6 +214,11 @@ export default function PersonMask({ person, defaultCategoria = "staff", fields,
       }
       for (const [eid, a] of Object.entries(avail.current)) {
         if (a.dirty && availEvents.includes(eid)) { await api.put(`/persons/${pid}/availability/${eid}`, { days: a.days }); a.dirty = false; }
+      }
+      for (const r of rows) {
+        if (!r.id || !((r.orari || []).length || r.extra)) continue;
+        const { data: w } = await api.get(`/staff/${r.id}/incarichi-check`).catch(() => ({ data: null }));
+        [...(w?.sovrapposizioni || []).map((m) => `Turni sovrapposti – ${m}`), ...(w?.fuori_disponibilita || [])].forEach((m) => toast.warning(m, { duration: 9000 }));
       }
       toast.success(person ? "Anagrafica aggiornata" : "Persona creata");
       onSaved();

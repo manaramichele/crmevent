@@ -71,6 +71,9 @@ function PeopleTable({ rows, loading, tab, events = [], teams = [], staffLinks =
   };
   const prefText = (r) => { const ps = prefsOf(r); if (!ps.length) return ""; return [...new Set(ps.map((p) => p.preferenza || "Non indicata"))].join(", "); };
   const multi = (r, f) => [...new Set(asg(r).map(f).filter(Boolean))];
+  const sec = (a, v) => (v && a.secondario ? `${v} (2° incarico)` : v);
+  const teamLbl = (a) => sec(a, teamName(a.team_id));
+  const mansLbl = (a) => sec(a, a.ruolo);
   const multiCell = (r, f, testid) => {
     const vals = multi(r, f);
     if (!vals.length) return <span className="text-slate-400">—</span>;
@@ -116,7 +119,7 @@ function PeopleTable({ rows, loading, tab, events = [], teams = [], staffLinks =
     preferenza: (r) => prefText(r),
     taglia: (r) => r.taglia || "",
     ruolo_evento: (r) => (r.is_staff ? "Staff" : r.is_volontario ? "Volontario" : r.is_referente ? "Referente" : ""),
-    team: (r) => multi(r, (a) => teamName(a.team_id)).join(", "),
+    team: (r) => multi(r, teamLbl).join(", "),
     evento: (r) => (r.eventi_nomi || []).join(", "),
     qualifica: (r) => mansioneText(r),
     gruppo: (r) => `${(r.gruppo_appartenenza || "").toLowerCase()}|${(r.cognome || "").toLowerCase()} ${(r.nome || "").toLowerCase()}`,
@@ -208,10 +211,10 @@ function PeopleTable({ rows, loading, tab, events = [], teams = [], staffLinks =
       {canDelete && delDialog(r, <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-500 hover:text-red-500" title="Elimina" data-testid={`delete-person-${r.id}`}><Trash2 className="w-4 h-4" /></Button>, `confirm-delete-person-${r.id}`)}
     </div>
   );
-  const teamsCell = (r) => (isStaffTab ? multiCell(r, (a) => teamName(a.team_id), "team") : ((r.teams_nomi && r.teams_nomi.length)
+  const teamsCell = (r) => (isStaffTab ? multiCell(r, teamLbl, "team") : ((r.teams_nomi && r.teams_nomi.length)
     ? <div className="flex flex-wrap gap-1">{r.teams_nomi.map((t, i) => <span key={i} className="inline-flex items-center rounded-full bg-tiffany-light text-tiffany-fg px-2 py-0.5 text-xs font-medium whitespace-nowrap">{t}</span>)}</div>
     : <span className="text-slate-400">—</span>));
-  const mansCell = (r) => multiCell(r, (a) => a.ruolo, "mansione");
+  const mansCell = (r) => multiCell(r, mansLbl, "mansione");
   const gruppoCell = (r) => (r.gruppo_appartenenza
     ? <span className="block max-w-[180px] truncate text-slate-700" title={r.gruppo_appartenenza} data-testid={`gruppo-${r.id}`}>{r.gruppo_appartenenza}</span>
     : <span className="italic text-slate-400" data-testid={`gruppo-${r.id}`}>Nessun gruppo</span>);

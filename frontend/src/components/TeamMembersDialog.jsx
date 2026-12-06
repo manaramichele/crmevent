@@ -26,8 +26,11 @@ const RINUNCIA = ["rinunciato", "non_disponibile"];
 
 // Conteggi Team (unica regola, usata da tabella e scheda): Staff unici + Team Leader contato una sola volta;
 // volontari assegnati = volontari non rinunciatari con questo team.
+// Ogni incarico aggiuntivo diventa una riga virtuale del Team secondario (stessa persona, stesso record staff).
+export const expandLinks = (links = []) => (links || []).flatMap((l) => [l, ...(l.incarichi_extra || []).filter((x) => x.team_id).map((x) => ({ ...l, team_id: x.team_id, ruolo: x.ruolo, secondario: true, extra_id: x.id, main: l }))]);
+
 export function teamCounts(team, staffLinks = []) {
-  const links = (staffLinks || []).filter((l) => l.team_id === team.id && l.persona_id);
+  const links = expandLinks(staffLinks).filter((l) => l.team_id === team.id && l.persona_id);
   const staff = new Set(links.filter((l) => l.categoria !== "volontario").map((l) => l.persona_id));
   const volAll = new Set(links.filter((l) => l.categoria === "volontario").map((l) => l.persona_id));
   const vol = new Set(links.filter((l) => l.categoria === "volontario" && !RINUNCIA.includes(l.stato)).map((l) => l.persona_id));
@@ -69,6 +72,7 @@ function MemberCard({ m, canEdit, busy, onOpenPerson, onRemove }) {
       </div>
       <div className="mt-1 space-y-0.5 text-sm text-slate-600">
         {m.ruolo && <div>Ruolo: {m.ruolo}</div>}
+        {m.link && <div className={m.secondario ? "text-violet-700 font-medium" : "text-slate-500"}>{m.secondario ? "Incarico secondario" : "Incarico principale"}</div>}
         <div><Tel n={m.cellulare} /></div>
       </div>
       <div className="mt-2.5 flex flex-wrap gap-2">
@@ -101,13 +105,13 @@ export default function TeamMembersDialog({ team, open, onOpenChange, persons = 
   const members = useMemo(() => {
     if (!team) return [];
     const byPerson = new Map();
-    (staffLinks || []).filter((l) => l.team_id === team.id).forEach((l) => { if (!byPerson.has(l.persona_id)) byPerson.set(l.persona_id, l); });
+    expandLinks(staffLinks).filter((l) => l.team_id === team.id).forEach((l) => { if (!byPerson.has(l.persona_id)) byPerson.set(l.persona_id, l); });
     return [...byPerson.entries()].map(([pid, link]) => {
       const p = persons.find((x) => x.id === pid) || {};
       return {
         id: pid, nome: p.nome || "", cognome: p.cognome || "", email: p.email || "", cellulare: p.cellulare || "",
         tipo: link.categoria === "volontario" ? "Volontario" : "Staff",
-        ruolo: link.ruolo || "", link,
+        ruolo: link.ruolo || "", link, secondario: !!link.secondario,
         isLeader: team.responsabile_id === pid,
       };
     }).filter((m) => hasName(m));
@@ -163,7 +167,7 @@ export default function TeamMembersDialog({ team, open, onOpenChange, persons = 
   };
   const removeMember = async (m) => {
     setBusy(true);
-    try { await api.put(`/staff/${m.link.id}`, { team_id: "" }); await (onReloadStaff && onReloadStaff()); toast.success("Rimosso dal Team"); }
+    try { await api.put(`/staff/${m.link.id}`, m.link.secondario ? { incarichi_extra: (m.link.main.incarichi_extra || []).filter((x) => x.id !== m.link.extra_id) } : { team_id: "" }); await (onReloadStaff && onReloadStaff()); toast.success("Rimosso dal Team"); }
     catch (e) { toast.error(formatApiError(e.response?.data?.detail)); } finally { setBusy(false); }
   };
 
@@ -264,7 +268,7 @@ export default function TeamMembersDialog({ team, open, onOpenChange, persons = 
                 </td>
                 <td className="px-4 py-2.5 text-slate-600">{m.tipo}</td>
                 <td className="px-4 py-2.5 text-slate-600">{m.cellulare || "—"}</td>
-                <td className="px-4 py-2.5 text-slate-600">{m.ruolo || "—"}</td>
+                <td className="px-4 py-2.5 text-slate-600">{m.ruolo || "—"}{m.link && <span className={`ml-2 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${m.secondario ? "bg-violet-50 text-violet-700" : "bg-slate-100 text-slate-500"}`} data-testid={`team-member-kind-${m.id}`}>{m.secondario ? "Incarico secondario" : "Incarico principale"}</span>}</td>
                 <td className="px-4 py-2.5">
                   <div className="flex justify-end gap-2">
                     {onOpenPerson && <TextAction icon={Pencil} onClick={() => onOpenPerson(m.id)} data-testid={`team-member-open-${m.id}`}>Modifica</TextAction>}

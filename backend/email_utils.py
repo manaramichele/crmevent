@@ -277,6 +277,21 @@ def link_email(*, name: str, intro: str, cta_label: str, url: str, footer_note: 
 FOOTER_LOGO_URL = (os.environ.get("PUBLIC_SITE_URL") or "https://crmevent.it").rstrip("/") + "/logo-crmevent.png"
 ACCESS_NOTE = ("Puoi accedere alla tua area personale anche direttamente da CRMEvent, utilizzando la tua email e password. "
                "Aggiungi CRMEvent alla schermata Home del tuo smartphone per accedere rapidamente alle informazioni dei tuoi eventi.")
+def _incarichi_html(incs) -> str:
+    """Riquadro compatto con Team, Mansione e orari (se presenti) degli incarichi della persona."""
+    if not incs:
+        return ""
+    rows = ""
+    for i in incs:
+        head = " · ".join(escape(x) for x in (i.get("team"), i.get("mansione")) if x)
+        orari = "<br>".join(f"{'/'.join(reversed(o['data'].split('-')))} · {o['dalle']} – {o['alle']}" for o in i.get("orari") or []) or "Orario da definire"
+        label = f'<span style="color:#088F8A;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em">{escape(i["titolo"])}</span><br>' if len(incs) > 1 else ""
+        rows += (f'<tr><td style="padding:8px 0;border-top:1px solid #e2e8f0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#0f172a">'
+                 f'{label}<b>{head}</b><br><span style="color:#475569;font-size:13px">{orari}</span></td></tr>')
+    return ('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px"><tr><td style="font-family:Arial,Helvetica,sans-serif;'
+            f'font-size:12px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.05em;padding-bottom:6px">{"Incarichi" if len(incs) > 1 else "Incarico"}</td></tr>{rows}</table>')
+
+
 STAFF_KINDS = {
     "nuovo": ("Attiva il tuo account Staff e Volontari", "Attiva il mio account",
               "sei stato registrato come {ruolo} per <b>{evento}</b>. Per accedere alla tua area personale attiva l'account e scegli la tua password.",
@@ -290,7 +305,7 @@ STAFF_KINDS = {
 }
 
 
-def staff_event_email(*, kind: str, event_name: str, event_date: str, logo_url: str | None, name: str, role: str, cta_url: str | None, access_url: str | None = None):
+def staff_event_email(*, kind: str, event_name: str, event_date: str, logo_url: str | None, name: str, role: str, cta_url: str | None, access_url: str | None = None, incarichi: list | None = None):
     """Email Staff/Volontari con l'evento in primo piano. Ritorna (oggetto, html, nome mittente)."""
     subj, cta_label, body, hint = STAFF_KINDS[kind]
     ev = escape(event_name or "Evento")
@@ -325,6 +340,7 @@ def staff_event_email(*, kind: str, event_name: str, event_date: str, logo_url: 
         '<tr><td style="padding:24px 32px 8px;font-family:Arial,Helvetica,sans-serif">'
         + greeting_html(name) +
         f'<p style="color:#334155;font-size:15px;line-height:1.7;margin:0 0 20px">{body.format(evento=ev, ruolo=ruolo)}</p>'
+        + _incarichi_html(incarichi) +
         f'{cta}<p style="color:#64748b;font-size:13px;line-height:1.6;margin:0 0 18px">{escape(hint)}</p>'
         + (f'<p style="color:#334155;font-size:13px;line-height:1.6;margin:0 0 18px;padding:12px 14px;background:#f0fbfa;border-radius:8px;word-break:break-word;overflow-wrap:anywhere">{ACCESS_NOTE} '
            f'<a href="{escape(access_url)}" style="color:#088F8A;font-weight:700;text-decoration:underline">{escape(access_url.split("://", 1)[-1])}</a></p>' if access_url else "") +
