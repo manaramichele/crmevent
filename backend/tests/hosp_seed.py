@@ -17,7 +17,7 @@ def ok(c, m):
 
 
 def clean():
-    for c in ("users", "memberships", "events", "persons", "staff", "lodgings", "meals", "structures", "audit_logs"):
+    for c in ("users", "memberships", "events", "persons", "staff", "lodgings", "meals", "structures", "audit_logs", "event_maps", "teams", "files"):
         db[c].delete_many({"org_id": {"$in": [ORG, ORG2]}})
     db.users.delete_many({"email": {"$regex": "^hosptest\\."}})
     db.memberships.delete_many({"user_id": {"$regex": "^user_hosptest"}})
@@ -40,9 +40,8 @@ def seed():
         db.persons.insert_one({"id": f"hp_{k}", "org_id": ORG, "nome": n, "cognome": c, "created_at": now})
         db.staff.insert_one({"id": f"hl_{k}", "org_id": ORG, "persona_id": f"hp_{k}", "evento_id": EV, "categoria": "staff", "stato": "confermato", "created_at": now})
     for k in ("rossi", "bianchi"):
-        db.users.insert_one({"user_id": f"user_hosptest_{k}", "email": f"hosptest.{k}@example.com", "name": k, "password_hash": h, "role": "staff", "auth_provider": "password",
+        db.users.insert_one({"user_id": f"user_hosptest_{k}", "email": f"hosptest.{k}@example.com", "name": k, "password_hash": h, "role": "volunteer", "auth_provider": "password",
                              "org_id": ORG, "person_id": f"hp_{k}", "telefono": "+393331112233", "welcome_demo": "done", "active": True, "accepted_terms_at": now, "created_at": now})
-        db.memberships.insert_one({"id": uuid.uuid4().hex, "user_id": f"user_hosptest_{k}", "org_id": ORG, "role": "staff", "person_id": f"hp_{k}", "active": True, "permissions": {}, "created_at": now, "updated_at": now})
     db.structures.insert_one({"id": "st_hosptest2", "org_id": ORG, "nome": "Albergo Due", "tipologia": "Hotel", "indirizzo": "Via Monti 9", "citta": "Lucca", "created_at": now})
     db.staff.insert_one({"id": "hl_rossi2", "org_id": ORG, "persona_id": "hp_rossi", "evento_id": EV2, "categoria": "staff", "stato": "confermato", "created_at": now})
     db.meals.insert_one({"id": "hm_rossi", "org_id": ORG, "evento_id": EV, "persona_id": "hp_rossi", "tipo_pasto": "cena", "data_inizio": "2026-12-18", "data_fine": "2026-12-18", "created_at": now})

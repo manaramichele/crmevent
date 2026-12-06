@@ -5,6 +5,7 @@ import { StatusBadge, fileUrl, formatDateRange } from "@/components/crm";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import RouteMapDialog from "@/components/RouteMapDialog";
+import { RouteCard } from "@/components/routes/RouteCard";
 import {
   ArrowLeft, CalendarDays, MapPin, Clock, Users, UserCog, Navigation, Map as MapIcon,
   CalendarPlus, BedDouble, UtensilsCrossed, ClipboardList, Route as RouteIcon, ExternalLink,
@@ -140,22 +141,7 @@ export default function VolunteerEvent() {
       {maps.length > 0 && (
         <Block title="Percorsi e mappe" icon={MapIcon} testid="vol-mappe">
           <div className="space-y-3">
-            {maps.map((m) => {
-              const mapsLink = gmaps(m.google_maps_url, null) || (m.url_esterno && m.url_esterno.includes("google.") ? m.url_esterno : null);
-              return (
-                <div key={m.id} className="border border-slate-200 rounded-xl p-3" data-testid={`vol-map-${m.id}`}>
-                  <div className="font-semibold text-slate-800 text-sm">{m.nome}{m.tipologia ? ` · ${m.tipologia}` : ""}{m.distanza ? ` · ${m.distanza} km` : ""}</div>
-                  {m.descrizione && <p className="text-xs text-slate-500 mt-0.5 whitespace-pre-wrap">{m.descrizione}</p>}
-                  {m.immagine_url && <img src={fileUrl(m.immagine_url)} alt="" className="mt-2 rounded-lg w-full object-cover max-h-64" />}
-                  <div className="flex flex-wrap items-center gap-2 mt-2">
-                    {m.gpx_url && <Button size="sm" onClick={() => setRoute({ gpxUrl: m.gpx_url, title: m.nome })} data-testid={`vol-view-route-${m.id}`} className="h-8 text-xs bg-tiffany hover:bg-tiffany-hover text-slate-900 font-semibold"><RouteIcon className="w-3.5 h-3.5 mr-1" />Visualizza percorso</Button>}
-                    {mapsLink && <a href={mapsLink} target="_blank" rel="noreferrer" data-testid={`vol-map-gmaps-${m.id}`} className="inline-flex items-center gap-1.5 text-xs font-semibold text-tiffany-active hover:underline"><Navigation className="w-3.5 h-3.5" />Apri in Google Maps</a>}
-                    {m.pdf_url && <a href={fileUrl(m.pdf_url)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-slate-500 hover:underline"><ExternalLink className="w-3.5 h-3.5" />PDF</a>}
-                    {m.url_esterno && !(m.url_esterno.includes("google.")) && <a href={m.url_esterno} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-slate-500 hover:underline"><ExternalLink className="w-3.5 h-3.5" />Link</a>}
-                  </div>
-                </div>
-              );
-            })}
+            {maps.map((m) => <RouteCard key={m.id} m={m} eventId={id} autoOpen={new URLSearchParams(window.location.search).get("percorso") === m.id} />)}
           </div>
         </Block>
       )}

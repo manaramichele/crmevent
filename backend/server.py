@@ -140,13 +140,13 @@ def verify_password(pw: str, hashed: str) -> bool:
         return False
 
 
-def create_access_token(user_id: str, email: str) -> str:
+def create_access_token(user_id: str, email: str, days: int = 7) -> str:
     payload = {"sub": user_id, "email": email, "type": "access",
-               "exp": datetime.now(timezone.utc) + timedelta(days=7)}
+               "exp": datetime.now(timezone.utc) + timedelta(days=days)}
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALG)
 
 
-def set_auth_cookie(response: Response, name: str, value: str, max_age: int):
+def set_auth_cookie(response: Response, name: str, value: str, max_age: Optional[int]):
     response.set_cookie(key=name, value=value, httponly=True, secure=True,
                         samesite="none", max_age=max_age, path="/")
 
@@ -685,6 +685,7 @@ class RegisterIn(BaseModel):
 class LoginIn(BaseModel):
     email: EmailStr
     password: str
+    remember: bool = False  # Mantieni l'accesso: 30 giorni; altrimenti cookie di sessione
 
 
 class ChangePwIn(BaseModel):
@@ -964,8 +965,8 @@ async def login(body: LoginIn, response: Response):
         raise HTTPException(status_code=401, detail="Credenziali non valide")
     if user.get("active") is False:
         raise HTTPException(status_code=403, detail="Accesso disabilitato")
-    token = create_access_token(user["user_id"], email)
-    set_auth_cookie(response, "access_token", token, 7 * 24 * 3600)
+    token = create_access_token(user["user_id"], email, 30 if body.remember else 7)
+    set_auth_cookie(response, "access_token", token, 30 * 24 * 3600 if body.remember else None)
     response.delete_cookie("session_token", path="/", secure=True, samesite="none")
     await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"last_login_at": now_iso()}})
     BRT["track"]("login_completed", user["user_id"], user.get("org_id"), {"method": "password"})
@@ -1329,7 +1330,9 @@ class EventMap(BaseModel):
     google_maps_url: Optional[str] = None
     team_id: Optional[str] = None
     area: Optional[str] = None
-    note: Optional[str] = None
+    note: Optional[str] = None  # note operative
+    nel_briefing: Optional[bool] = None  # assente = inserito (percorsi già esistenti)
+    visibilita: Optional[str] = None  # tutti | team (solo il Team collegato)
 
 
 class Activity(BaseModel):
@@ -4298,6 +4301,8 @@ async def my_event_detail(event_id: str, user: dict = Depends(get_current_user))
         if lp:
             leader = {"nome": lp.get("nome"), "cognome": lp.get("cognome"), "foto_url": lp.get("foto_url")}
     maps = await db.event_maps.find({"evento_id": event_id, "org_id": oid}, {"_id": 0}).to_list(200)
+    my_teams = set(await db.staff.distinct("team_id", {"persona_id": pid, "evento_id": event_id, "org_id": oid})) - {None, ""}
+    maps = [m for m in maps if m.get("nel_briefing") is not False and (m.get("visibilita") != "team" or m.get("team_id") in my_teams)]
     prio = [m for m in maps if m.get("team_id") == presence.get("team_id") or m.get("area") == presence.get("area")]
     others = [m for m in maps if m not in prio]
     # Ospitalità e pasti: SOLO le assegnazioni di questa persona. I campi economici/amministrativi
@@ -6482,7 +6487,7 @@ async def _build_briefing(event_id: str, org_id: str) -> dict:
     persons = {p["id"]: p for p in await db.persons.find({"org_id": org_id}, {"_id": 0}).to_list(10000)}
     teams = await db.teams.find({"evento_id": event_id, "org_id": org_id}, {"_id": 0}).to_list(1000)
     links = await db.staff.find({"evento_id": event_id, "org_id": org_id}, {"_id": 0}).to_list(5000)
-    maps = await db.event_maps.find({"evento_id": event_id, "org_id": org_id}, {"_id": 0}).to_list(1000)
+    maps = await db.event_maps.find({"evento_id": event_id, "org_id": org_id, "nel_briefing": {"$ne": False}}, {"_id": 0}).to_list(1000)
     lodgings = await db.lodgings.find({"evento_id": event_id, "org_id": org_id}, {"_id": 0}).to_list(5000)
     meals = await db.meals.find({"evento_id": event_id, "org_id": org_id}, {"_id": 0}).to_list(20000)
     _normalize_meals(meals)
@@ -6491,6 +6496,8 @@ async def _build_briefing(event_id: str, org_id: str) -> dict:
     companies = {c["id"]: c for c in await db.companies.find({"org_id": org_id}, {"_id": 0}).to_list(10000)}
 
     team_map = {t["id"]: t for t in teams}
+    for m in maps:
+        m["team_nome"] = team_map.get(m.get("team_id"), {}).get("nome") if m.get("visibilita") == "team" else None
 
     def pfull(pid):
         p = persons.get(pid)

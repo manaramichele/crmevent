@@ -1,6 +1,7 @@
 import { useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
 import { Home, User, LogOut } from "lucide-react";
+import InstallHint from "@/components/InstallHint";
 
 export default function VolunteerLayout({ children }) {
   const { user, logout } = useAuth();
@@ -19,7 +20,7 @@ export default function VolunteerLayout({ children }) {
         </div>
       </header>
 
-      <main className="flex-1 pb-20 max-w-2xl w-full mx-auto p-4">{children}</main>
+      <main className="flex-1 pb-20 max-w-2xl w-full mx-auto p-4"><InstallHint className="mb-3 justify-between rounded-lg border border-slate-200 bg-white px-3 py-2" />{children}</main>
 
       <nav className="fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 h-16 flex items-center justify-around z-40">
         <button onClick={() => nav("/app")} data-testid="vol-nav-home" className={`flex flex-col items-center gap-0.5 text-xs ${active("/app") ? "text-tiffany-active" : "text-slate-500"}`}><Home className="w-5 h-5" />Eventi</button>

@@ -3,6 +3,7 @@ import api from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
 import { CalendarDays, MapPin, Phone, LogOut, BadgeCheck } from "lucide-react";
+import InstallHint from "@/components/InstallHint";
 
 const d = (s) => (s ? new Date(s).toLocaleDateString("it-IT", { day: "numeric", month: "long", year: "numeric" }) : "");
 
@@ -34,6 +35,7 @@ export default function MyEvents() {
           <div><div className="text-xs font-semibold uppercase text-slate-500">{data?.org_name}</div><h1 className="font-display text-3xl font-bold text-slate-900">I miei eventi</h1></div>
           <Button variant="outline" onClick={logout} data-testid="my-events-logout"><LogOut className="w-4 h-4 mr-1.5" />Esci</Button>
         </div>
+        <InstallHint className="justify-between rounded-lg border border-slate-200 bg-white px-3 py-2" />
         {!data && <p className="text-slate-400">Caricamento...</p>}
         {data?.events.length === 0 && <p className="text-slate-500" data-testid="my-events-empty">Al momento non hai eventi assegnati.</p>}
         {data?.events.map((x) => <EventCard key={x.assignment_id} x={x} />)}

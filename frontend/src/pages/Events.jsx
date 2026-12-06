@@ -43,7 +43,7 @@ const STATO = { pianificato: "blue", attivo: "green", concluso: "gray", annullat
 const STATO_LABEL = { pianificato: "Pianificato", attivo: "In corso", concluso: "Concluso", annullato: "Annullato" };
 const FASE_EDIT_OPTIONS = Object.entries(STATO_LABEL).map(([value, label]) => ({ value, label }));
 
-const EMPTY = { nome: "", tipologia: "", descrizione: "", immagine_url: "", pdf_url: "", file_url: "", gpx_url: "", distanza: null, url_esterno: "", google_maps_url: "" };
+const EMPTY = { nome: "", tipologia: "", descrizione: "", immagine_url: "", pdf_url: "", file_url: "", gpx_url: "", distanza: null, url_esterno: "", google_maps_url: "", note: "", nel_briefing: true, visibilita: "tutti", team_id: "" };
 
 function haversine(a, b) {
   const R = 6371, toRad = (x) => (x * Math.PI) / 180;
@@ -130,11 +130,13 @@ function MapsDialog({ eventId, open, onOpenChange }) {
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
   const [gpxBusy, setGpxBusy] = useState(false);
+  const [teams, setTeams] = useState([]);
   const panelRef = useRef(null);
 
   const load = async () => {
     const { data } = await api.get("/maps", { params: { evento_id: eventId } });
     setMaps(data);
+    api.get("/teams", { params: { evento_id: eventId } }).then((r) => setTeams((Array.isArray(r.data) ? r.data : r.data.items || []).filter((t) => t.evento_id === eventId))).catch(() => setTeams([]));
     api.get("/maps-attachments", { params: { evento_id: eventId } }).then((r) => setAtts(r.data || {})).catch(() => setAtts({}));
   };
   useEffect(() => { if (open) { load(); resetNew(); } /* eslint-disable-next-line */ }, [open, eventId]);
@@ -143,7 +145,7 @@ function MapsDialog({ eventId, open, onOpenChange }) {
   const resetNew = () => { setEditingId(null); setForm(EMPTY); };
   const loadForEdit = (m) => {
     setEditingId(m.id);
-    setForm({ ...EMPTY, ...m });
+    setForm({ ...EMPTY, ...m, nel_briefing: m.nel_briefing !== false, visibilita: m.visibilita || "tutti", team_id: m.team_id || "", note: m.note || "" });
     setTimeout(() => panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   };
 
@@ -166,6 +168,7 @@ function MapsDialog({ eventId, open, onOpenChange }) {
 
   const save = async () => {
     if (!form.nome) return toast.error("Nome percorso obbligatorio");
+    if (form.visibilita === "team" && !form.team_id) return toast.error("Seleziona il Team che può vedere il percorso");
     setSaving(true);
     try {
       const payload = { ...form, evento_id: eventId };
@@ -256,6 +259,12 @@ function MapsDialog({ eventId, open, onOpenChange }) {
             <FileUpload label="File" value={form.file_url} onChange={(u) => ch("file_url", u)} testid="map-file" />
             <div className="space-y-1.5"><Label className="text-xs">Distanza (km)</Label><Input type="number" step="0.01" value={form.distanza ?? ""} onChange={(e) => ch("distanza", e.target.value === "" ? null : Number(e.target.value))} data-testid="map-distanza" /></div>
             <div className="space-y-1.5"><Label className="text-xs">Link Google Maps</Label><Input value={form.google_maps_url || ""} onChange={(e) => ch("google_maps_url", e.target.value)} placeholder="https://maps.google.com/..." data-testid="map-gmaps" /></div>
+            <div className="space-y-1.5 sm:col-span-2"><Label className="text-xs">Note operative</Label><textarea value={form.note || ""} onChange={(e) => ch("note", e.target.value)} rows={2} className="w-full rounded-md border border-slate-200 px-3 py-2 text-sm" placeholder="Indicazioni per chi lavora sul percorso" data-testid="map-note" /></div>
+            <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-lg border border-slate-200 p-3" data-testid="map-briefing-box">
+              <label className="flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer"><input type="checkbox" className="h-4 w-4 accent-teal-600" checked={form.nel_briefing !== false} onChange={(e) => ch("nel_briefing", e.target.checked)} data-testid="map-nel-briefing" />Inserisci nel Briefing</label>
+              <div className="space-y-1"><Label className="text-xs">Visibile a</Label><select value={form.visibilita || "tutti"} onChange={(e) => ch("visibilita", e.target.value)} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm" data-testid="map-visibilita"><option value="tutti">Tutti</option><option value="team">Solo il Team collegato</option></select></div>
+              <div className="space-y-1"><Label className="text-xs">Team collegato</Label><select value={form.team_id || ""} onChange={(e) => ch("team_id", e.target.value)} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm" data-testid="map-team"><option value="">Nessuno</option>{teams.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}</select></div>
+            </div>
             <div className="space-y-1.5 sm:col-span-2"><Label className="text-xs">URL esterno</Label><Input value={form.url_esterno || ""} onChange={(e) => ch("url_esterno", e.target.value)} data-testid="map-url" /></div>
 
             {/* ---- File GPX dedicato ---- */}
