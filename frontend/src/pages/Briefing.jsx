@@ -16,6 +16,7 @@ import {
 import { toast } from "sonner";
 import MapsLink from "@/components/MapsLink";
 import InstallHint from "@/components/InstallHint";
+import CopyAccessLink from "@/components/access/CopyAccessLink";
 import { RouteCard } from "@/components/routes/RouteCard";
 import {
   ArrowLeft, RefreshCw, FileDown, History, Presentation, CheckCircle2, AlertTriangle,
@@ -501,6 +502,7 @@ export default function Briefing() {
           {!viewing && <Button variant="outline" size="sm" onClick={loadLive} data-testid="briefing-refresh"><RefreshCw className="w-4 h-4 mr-1.5" />Aggiorna</Button>}
           <Button variant="outline" size="sm" onClick={() => setShowVersions(true)} data-testid="briefing-versions-btn"><History className="w-4 h-4 mr-1.5" />Storico{versions.length ? ` (${versions.length})` : ""}</Button>
           <Button variant="outline" size="sm" onClick={() => setPresenting(true)} data-testid="briefing-present-btn"><Presentation className="w-4 h-4 mr-1.5" />Presentazione</Button>
+          <CopyAccessLink size="sm" />
           <Button variant="outline" size="sm" onClick={() => window.print()} data-testid="briefing-pdf-btn"><FileDown className="w-4 h-4 mr-1.5" />Esporta PDF</Button>
           {!viewing && <Button size="sm" className="bg-tiffany hover:bg-tiffany-hover text-slate-900 font-semibold" onClick={() => setShowPublish(true)} data-testid="briefing-publish-btn"><UploadCloud className="w-4 h-4 mr-1.5" />Pubblica versione</Button>}
         </div>

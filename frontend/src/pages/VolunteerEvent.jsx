@@ -26,6 +26,8 @@ const CAT_LABEL = { staff: "Staff", collaboratore: "Staff", volontario: "Volonta
 const gmaps = (explicit, address) =>
   explicit || (address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}` : null);
 
+const itDate = (s) => (s || "").slice(0, 10).split("-").reverse().join("/");
+
 function Row({ icon: Icon, label, value }) {
   if (!value) return null;
   return (
@@ -85,7 +87,7 @@ export default function VolunteerEvent() {
       <div className="bg-slate-900 rounded-2xl p-6 text-white relative overflow-hidden" data-testid="vol-event-header">
         <div className="absolute -right-16 -top-16 w-52 h-52 rounded-full bg-tiffany/20 blur-2xl" />
         <div className="relative">
-          <div className="text-[11px] font-semibold tracking-wide text-tiffany uppercase mb-2">La mia partecipazione</div>
+          <div className="text-[11px] font-semibold tracking-wide text-tiffany uppercase mb-2">Partecipazione</div>
           <div className="flex items-start gap-4">
             {event.logo_url && <img src={fileUrl(event.logo_url)} alt="" className="w-14 h-14 rounded-xl object-contain bg-white/10 p-1 shrink-0" />}
             <div className="min-w-0">
@@ -103,7 +105,7 @@ export default function VolunteerEvent() {
       </div>
 
       {/* IL MIO INCARICO */}
-      <Block title="Il mio incarico" icon={UserCog} testid="vol-incarico">
+      <Block title="Incarico" icon={UserCog} testid="vol-incarico">
         <div className="space-y-2">
           <div className="flex items-center gap-2 flex-wrap">
             {presence.categoria && <StatusBadge color={presence.categoria === "volontario" ? "green" : "blue"}>{CAT_LABEL[presence.categoria] || presence.categoria}</StatusBadge>}
@@ -123,9 +125,10 @@ export default function VolunteerEvent() {
       </Block>
 
       {/* BRIEFING */}
-      {(giorni.length > 0 || event.note) && (
-        <Block title="Briefing evento" icon={ClipboardList} testid="vol-briefing">
+      {(event.data_inizio || giorni.length > 0 || event.note) && (
+        <Block title="Data evento" icon={ClipboardList} testid="vol-briefing">
           <div className="space-y-3">
+            {event.data_inizio && <div className="font-semibold text-slate-900" data-testid="vol-event-dates">{itDate(event.data_inizio)}{event.data_fine && event.data_fine !== event.data_inizio ? ` – ${itDate(event.data_fine)}` : ""}</div>}
             {giorni.map(([day, desc]) => (
               <div key={day} className="border-l-2 border-tiffany pl-3">
                 <div className="text-xs font-semibold text-slate-700">{day}</div>
@@ -148,7 +151,7 @@ export default function VolunteerEvent() {
 
       {/* LA MIA OSPITALITÀ */}
       {lodgings.length > 0 && (
-        <Block title="La mia ospitalità" icon={BedDouble} testid="vol-ospitalita">
+        <Block title="Ospitalità" icon={BedDouble} testid="vol-ospitalita">
           <div className="space-y-3">
             {lodgings.map((l, i) => {
               const st = l.struttura || {};
@@ -205,7 +208,7 @@ export default function VolunteerEvent() {
 
       {/* IL MIO TEAM */}
       {colleagues.length > 0 && (
-        <Block title="Il mio Team" icon={Users} testid="vol-team">
+        <Block title="Team" icon={Users} testid="vol-team">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {colleagues.map((c, i) => (
               <div key={i} className="flex items-center gap-3 border border-slate-200 rounded-xl p-3">

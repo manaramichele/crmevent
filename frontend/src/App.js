@@ -182,6 +182,7 @@ function Shell() {
         <Route path="/cookie-policy" element={<Legal type="cookie" />} />
         <Route path="/termini" element={<Legal type="termini" />} />
         <Route path="/login" element={<Login />} />
+        <Route path="/accesso" element={<Login portal />} />
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/attiva" element={<Activate />} />
         <Route path="/invito" element={<Invite />} />

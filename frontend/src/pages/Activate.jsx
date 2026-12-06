@@ -14,7 +14,7 @@ function PwField({ label, value, onChange, testid }) {
     <div className="space-y-1.5">
       <Label>{label}</Label>
       <div className="relative">
-        <Input type={show ? "text" : "password"} value={value} onChange={onChange} data-testid={testid} required className="pr-10" />
+        <Input type={show ? "text" : "password"} value={value} onChange={onChange} data-testid={testid} required minLength={8} autoComplete="new-password" name={testid} className="pr-10" />
         <button type="button" onClick={() => setShow((s) => !s)} data-testid={`${testid}-toggle`}
           className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600" aria-label={show ? "Nascondi password" : "Mostra password"}>
           {show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}

@@ -10,6 +10,7 @@ import logging
 import secrets
 import time
 import hashlib
+import io
 import json
 import contextlib
 from collections import defaultdict
@@ -1063,6 +1064,36 @@ async def forgot_password(body: ForgotIn):
                                                                      footer_note="Se non hai richiesto tu il reset ignora questa email."))
         except Exception as e:
             logger.error(f"reset email failed: {e}")
+    return {"ok": True}
+
+
+async def _first_access_mail(user: dict) -> None:
+    token = secrets.token_urlsafe(32)
+    await db.users.update_one({"user_id": user["user_id"]}, {"$set": {
+        "activation_token": token, "activation_expires": (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat()}})
+    try:
+        await email_utils.send_email(to=user["email"], subject="Imposta la tua password CRMEvent",
+                                     html=email_utils.link_email(name=(user.get("name") or "").split(" ")[0],
+                                                                 intro="Hai richiesto il primo accesso alla tua area personale CRMEvent. Conferma il tuo indirizzo e scegli la tua password. Il link scade tra 24 ore.",
+                                                                 cta_label="Imposta la password", url=f"{APP_URL}/attiva?token={token}",
+                                                                 footer_note="Se non hai richiesto tu l'accesso ignora questa email."))
+    except Exception as e:
+        logger.error(f"first access email failed: {e}")
+
+
+@api.post("/auth/first-access")
+async def first_access(body: ForgotIn):
+    """Primo accesso dal link generico. Risposta sempre identica: non rivela se l'email è registrata."""
+    email = body.email.lower()
+    user = await db.users.find_one({"email": email})
+    now = datetime.now(timezone.utc)
+    recent = user and user.get("first_access_sent_at") and now - datetime.fromisoformat(user["first_access_sent_at"]) < timedelta(minutes=2)
+    if user and not recent and user.get("active") is not False and user.get("role") in ("staff", "volunteer", "event_user"):
+        allowed = bool(await _portal_links(user)) if user["role"] != "event_user" else bool(
+            await db.event_user_assignments.find_one({"user_id": user["user_id"], "status": "active"}, {"_id": 1}))
+        if allowed:
+            await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"first_access_sent_at": now.isoformat()}})
+            asyncio.create_task(forgot_password(body) if user.get("password_hash") else _first_access_mail(user))
     return {"ok": True}
 
 
@@ -2591,10 +2622,14 @@ async def _staff_mail_event(org_id: str, person_id: str, evento_id: Optional[str
     return max(evs, key=lambda e: e.get("data_inizio") or "") if evs else None
 
 
-def _staff_mail(kind: str, ev: Optional[dict], name: str, role: str, url: Optional[str]):
+ACCESS_URL = f"{APP_URL}/accesso"  # link generico permanente, uguale per tutti
+
+
+async def _staff_mail(kind: str, ev: Optional[dict], name: str, role: str, url: Optional[str]):
     ev = ev or {}
+    logo = _event_logo_url(ev) if await _event_logo_png(ev) else None  # logo non leggibile: nessuna immagine mancante
     return email_utils.staff_event_email(kind=kind, event_name=ev.get("nome") or "CRMEvent", event_date=_fmt_event_dates(ev),
-                                         logo_url=_event_logo_url(ev) if ev.get("logo_url") else None, name=name, role=role, cta_url=url)
+                                         logo_url=logo, name=name, role=role, cta_url=url, access_url=ACCESS_URL)
 
 
 async def _do_person_invite(admin: dict, person: dict, role: str, email: str, evento_id: Optional[str] = None) -> dict:
@@ -2602,10 +2637,13 @@ async def _do_person_invite(admin: dict, person: dict, role: str, email: str, ev
     token = secrets.token_urlsafe(32)
     existing = await db.users.find_one({"email": email})
     activated = bool(existing and existing.get("password_hash") and existing.get("active", True) and existing.get("role") in ("staff", "volunteer"))
+    # Account già collegato a un'altra organizzazione: resta dov'è, questa organizzazione si aggiunge (vedi _portal_links)
+    foreign = bool(existing and existing.get("person_id") and existing.get("org_id") and existing["org_id"] != admin["org_id"])
+    own = {} if foreign else {"person_id": person_id, "role": role, "org_id": admin["org_id"]}
     if activated:
-        await db.users.update_one({"email": email}, {"$set": {"person_id": person_id, "role": role, "org_id": admin["org_id"]}})
+        await db.users.update_one({"email": email}, {"$set": {**own, "active": True}})
     elif existing:
-        await db.users.update_one({"email": email}, {"$set": {"person_id": person_id, "role": role, "org_id": admin["org_id"],
+        await db.users.update_one({"email": email}, {"$set": {**own,
                                                               "activation_token": token, "active": True,
                                                               "activation_expires": (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()}})
     else:
@@ -2618,8 +2656,8 @@ async def _do_person_invite(admin: dict, person: dict, role: str, email: str, ev
     link = f"{APP_URL}/login" if activated else f"{APP_URL}/attiva?token={token}"
     sent = True
     try:
-        subject, html, from_name = _staff_mail("esistente" if activated else "nuovo", await _staff_mail_event(admin["org_id"], person_id, evento_id),
-                                               person["nome"], role, link)
+        subject, html, from_name = await _staff_mail("esistente" if activated else "nuovo", await _staff_mail_event(admin["org_id"], person_id, evento_id),
+                                                     person["nome"], role, link)
         await email_utils.send_email(to=email, subject=subject, html=html, from_name=from_name)
     except Exception as e:
         logger.error(f"invite email failed: {e}")
@@ -2645,7 +2683,7 @@ async def staff_email_preview(event_id: str, kind: str = "nuovo", role: str = "s
     if not ev:
         raise HTTPException(status_code=404, detail="Evento non trovato")
     url = {"nuovo": f"{APP_URL}/attiva?token=ANTEPRIMA", "esistente": f"{APP_URL}/login"}.get(kind)
-    subject, html, from_name = _staff_mail(kind, ev, admin.get("name") or "Mario", role, url)
+    subject, html, from_name = await _staff_mail(kind, ev, admin.get("name") or "Mario", role, url)
     return {"subject": subject, "from_name": from_name, "html": html}
 
 
@@ -2752,7 +2790,7 @@ async def access_email_preview(body: AccessEmailIn, admin: dict = Depends(requir
         fp = await db.persons.find_one(oq(admin, id=ok[0]["id"]), {"_id": 0})
         allowed = await _invite_roles_for(admin, fp)
         role = fp.get("user_role") if fp.get("user_role") in allowed else ("volunteer" if "volunteer" in allowed else "staff")
-    subject, html, from_name = _staff_mail("nuovo", ev, (ok[0]["name"].split(" ")[-1] if ok else "Mario"), role, f"{APP_URL}/attiva?token=ANTEPRIMA")
+    subject, html, from_name = await _staff_mail("nuovo", ev, (ok[0]["name"].split(" ")[-1] if ok else "Mario"), role, f"{APP_URL}/attiva?token=ANTEPRIMA")
     return {"recipients": rows, "to_send": len(ok), "subject": subject, "from_name": from_name, "html": html}
 
 
@@ -2785,10 +2823,13 @@ async def set_access(person_id: str, body: AccessIn, admin: dict = Depends(requi
     if not person:
         raise HTTPException(status_code=404, detail="Persona non trovata")
     u = await db.users.find_one({"person_id": person_id, "org_id": admin["org_id"]})
+    if not u and person.get("email") and person.get("last_invite_at"):  # account nato in un'altra organizzazione
+        u = await db.users.find_one({"email": person["email"].lower(), "role": {"$in": ["staff", "volunteer"]}})
     if not u:
         raise HTTPException(status_code=404, detail="Nessun account collegato")
-    await db.users.update_one({"person_id": person_id, "org_id": admin["org_id"]}, {"$set": {"active": body.enabled}})
     await db.persons.update_one(oq(admin, id=person_id), {"$set": {"invite_status": "account_attivato" if body.enabled else "accesso_disabilitato"}})
+    # Ogni organizzazione revoca solo il proprio accesso: l'account si disattiva quando non ne resta nessuno
+    await db.users.update_one({"user_id": u["user_id"]}, {"$set": {"active": body.enabled or bool(await _portal_links(u))}})
     return {"ok": True}
 
 
@@ -2852,7 +2893,8 @@ async def download(file_id: str, user: dict = Depends(get_current_user)):
     if not rec:
         raise HTTPException(status_code=404, detail="File non trovato")
     if user.get("role") != "superadmin" and rec.get("org_id") not in (None, user.get("org_id")):
-        raise HTTPException(status_code=404, detail="File non trovato")
+        if rec.get("org_id") not in [o for o, _ in await _portal_links(user)]:
+            raise HTTPException(status_code=404, detail="File non trovato")
     data, ctype = await _read_file_rec(rec)
     return Response(content=data, media_type=rec.get("content_type", ctype))
 
@@ -4262,29 +4304,45 @@ def _safe_colleague(p: dict, presence: dict, team: dict) -> dict:
             "foto_url": p.get("foto_url"), "is_leader": bool(team and team.get("responsabile_id") == p.get("id"))}
 
 
+async def _portal_links(user: dict) -> list:
+    """Anagrafiche (org_id, person_id) a cui l'account può accedere: quella collegata + stessa email in altre
+    organizzazioni che hanno inviato l'accesso. Un accesso revocato da un'organizzazione esclude solo quella."""
+    oid, pid, links = user.get("org_id"), user.get("person_id"), []
+    if oid and pid:
+        p = await db.persons.find_one({"id": pid, "org_id": oid}, {"_id": 0, "invite_status": 1})
+        if p and p.get("invite_status") != "accesso_disabilitato":
+            links.append((oid, pid))
+    if pid and user.get("email") and user.get("role") in ("staff", "volunteer"):
+        q = {"email": {"$regex": f"^{re.escape(user['email'])}$", "$options": "i"}, "org_id": {"$ne": oid},
+             "last_invite_at": {"$nin": [None, ""]}, "invite_status": {"$ne": "accesso_disabilitato"}}
+        for p in await db.persons.find(q, {"_id": 0, "id": 1, "org_id": 1}).to_list(50):
+            links.append((p["org_id"], p["id"]))
+    return links
+
+
+async def _portal_presence(user: dict, event_id: str):
+    for oid, pid in await _portal_links(user):
+        pr = await db.staff.find_one({"persona_id": pid, "evento_id": event_id, "org_id": oid}, {"_id": 0})
+        if pr:
+            return pr, oid, pid
+    raise HTTPException(status_code=404, detail="Evento non trovato")  # object check
+
+
 @api.get("/me/events")
 async def my_events(user: dict = Depends(get_current_user)):
-    pid = user.get("person_id")
-    if not pid:
-        return {"events": []}
-    oid = user.get("org_id")
-    presences = await db.staff.find({"persona_id": pid, "org_id": oid}, {"_id": 0}).to_list(500)
     out = []
-    for pr in presences:
-        ev = await db.events.find_one({"id": pr["evento_id"], "org_id": oid}, {"_id": 0})
-        if ev:
-            out.append({"event": ev, "presence": pr})
+    for oid, pid in await _portal_links(user):
+        for pr in await db.staff.find({"persona_id": pid, "org_id": oid}, {"_id": 0}).to_list(500):
+            ev = await db.events.find_one({"id": pr["evento_id"], "org_id": oid}, {"_id": 0})
+            if ev:
+                out.append({"event": ev, "presence": pr})
     out.sort(key=lambda x: x["event"].get("data_inizio") or "9999")
     return {"events": out}
 
 
 @api.get("/me/events/{event_id}")
 async def my_event_detail(event_id: str, user: dict = Depends(get_current_user)):
-    pid = user.get("person_id")
-    oid = user.get("org_id")
-    presence = await db.staff.find_one({"persona_id": pid, "evento_id": event_id, "org_id": oid}, {"_id": 0})
-    if not presence:
-        raise HTTPException(status_code=404, detail="Evento non trovato")  # object check
+    presence, oid, pid = await _portal_presence(user, event_id)
     event = await db.events.find_one({"id": event_id, "org_id": oid}, {"_id": 0})
     team = None
     colleagues = []
@@ -4343,10 +4401,7 @@ async def my_event_detail(event_id: str, user: dict = Depends(get_current_user))
 
 @api.post("/me/events/{event_id}/calendar-sync")
 async def my_sync_event(event_id: str, user: dict = Depends(get_current_user)):
-    pid = user.get("person_id")
-    presence = await db.staff.find_one({"persona_id": pid, "evento_id": event_id}, {"_id": 0})
-    if not presence:
-        raise HTTPException(status_code=404, detail="Evento non trovato")
+    presence, _oid, pid = await _portal_presence(user, event_id)
     e = await db.events.find_one({"id": event_id}, {"_id": 0})
     link = f"{APP_URL}/eventi?id={event_id}"
     desc = f"Ruolo: {presence.get('ruolo') or '-'} | Area: {presence.get('area') or '-'} | Punto ritrovo: {presence.get('punto_ritrovo') or '-'}\n{link}"
@@ -11165,10 +11220,33 @@ def _avail_email_html(kind: str, lang: str = "it") -> str:
 
 
 def _event_logo_url(event: dict, base: str = None) -> str:
-    base = (base or PUBLIC_SITE_URL).rstrip("/")
+    # Le API rispondono sul backend pubblico (es. api.crmevent.it): sul sito l'indirizzo restituirebbe una pagina, non l'immagine.
+    base = (base or BACKEND_PUBLIC_URL).rstrip("/")
     if event.get("logo_url"):
-        return f"{base}/api/public/event-logo/{event.get('id')}"
+        v = hashlib.sha1(event["logo_url"].encode()).hexdigest()[:8]
+        return f"{base}/api/public/event-logo/{event.get('id')}.png?v={v}"
     return f"{PUBLIC_SITE_URL}/logo-crmevent-dark.png?v=5"
+
+
+async def _event_logo_png(event: Optional[dict]) -> Optional[bytes]:
+    """Logo dell'evento convertito in PNG (formato letto da tutti i client di posta), proporzioni originali. None se non leggibile."""
+    if not event or not event.get("logo_url"):
+        return None
+    fid = event["logo_url"].split("?", 1)[0].rstrip("/").split("/")[-1]
+    rec = await db.files.find_one({"$or": [{"id": fid}, {"public_token": fid}], "is_deleted": {"$ne": True}}, {"_id": 0})
+    if not rec or rec.get("org_id") not in (None, event.get("org_id")):
+        return None
+    try:
+        from PIL import Image
+        data, _ = await _read_file_rec(rec)
+        im = Image.open(io.BytesIO(data))
+        im = im.convert("RGBA" if im.mode in ("RGBA", "LA", "P") else "RGB")
+        im.thumbnail((720, 480))
+        buf = io.BytesIO()
+        im.save(buf, "PNG", optimize=True)
+        return buf.getvalue()
+    except Exception:
+        return None
 
 
 def _avail_email_params(av: dict, event: dict, org: dict, logo_url: str) -> dict:
@@ -11563,20 +11641,12 @@ async def brevo_avail_template_preview(event_id: str, kind: str = "disponibilita
 
 @api.get("/public/event-logo/{event_id}")
 async def pub_event_logo(event_id: str):
-    """Logo pubblico dell'Evento (immagine soltanto) per le email Brevo. Fallback: logo CRMEvent."""
-    fallback = RedirectResponse(f"{PUBLIC_SITE_URL}/logo-crmevent-dark.png?v=5")
-    event = await db.events.find_one({"id": event_id}, {"_id": 0})
-    if not event or not event.get("logo_url"):
-        return fallback
-    fid = (event["logo_url"] or "").rstrip("/").split("/")[-1]
-    rec = await db.files.find_one({"$or": [{"id": fid}, {"public_token": fid}], "is_deleted": False}, {"_id": 0})
-    if not rec:
-        return fallback
-    try:
-        data, ctype = await _read_file_rec(rec)
-        return Response(content=data, media_type=rec.get("content_type", ctype))
-    except Exception:
-        return fallback
+    """Logo pubblico dell'Evento (solo immagine, PNG) per le email. Fallback: logo CRMEvent."""
+    event = await db.events.find_one({"id": event_id.removesuffix(".png")}, {"_id": 0, "id": 1, "org_id": 1, "logo_url": 1})
+    png = await _event_logo_png(event)
+    if not png:
+        return RedirectResponse(f"{PUBLIC_SITE_URL}/logo-crmevent-dark.png?v=5")
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
 
 # ---- Public (no login) ----
