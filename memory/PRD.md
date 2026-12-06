@@ -1231,3 +1231,12 @@ Richiesta utente: nuovo modello commerciale a 3 abbonamenti (BRONZE €19/€182
 - `backend/hospitality_rooms.py`: after_save su POST/PUT /lodgings e bulk (crea/collega il pernottamento degli occupanti, senza date; attiva servizio ospitalità; mai pasti), `/api/hospitality/rooms/{dates,add,move,unlink}`, `/api/events/{id}/hospitality/sync-preview|sync-apply` (dati pregressi: riepilogo, conferma, discordanti mai modificati). Validazione partenza > arrivo. Capienza per notte (singola 1, doppia 2, tripla 3; multipla non verificata).
 - Frontend: `components/hospitality/RoomsPanel.jsx` (linguetta «Camere» + avviso di sincronizzazione) in `Hospitality.jsx`; etichette Arrivo/Partenza, notti e «Date da completare» nella scheda persona.
 - Test: `backend/tests/hosp_seed.py` (31/31) + verifica visiva desktop/mobile. Testing agent non eseguito. Aruba non toccata.
+
+## Ospitalità: completamento (2026-12-06, solo sviluppo)
+- Camere multiple: `lodgings.posti_letto` (stesso valore su tutta la camera), `PUT /api/hospitality/rooms/capacity`, campo anche nel modulo pernottamento; capienza per notte come le altre tipologie.
+- Date svuotabili anche dalla scheda persona (PUT /lodgings accetta check_in/check_out vuoti).
+- «Briefing individuale» = pagina evento dell'Area personale (`/evento/:id`, «La mia ospitalità»): struttura, indirizzo, camera, tipologia, nomi altri occupanti (senza date), arrivo, partenza, notti, sempre live. Nessun link pubblico (scelta utente). Versioni pubblicate del Briefing evento = fotografie statiche (scelta utente).
+- Briefing evento: notti per ospite; gli esterni non ereditano più le date del titolare.
+- Nuovo: `GET /api/events/{id}/hospitality/export?format=xlsx|pdf` (`backend/hospitality_export.py`), pulsanti nella linguetta «Camere». Riepiloghi: occupanti, camere, strutture, per notte.
+- «1 notte / N notti» ovunque.
+- Test: `tests/hosp_seed.py` 61/61, testing agent `test_reports/iteration_216.json` (nessun problema). Dati di prova rimossi. Nessun salvataggio GitHub, Aruba non toccata.
