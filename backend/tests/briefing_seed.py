@@ -53,6 +53,8 @@ def seed():
         "pranzo_note": "Presentare il pass Staff all'ingresso.", "operative": [{"titolo": "Parcheggi", "testo": "Parcheggio Staff in via Pietrasantina (navetta ogni 15 minuti)."}, {"titolo": "Ritiro abbigliamento Staff", "testo": "Venerdì 18/12 dalle 15:00 alle 19:00 presso la segreteria."},
         {"titolo": "Sicurezza", "testo": "Per emergenze sanitarie contattare subito la centrale operativa dell'evento. Numero unico di emergenza 112."}, {"titolo": "Nota nascosta", "testo": "NON DEVE COMPARIRE", "on": False}],
         "contatti": [{"titolo": "Centrale operativa", "testo": "Attiva dalle 6:00 alle 16:00", "telefono": "050 000111"}, {"titolo": "Direttore di gara", "telefono": "+39 333 000 1122"}]})
+    for eid in ("ev_hosptest", "ev_bC"):
+        s.put(f"{API}/events/{eid}/general-briefing/visibility", json={"published": True, "audience": {"staff": True, "volontari": True}})
     # ---- A: semplice
     db.events.insert_one({"id": "ev_bA", "org_id": ORG, "nome": "Camminata di Primavera", "data_inizio": "2027-04-11", "data_fine": "2027-04-11", "citta": "Calci", "descrizione": "Camminata non competitiva di 6 km aperta a tutti.", "ora_inizio": "09:30", "logo_url": logo, "created_at": now})
     T("ev_bA", 0, "Iscrizioni", responsabile_id="hp_verdi"); T("ev_bA", 1, "Percorso", responsabile_id="hp_neri")

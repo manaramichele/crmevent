@@ -2632,7 +2632,7 @@ async def _staff_mail_event(org_id: str, person_id: str, evento_id: Optional[str
     return max(evs, key=lambda e: e.get("data_inizio") or "") if evs else None
 
 
-ACCESS_URL = f"{APP_URL}/accesso"  # link generico permanente, uguale per tutti
+ACCESS_URL = (os.environ.get("PUBLIC_SITE_URL") or "https://crmevent.it").rstrip("/") + "/accesso"  # link generico permanente, uguale per tutti
 
 
 async def _staff_mail(kind: str, ev: Optional[dict], name: str, role: str, url: Optional[str], person_id: Optional[str] = None):
@@ -2641,8 +2641,9 @@ async def _staff_mail(kind: str, ev: Optional[dict], name: str, role: str, url: 
     incs = await _incarichi_view(ev["org_id"], link) if link else []
     logo = _event_logo_url(ev) if await _event_logo_png(ev) else None  # logo non leggibile: nessuna immagine mancante
     return email_utils.staff_event_email(kind=kind, event_name=ev.get("nome") or "CRMEvent", event_date=_fmt_event_dates(ev),
-                                         logo_url=logo, name=name, role=role, cta_url=url, access_url=ACCESS_URL,
-                                         incarichi=[i for i in incs if i["team"] or i["mansione"]])
+                                         logo_url=logo, name=name, role=role, cta_url=ACCESS_URL if kind in ("nuovo", "esistente") else url,
+                                         incarichi=[i for i in incs if i["team"] or i["mansione"]],
+                                         disponibilita=await _disponibilita_view(ev, link, incs) if link else [])
 
 
 async def _do_person_invite(admin: dict, person: dict, role: str, email: str, evento_id: Optional[str] = None) -> dict:
@@ -4371,9 +4372,45 @@ async def _incarichi_view(oid: str, link: dict) -> list:
                     "luogo": (link.get("luogo_operativo") if i["principale"] else None) or t.get("luogo_operativo"),
                     "ritrovo": (link.get("punto_ritrovo") if i["principale"] else None) or t.get("punto_ritrovo"),
                     "note": i["note"] or None, "orari": i["orari"]})
+        x = out[-1]  # Team e Mansione uguali: mostrati una sola volta
+        if x["team"] and x["mansione"] and x["team"].strip().lower() == x["mansione"].strip().lower():
+            x["mansione"] = None
+        x["label"] = " · ".join(v for v in (x["team"], x["mansione"]) if v)
     out.sort(key=lambda x: ((x["orari"][0]["data"], x["orari"][0]["dalle"]) if x["orari"] else ("9999", ""), not x["principale"]))
     for n, x in enumerate(out):
         x["n"], x["titolo"] = n + 1, f"{incarichi.ORD[n] if n < 5 else str(n + 1) + '°'} incarico"
+    return out
+
+
+_GIORNI = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
+_MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"]
+
+
+def _giorno_it(iso: str) -> str:
+    d = datetime.fromisoformat(iso[:10])
+    return f"{_GIORNI[d.weekday()].capitalize()} {d.day} {_MESI[d.month - 1]}"
+
+
+async def _disponibilita_view(ev: dict, link: dict, incs: list) -> list:
+    """Disponibilità dichiarate per l'evento (mostrate solo se manca qualche turno assegnato). Niente dati: lista vuota."""
+    if incs and all(i["orari"] for i in incs):
+        return []
+    av = await db.availabilities.find({"org_id": link["org_id"], "evento_id": link["evento_id"], "persona_id": link["persona_id"]}, {"_id": 0}).sort("updated_at", -1).to_list(1)
+    out = []
+    for d in sorted((av[0].get("days") or []) if av else [], key=lambda x: x.get("date") or ""):
+        if not d.get("date") or d.get("disponibile") is False:
+            continue
+        cfg = (ev.get("fasce_disponibilita") or {}).get(d["date"]) or {}
+        fasce = []
+        for f in d.get("fasce") or []:
+            fid = f.get("id") if isinstance(f, dict) else f
+            if fid in SLOT_LABELS:
+                a, b = (f.get("start") if isinstance(f, dict) else None) or (cfg.get(fid) or {}).get("start"), (f.get("end") if isinstance(f, dict) else None) or (cfg.get(fid) or {}).get("end")
+                fasce.append(SLOT_LABELS[fid] + (f" ({a}–{b})" if a and b else ""))
+        if not fasce and d.get("dalle") and d.get("alle"):
+            fasce = [f"{d['dalle']}–{d['alle']}"]
+        if fasce:
+            out.append({"data": d["date"], "giorno": _giorno_it(d["date"]), "fasce": " e ".join(fasce)})
     return out
 
 
@@ -4449,7 +4486,7 @@ async def my_event_detail(event_id: str, user: dict = Depends(get_current_user))
             x["date_mancanti"] = x["notti"] is None
             x.pop("occupanti", None)
     my_meals.sort(key=lambda m: ((m.get("data") or ""), (m.get("orario") or "")))
-    return {"event": event, "presence": presence, "incarichi": incs, "team": team,
+    return {"event": event, "presence": presence, "incarichi": incs, "disponibilita": await _disponibilita_view(event, presence, incs), "briefing_visibile": await BRIEF["can_view"](oid, event_id, pid), "team": team,
             "team_leader": leader, "colleagues": colleagues, "maps": prio + others,
             "lodgings": my_lodgings, "meals": my_meals}
 
@@ -14835,9 +14872,10 @@ app.include_router(collab_access.build(db, {"require_admin": require_admin, "req
                                             "invite_status": _invite_status, "org_or_404": _org_or_404, "guard_last_admin": _guard_last_admin,
                                             "check_limit": lambda o, k: SAAS["check_limit"](o, k), "blocking_admin_orgs": _blocking_admin_orgs})["router"])
 import briefing_general  # noqa: E402
-app.include_router(briefing_general.build(db, {"require_admin": require_admin, "get_current_user": get_current_user, "oq": oq, "assert_ev": _assert_ev_allowed,
+BRIEF = briefing_general.build(db, {"audit": lambda *a, **k: record_audit(*a, **k), "require_admin": require_admin, "get_current_user": get_current_user, "oq": oq, "assert_ev": _assert_ev_allowed,
                                                "access_url": ACCESS_URL, "app_url": APP_URL, "read_file": _read_file_rec, "logo_png": _event_logo_png,
-                                               "presence": _portal_presence})["router"])
+                                               "presence": _portal_presence})
+app.include_router(BRIEF["router"])
 app.include_router(event_users.build(db, {"require_admin": require_admin, "get_current_user": get_current_user, "record_audit": record_audit,
                                          "now_iso": now_iso, "new_id": new_id, "email_utils": email_utils, "app_url": APP_URL,
                                          "set_auth_cookie": set_auth_cookie})["router"])

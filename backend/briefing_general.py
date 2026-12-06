@@ -3,6 +3,7 @@ I contenuti sono letti dalle sezioni di CRMEvent (evento, team, percorsi, ospita
 ci sono solo le scelte e i testi propri del Briefing."""
 import io
 import re
+import unicodedata
 import math
 import asyncio
 from datetime import date, datetime, timedelta, timezone
@@ -17,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-SECTIONS = ["info", "programma", "organigramma", "percorsi", "ospitalita", "pranzo", "cena", "operative", "contatti", "area_personale"]
+SECTIONS = ["info", "programma", "organigramma", "percorsi", "ospitalita", "colazione", "pranzo", "cena", "operative", "contatti", "area_personale"]
 ACCESS_TEXT = ("Per consultare le informazioni relative al tuo incarico, ai turni, al Team di appartenenza, all'ospitalità e ai pasti assegnati, "
                "accedi alla tua area personale CRMEvent.")
 HOME_TEXT = ("Aggiungi CRMEvent alla schermata Home: su iPhone apri il link con Safari, premi Condividi e scegli «Aggiungi alla schermata Home»; "
@@ -32,11 +33,51 @@ class Item(BaseModel):
     on: bool = True
 
 
+class VisibilityIn(BaseModel):
+    published: Optional[bool] = None
+    audience: Optional[dict] = None  # {staff, volontari, team_ids, person_ids}
+
+
+def _norm(s) -> str:
+    s = unicodedata.normalize("NFKD", str(s or "").lower())
+    return re.sub(r"[^a-z0-9]+", " ", "".join(c for c in s if not unicodedata.combining(c))).strip()
+
+
+def _addr_key(a) -> tuple:
+    n = re.sub(r"\b\d{5}\b", " ", _norm(a))
+    m = re.search(r"\d+", n)
+    return (n[:m.start()].strip(), m.group()) if m else (n.strip(), "")
+
+
+def _same_place(a: dict, b: dict) -> bool:
+    """Stessa struttura: stesso identificativo, oppure stesso nome e indirizzo compatibile (via e primo civico; CAP e formato ignorati)."""
+    if a.get("sid") and a.get("sid") == b.get("sid"):
+        return True
+    if _norm(a["nome"]) != _norm(b["nome"]):
+        return False
+    if not a.get("indirizzo") or not b.get("indirizzo"):
+        return True
+    (sa, na), (sb, nb) = _addr_key(a["indirizzo"]), _addr_key(b["indirizzo"])
+    return sa == sb and (na == nb or not na or not nb)
+
+
+def _merge_place(lst: list, p: dict) -> dict:
+    for e in lst:
+        if _same_place(e, p):
+            for k in ("indirizzo", "telefono", "gmaps", "note", "sid"):
+                if len(str(p.get(k) or "")) > len(str(e.get(k) or "")) and (k == "indirizzo" or not e.get(k)):
+                    e[k] = p[k]
+            return e
+    lst.append(p)
+    return p
+
+
 class SettingsIn(BaseModel):
     sections: Optional[dict] = None
     info_extra: Optional[str] = None
     programma_extra: Optional[str] = None
     ospitalita_note: Optional[str] = None
+    colazione_note: Optional[str] = None
     pranzo_note: Optional[str] = None
     cena_note: Optional[str] = None
     operative: Optional[List[Item]] = None
@@ -193,35 +234,38 @@ def build(db, deps: dict):
             out["percorsi"] = [{k: m.get(k) for k in ("id", "nome", "descrizione", "distanza", "note", "gpx_url", "google_maps_url", "url_esterno", "tipologia")} for m in maps]
         smap = {s["id"]: s for s in await db.structures.find({"org_id": org_id}, {"_id": 0}).to_list(2000)}
 
-        def place(rec):
+        def place(rec, note=True):
             s = smap.get(rec.get("struttura_id")) or {}
             nome = s.get("nome") or rec.get("struttura_nome") or rec.get("luogo")
             ind = _addr(s.get("indirizzo") or rec.get("indirizzo"), " ".join(x for x in (s.get("cap"), s.get("citta")) if x), s.get("provincia"))
-            return {"nome": nome, "indirizzo": ind, "telefono": s.get("telefono"), "maps_url": _gmaps(s.get("google_maps_url"), nome, ind), "note": s.get("note")} if nome else None
+            return {"sid": s.get("id"), "nome": nome, "indirizzo": ind, "telefono": s.get("telefono"), "gmaps": s.get("google_maps_url"), "note": s.get("note") if note else None} if nome else None
+
+        def fin(e):
+            x = {"nome": e["nome"], "indirizzo": e["indirizzo"], "telefono": e.get("telefono"), "maps_url": _gmaps(e.get("gmaps"), e["nome"], e["indirizzo"]), "note": e.get("note")}
+            return {**x, "giorni": _day_ranges(list(e["_d"])), "orari": ", ".join(sorted(e["_o"]))} if "_d" in e else x
         if on["ospitalita"]:
-            seen = {}
+            seen = []
             for l in await db.lodgings.find(f, {"_id": 0, "struttura_id": 1, "struttura_nome": 1, "indirizzo": 1}).to_list(5000):
                 p = place(l)
                 if p:
-                    seen.setdefault((p["nome"].lower(), p["indirizzo"].lower()), p)
-            out["ospitalita"] = {"strutture": sorted(seen.values(), key=lambda x: x["nome"].lower()), "note": st.get("ospitalita_note")}
-        meals = await db.meals.find({**f, "tipo_pasto": {"$in": ["pranzo", "cena"]}}, {"_id": 0}).to_list(20000) if on["pranzo"] or on["cena"] else []
-        for tipo in ("pranzo", "cena"):
+                    _merge_place(seen, p)
+            out["ospitalita"] = {"strutture": [fin(x) for x in sorted(seen, key=lambda x: x["nome"].lower())], "note": st.get("ospitalita_note")}
+        TIPI = ("colazione", "pranzo", "cena")
+        meals = await db.meals.find({**f, "tipo_pasto": {"$in": list(TIPI)}}, {"_id": 0}).to_list(20000) if any(on[t] for t in TIPI) else []
+        for tipo in TIPI:
             if not on[tipo]:
                 continue
-            places = {}
+            places = []
             for m in (x for x in meals if x.get("tipo_pasto") == tipo):
-                p = place(m)
+                p = place(m, note=False)  # le note di pasti/strutture possono essere personali
                 if not p:
                     continue
-                p.pop("note", None)  # le note dei pasti/strutture possono essere personali
-                e = places.setdefault((p["nome"].lower(), p["indirizzo"].lower()), {**p, "_d": set(), "_o": set()})
+                e = _merge_place(places, {**p, "_d": set(), "_o": set()})
                 e["_d"].update(_days(m.get("data_inizio") or m.get("data"), m.get("data_fine")))
                 if m.get("orario"):
                     e["_o"].add(m["orario"])
-            lst = sorted(places.values(), key=lambda x: (min(x["_d"]) if x["_d"] else "9", x["nome"].lower()))
-            out[tipo] = {"luoghi": [{**{k: v for k, v in x.items() if not k.startswith("_")}, "giorni": _day_ranges(list(x["_d"])), "orari": ", ".join(sorted(x["_o"]))} for x in lst],
-                         "note": st.get(f"{tipo}_note")}
+            lst = sorted(places, key=lambda x: (min(x["_d"]) if x["_d"] else "9", x["nome"].lower()))
+            out[tipo] = {"luoghi": [fin(x) for x in lst], "note": st.get(f"{tipo}_note")}
         if on["operative"]:
             out["operative"] = [{"titolo": x.get("titolo"), "testo": x.get("testo")} for x in st["operative"] if x.get("on", True) and (x.get("titolo") or x.get("testo"))]
         if on["contatti"]:
@@ -230,6 +274,37 @@ def build(db, deps: dict):
             out["contatti"] = base + [{k: x.get(k) for k in ("titolo", "testo", "telefono")} for x in st["contatti"] if x.get("on", True) and (x.get("titolo") or x.get("telefono"))]
         out["area_personale"] = on["area_personale"]
         return out
+
+    async def _people(org_id: str, eid: str) -> list:
+        import incarichi as INC
+        links = await db.staff.find({"org_id": org_id, "evento_id": eid, "categoria": {"$in": ["staff", "volontario", "collaboratore"]}}, {"_id": 0}).to_list(20000)
+        tn = {t["id"]: t.get("nome") for t in await db.teams.find({"org_id": org_id, "evento_id": eid}, {"_id": 0, "id": 1, "nome": 1}).to_list(1000)}
+        pm = {p["id"]: p for p in await db.persons.find({"org_id": org_id, "id": {"$in": [l["persona_id"] for l in links]}}, {"_id": 0, "id": 1, "nome": 1, "cognome": 1}).to_list(20000)}
+        out = {}
+        for l in links:
+            p = pm.get(l.get("persona_id"))
+            if not p:
+                continue
+            e = out.setdefault(p["id"], {"id": p["id"], "nome": p.get("nome") or "", "cognome": p.get("cognome") or "", "categorie": [], "team_ids": [], "teams": [], "mansioni": []})
+            e["categorie"].append("volontario" if l.get("categoria") == "volontario" else "staff")
+            for i in INC.all_of(l):
+                if i["team_id"] and i["team_id"] not in e["team_ids"]:
+                    e["team_ids"].append(i["team_id"]); e["teams"].append(tn.get(i["team_id"]) or "")
+                if i["ruolo"] and i["ruolo"] not in e["mansioni"]:
+                    e["mansioni"].append(i["ruolo"])
+        return sorted(out.values(), key=lambda p: (p["cognome"].lower(), p["nome"].lower()))
+
+    def _authorized(st: dict, people: list) -> list:
+        """Persone che possono consultare il Briefing: nessuna finché non è pubblicato; poi l'unione delle scelte (senza doppioni)."""
+        a = st.get("audience") or {}
+        if not st.get("published"):
+            return []
+        return [p for p in people if (a.get("staff") and "staff" in p["categorie"]) or (a.get("volontari") and "volontario" in p["categorie"])
+                or set(p["team_ids"]) & set(a.get("team_ids") or []) or p["id"] in (a.get("person_ids") or [])]
+
+    async def can_view(org_id: str, eid: str, pid: str) -> bool:
+        st = await _settings(org_id, eid)
+        return bool(st.get("published")) and any(p["id"] == pid for p in _authorized(st, await _people(org_id, eid)))
 
     async def _gpx(url: str, org_id: str):
         fid = (url or "").split("?", 1)[0].rstrip("/").split("/")[-1]
@@ -264,7 +339,10 @@ def build(db, deps: dict):
         teams = await db.teams.find(oq(user, evento_id=event_id), {"_id": 0, "id": 1, "nome": 1, "vice_ids": 1, "mostra_telefono": 1, "responsabile_id": 1}).to_list(1000)
         pids = await db.staff.distinct("persona_id", oq(user, evento_id=event_id))
         people = await db.persons.find(oq(user, id={"$in": pids}), {"_id": 0, "id": 1, "nome": 1, "cognome": 1}).to_list(5000)
-        return {"data": data, "settings": await _settings(user["org_id"], event_id), "maps": maps, "teams": sorted(teams, key=lambda t: (t.get("nome") or "").lower()),
+        st, cand = await _settings(user["org_id"], event_id), await _people(user["org_id"], event_id)
+        auth = _authorized(st, cand)
+        return {"visibility": {"published": bool(st.get("published")), "audience": st.get("audience") or {}, "authorized_ids": [p["id"] for p in auth], "count": len(auth)}, "candidates": cand,
+                "data": data, "settings": st, "maps": maps, "teams": sorted(teams, key=lambda t: (t.get("nome") or "").lower()),
                 "people": sorted(people, key=lambda p: ((p.get("cognome") or "").lower(), (p.get("nome") or "").lower()))}
 
     @r.put("/events/{event_id}/general-briefing/settings")
@@ -279,6 +357,29 @@ def build(db, deps: dict):
                                               {"$set": {**upd, "updated_at": datetime.now(timezone.utc).isoformat(), "updated_by": user.get("email")}}, upsert=True)
         return {"ok": True}
 
+    @r.put("/events/{event_id}/general-briefing/visibility")
+    async def put_visibility(event_id: str, body: VisibilityIn, user: dict = Depends(adm)):
+        deps["assert_ev"](user, event_id)
+        ev = await db.events.find_one(oq(user, id=event_id), {"_id": 0, "nome": 1})
+        if not ev:
+            raise HTTPException(status_code=404, detail="Evento non trovato")
+        old, upd, acts = await _settings(user["org_id"], event_id), {}, []
+        if body.audience is not None:
+            a = body.audience
+            upd["audience"] = {"staff": bool(a.get("staff")), "volontari": bool(a.get("volontari")), "team_ids": sorted({str(x) for x in a.get("team_ids") or []}), "person_ids": sorted({str(x) for x in a.get("person_ids") or []})}
+            if upd["audience"] != (old.get("audience") or {}):
+                acts.append("briefing_audience_changed")
+        if body.published is not None and body.published != bool(old.get("published")):
+            upd["published"] = body.published
+            acts.append("briefing_published" if body.published else "briefing_suspended")
+        if upd:
+            await db.briefing_settings.update_one({"org_id": user["org_id"], "event_id": event_id}, {"$set": {**upd, "visibility_updated_at": datetime.now(timezone.utc).isoformat(), "visibility_updated_by": user.get("email")}}, upsert=True)
+        st = await _settings(user["org_id"], event_id)
+        n = len(_authorized(st, await _people(user["org_id"], event_id)))
+        for act in acts:
+            await deps["audit"](user, act, org_id=user["org_id"], meta={"event_id": event_id, "audience": st.get("audience"), "autorizzati": n}, detail=f"Briefing generale · {ev.get('nome')}")
+        return {"ok": True, "published": bool(st.get("published")), "count": n}
+
     @r.get("/events/{event_id}/general-briefing/pdf")
     async def get_pdf(event_id: str, user: dict = Depends(adm)):
         deps["assert_ev"](user, event_id)
@@ -287,12 +388,16 @@ def build(db, deps: dict):
     # ---------------- Area personale: solo chi è assegnato all'evento ----------------
     @r.get("/me/events/{event_id}/general-briefing")
     async def my_general(event_id: str, user: dict = Depends(cur)):
-        _, oid, _ = await deps["presence"](user, event_id)
+        _, oid, pid = await deps["presence"](user, event_id)
+        if not await can_view(oid, event_id, pid):  # non pubblicato o persona non autorizzata: come se non esistesse
+            raise HTTPException(status_code=404, detail="Non trovato")
         return await general(oid, event_id)
 
     @r.get("/me/events/{event_id}/general-briefing/pdf")
     async def my_pdf(event_id: str, user: dict = Depends(cur)):
-        _, oid, _ = await deps["presence"](user, event_id)
+        _, oid, pid = await deps["presence"](user, event_id)
+        if not await can_view(oid, event_id, pid):  # non pubblicato o persona non autorizzata: come se non esistesse
+            raise HTTPException(status_code=404, detail="Non trovato")
         return _pdf_resp(*await pdf(oid, event_id))
 
-    return {"router": r, "general": general}
+    return {"router": r, "general": general, "can_view": can_view}

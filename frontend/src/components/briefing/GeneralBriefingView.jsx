@@ -65,7 +65,7 @@ export default function GeneralBriefingView({ d }) {
       {d.percorsi?.length > 0 && <Sec id="percorsi" icon={MapIcon} title="Percorsi e mappe"><div className="grid gap-4 md:grid-cols-2">{d.percorsi.map((m) => <RouteCard key={m.id} m={m} eventId={ev.id} />)}</div></Sec>}
       {(osp.strutture?.length > 0 || osp.note) && <Sec id="ospitalita" icon={BedDouble} title="Ospitalità">
         <div className="grid gap-2 sm:grid-cols-2">{(osp.strutture || []).map((p, i) => <Place key={i} p={p} />)}</div><div className="mt-2"><Text>{osp.note}</Text></div></Sec>}
-      <div className="grid gap-x-6 md:grid-cols-2"><Meal id="pranzo" title="Pranzo" m={d.pranzo} /><Meal id="cena" title="Cena" m={d.cena} /></div>
+      <div className="grid gap-x-6 md:grid-cols-2 2xl:grid-cols-3"><Meal id="colazione" title="Colazione" m={d.colazione} /><Meal id="pranzo" title="Pranzo" m={d.pranzo} /><Meal id="cena" title="Cena" m={d.cena} /></div>
       {d.operative?.length > 0 && <Sec id="operative" icon={ListChecks} title="Informazioni operative">
         <div className="space-y-3">{d.operative.map((o, i) => <div key={i} className="text-sm"><div className="font-semibold text-slate-900">{o.titolo}</div><div className="text-slate-700 whitespace-pre-wrap">{o.testo}</div></div>)}</div></Sec>}
       {d.contatti?.length > 0 && <Sec id="contatti" icon={Phone} title="Contatti utili">
