@@ -1258,3 +1258,12 @@ Richiesta utente: nuovo modello commerciale a 3 abbonamenti (BRONZE €19/€182
 - Logo mail: causa = `<img>` puntava a `crmevent.it/api/...` (il sito non serve le API → HTML). Ora `BACKEND_PUBLIC_URL/api/public/event-logo/{id}.png` sempre PNG; logo assente/non leggibile → nessuna immagine. Vale anche per le mail disponibilità. Testo + link generico (`ACCESS_URL = APP_URL/accesso`) in mail Staff/Volontari e mail link Utente.
 - `send_email` non invia mai a @example.com/.org/.net.
 - Test: `tests/access_seed.py` 30/30, hosp 61/61, routes 21/21, testing agent `iteration_218.json`. Invio reale di prova NON eseguito (manca indirizzo di test). SVG come logo non convertibile (iniziali).
+
+## Briefing generale + PDF professionale (2026-12-06, solo sviluppo)
+- La pagina `/eventi/:id/briefing` è ora il Briefing generale (editor + anteprima). Riepilogo interno, Storico versioni e Presentazione non più raggiungibili da UI (scelta utente; API `briefing-live`/`briefing-versions` ancora presenti nel backend, usate dai test).
+- `backend/briefing_general.py`: `general()` legge live evento, team, percorsi (nel_briefing + visibilità tutti), strutture dei pernottamenti, luoghi pranzo/cena dai pasti (senza persone); `briefing_settings` (1 doc per evento: sezioni, testi, operative ordinabili, contatti). Endpoint `/api/events/{id}/general-briefing` (+ `/settings`, `/pdf`), `/api/me/events/{id}/general-briefing` (+ `/pdf`) solo assegnati.
+- `backend/briefing_pdf.py`: reportlab A4, flusso senza interruzioni forzate, header compatto pag. 2+, footer «Pagina X di Y · Powered by CRMEvent», QR vettoriali, mappe OSM statiche (`map_png`), colore d'accento dal logo.
+- Team: nuovi campi `vice_ids`, `mostra_telefono` (default spento), modificabili dall'editor del Briefing.
+- Frontend: `pages/Briefing.jsx` (riscritta), `components/briefing/GeneralBriefingView.jsx`, `pages/VolunteerBriefing.jsx` (`/evento/:id/briefing`, login richiesto, redirect `/accesso?next=`).
+- PDF di prova per il cliente in `frontend/public/briefing-prova/briefing_{A..D}.pdf` (DATI FINTI: rimuovere prima della pubblicazione).
+- Test: `tests/briefing_seed.py` 20/20, testing agent `iteration_219.json` (132/132 complessivi, nessun problema). Utenti con solo link personale (event_user) non vedono il Briefing generale online (non richiesto).
