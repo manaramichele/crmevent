@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import RouteMapDialog from "@/components/RouteMapDialog";
 import { RouteCard } from "@/components/routes/RouteCard";
 import {
-  ArrowLeft, CalendarDays, MapPin, Clock, Users, UserCog, Navigation, Map as MapIcon,
+  ArrowLeft, Phone, CalendarDays, MapPin, Clock, Users, UserCog, Navigation, Map as MapIcon,
   CalendarPlus, BedDouble, UtensilsCrossed, ClipboardList, Route as RouteIcon, ExternalLink,
 } from "lucide-react";
 
@@ -25,6 +25,20 @@ const CAT_LABEL = { staff: "Staff", collaboratore: "Staff", volontario: "Volonta
 // Costruisce un link Google Maps: usa quello esplicito, altrimenti cerca per indirizzo.
 const gmaps = (explicit, address) =>
   explicit || (address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}` : null);
+
+const itDate = (s) => (s || "").slice(0, 10).split("-").reverse().join("/");
+
+const dayLabel = (d) => { try { return new Date(`${d}T12:00:00`).toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" }); } catch { return d; } };
+// Raggruppa gli incarichi per giornata (ordine cronologico); senza orari: gruppo finale «Orario da definire».
+const incarichiByDay = (incs) => {
+  const g = {};
+  incs.forEach((inc) => {
+    if (!inc.orari.length) (g.tbd = g.tbd || []).push({ inc, orari: [] });
+    [...new Set(inc.orari.map((o) => o.data))].forEach((day) => (g[day] = g[day] || []).push({ inc, orari: inc.orari.filter((o) => o.data === day) }));
+  });
+  return Object.keys(g).sort((a, b) => (a === "tbd" ? 1 : b === "tbd" ? -1 : a.localeCompare(b)))
+    .map((day) => ({ day, items: g[day].sort((x, y) => (x.orari[0]?.dalle || "99").localeCompare(y.orari[0]?.dalle || "99")) }));
+};
 
 function Row({ icon: Icon, label, value }) {
   if (!value) return null;
@@ -67,7 +81,8 @@ export default function VolunteerEvent() {
   }, [id, nav]);
 
   if (!d) return <div className="text-slate-400 text-center py-10">Caricamento...</div>;
-  const { event, presence, team, team_leader, colleagues, maps, lodgings = [], meals = [] } = d;
+  const { event, presence, team, team_leader, colleagues, maps, lodgings = [], meals = [], incarichi = [] } = d;
+  const multi = incarichi.length > 1;
   const giorni = event.giorni_descrizioni && Object.keys(event.giorni_descrizioni).length
     ? Object.entries(event.giorni_descrizioni).sort(([a], [b]) => a.localeCompare(b)) : [];
 
@@ -85,7 +100,7 @@ export default function VolunteerEvent() {
       <div className="bg-slate-900 rounded-2xl p-6 text-white relative overflow-hidden" data-testid="vol-event-header">
         <div className="absolute -right-16 -top-16 w-52 h-52 rounded-full bg-tiffany/20 blur-2xl" />
         <div className="relative">
-          <div className="text-[11px] font-semibold tracking-wide text-tiffany uppercase mb-2">La mia partecipazione</div>
+          <div className="text-[11px] font-semibold tracking-wide text-tiffany uppercase mb-2">Partecipazione</div>
           <div className="flex items-start gap-4">
             {event.logo_url && <img src={fileUrl(event.logo_url)} alt="" className="w-14 h-14 rounded-xl object-contain bg-white/10 p-1 shrink-0" />}
             <div className="min-w-0">
@@ -103,12 +118,13 @@ export default function VolunteerEvent() {
       </div>
 
       {/* IL MIO INCARICO */}
-      <Block title="Il mio incarico" icon={UserCog} testid="vol-incarico">
+      <Block title={multi ? "Incarichi" : "Incarico"} icon={UserCog} testid="vol-incarico">
         <div className="space-y-2">
           <div className="flex items-center gap-2 flex-wrap">
             {presence.categoria && <StatusBadge color={presence.categoria === "volontario" ? "green" : "blue"}>{CAT_LABEL[presence.categoria] || presence.categoria}</StatusBadge>}
             {OP_STATO[presence.stato] && <StatusBadge color={OP_STATO[presence.stato].color} data-testid="vol-op-stato">{OP_STATO[presence.stato].label}</StatusBadge>}
           </div>
+          {!multi && <>
           <Row icon={UserCog} label="Ruolo" value={presence.ruolo} />
           <Row icon={MapIcon} label="Area" value={presence.area} />
           <Row icon={Users} label="Team" value={team?.nome} />
@@ -118,14 +134,38 @@ export default function VolunteerEvent() {
           <Row icon={Navigation} label="Ritrovo" value={presence.punto_ritrovo || team?.punto_ritrovo} />
           <Row icon={Clock} label="Arrivo" value={arrivo} />
           <Row icon={Clock} label="Partenza" value={partenza} />
+            {(incarichi[0]?.orari || []).map((o, i) => <Row key={i} icon={Clock} label="Turno" value={`${dayLabel(o.data)} · ${o.dalle} – ${o.alle}`} />)}
+            <Row icon={Phone} label="Tel. Team Leader" value={incarichi[0]?.team_leader_telefono} />
+          </>}
+          {multi && incarichiByDay(incarichi).map((g) => (
+            <div key={g.day} className="space-y-2" data-testid="vol-incarichi-day">
+              <div className="text-sm font-bold text-slate-900 capitalize pt-1">{g.day === "tbd" ? "Orario da definire" : dayLabel(g.day)}</div>
+              {g.items.map(({ inc, orari }) => (
+                <div key={`${inc.n}-${g.day}`} className={`rounded-xl border p-3 ${inc.n === 1 ? "border-tiffany/60 bg-tiffany-light/30" : "border-violet-200 bg-violet-50/50"}`} data-testid={`vol-incarico-card-${inc.n}`}>
+                  <div className="text-xs font-bold uppercase tracking-wide text-slate-500">{inc.titolo}{inc.team ? ` – ${inc.team}` : ""}</div>
+                  <div className="text-lg font-bold text-slate-900 mt-0.5" data-testid="vol-incarico-orario">{orari.length ? orari.map((o) => `${o.dalle} – ${o.alle}`).join(" · ") : "Orario da definire"}</div>
+                  <div className="mt-1">
+                    <Row icon={UserCog} label="Mansione" value={inc.mansione} />
+                    <Row icon={Users} label="Team Leader" value={inc.team_leader} />
+                    {inc.team_leader_telefono && <a href={`tel:${inc.team_leader_telefono.replace(/\s/g, "")}`} className="flex items-center gap-2 py-1 text-sm font-semibold text-tiffany-fg"><Phone className="w-4 h-4" />{inc.team_leader_telefono}</a>}
+                    <Row icon={MapPin} label="Luogo" value={inc.luogo} />
+                    <Row icon={Navigation} label="Ritrovo" value={inc.ritrovo} />
+                  </div>
+                  {inc.note && <p className="text-sm text-slate-600 mt-1 whitespace-pre-wrap">{inc.note}</p>}
+                </div>
+              ))}
+            </div>
+          ))}
           {presence.note_operative && <p className="text-sm text-slate-600 bg-slate-50 rounded-lg p-3 mt-2 whitespace-pre-wrap">{presence.note_operative}</p>}
         </div>
       </Block>
 
       {/* BRIEFING */}
-      {(giorni.length > 0 || event.note) && (
-        <Block title="Briefing evento" icon={ClipboardList} testid="vol-briefing">
+      {(event.data_inizio || giorni.length > 0 || event.note) && (
+        <Block title="Data evento" icon={ClipboardList} testid="vol-briefing">
           <div className="space-y-3">
+            {event.data_inizio && <div className="font-semibold text-slate-900" data-testid="vol-event-dates">{itDate(event.data_inizio)}{event.data_fine && event.data_fine !== event.data_inizio ? ` – ${itDate(event.data_fine)}` : ""}</div>}
+            <button type="button" onClick={() => nav(`/evento/${id}/briefing`)} className="inline-flex items-center gap-1.5 rounded-lg bg-tiffany hover:bg-tiffany-hover px-3.5 h-10 text-sm font-semibold text-slate-900" data-testid="vol-open-general-briefing"><ClipboardList className="w-4 h-4" />Apri il Briefing generale</button>
             {giorni.map(([day, desc]) => (
               <div key={day} className="border-l-2 border-tiffany pl-3">
                 <div className="text-xs font-semibold text-slate-700">{day}</div>
@@ -148,7 +188,7 @@ export default function VolunteerEvent() {
 
       {/* LA MIA OSPITALITÀ */}
       {lodgings.length > 0 && (
-        <Block title="La mia ospitalità" icon={BedDouble} testid="vol-ospitalita">
+        <Block title="Ospitalità" icon={BedDouble} testid="vol-ospitalita">
           <div className="space-y-3">
             {lodgings.map((l, i) => {
               const st = l.struttura || {};
@@ -205,7 +245,7 @@ export default function VolunteerEvent() {
 
       {/* IL MIO TEAM */}
       {colleagues.length > 0 && (
-        <Block title="Il mio Team" icon={Users} testid="vol-team">
+        <Block title="Team" icon={Users} testid="vol-team">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {colleagues.map((c, i) => (
               <div key={i} className="flex items-center gap-3 border border-slate-200 rounded-xl p-3">

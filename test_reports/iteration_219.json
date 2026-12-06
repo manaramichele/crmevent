@@ -1,0 +1,26 @@
+{
+  "summary": "Full validation of the NEW /evento/<id>/briefing 'Briefing generale' feature (organizer editor + volunteer personal area + PDF). briefing_seed.py test: 20/20 PASS. Visual QA on all 9 PDF pages (A 1p/8KB, B 3p/205KB, C 4p/215KB, D 1p/8KB) via pdftoppm render: logo present on A/B/C, absent (no placeholder) on D; compact header repeats on continuation pages; footer 'Nome evento | Pagina X di Y | Powered by CRMEvent' consistent; table headers (TEAM / TEAM LEADER / VICE / TEL. REFERENTE) correctly repeat across page 1->2 of C organigramma; maps rendered with correct aspect, QR beside each link; sections in the required order (Info -> Programma -> Organigramma -> Percorsi -> Ospitalita -> Pranzo -> Cena -> Operative -> Contatti -> Area personale); no blank pages, no clipped/overlapping text, no orphan titles, no forbidden tokens ('CELIACO', 'Camera N', ' notti', 'NON DEVE COMPARIRE', 'Area riservata Team Medico'). Link annotations: only https:// and tel: URIs, generic <origin>/accesso link present on every PDF. UI (desktop 1920): /eventi/ev_hosptest/briefing shows briefing-editor on the left and general-briefing on the right; 10 gb-section-* in correct DOM order; toolbar briefing-copy-link / briefing-print-btn / briefing-pdf-btn / briefing-save present; PDF download via briefing-pdf-btn returns 200 application/pdf with filename exactly 'Briefing_Maratona_di_Pisa_2026.pdf' (content-disposition verified). UI (mobile 390x844): unauth visit to /evento/ev_hosptest/briefing -> redirected to /accesso?next=%2Fevento%2Fev_hosptest%2Fbriefing, after login lands directly on the briefing; vol-general-briefing and vol-briefing-pdf present; zero horizontal overflow; volunteer PDF endpoint returns the same 210046-byte PDF with correct filename. Payload equality: /api/me/events/ev_hosptest/general-briefing returns BYTE-IDENTICAL JSON for Rossi and Bianchi after stripping updated_at (4996 bytes both, equal=True). Isolation: Bianchi -> /api/me/events/ev_bC/general-briefing = 404; admin2 (other org) GET/PUT/PDF organizer endpoints = 404/404/404; volunteer (Rossi) on organizer endpoints = 403/403/403; unauth on both organizer and personal endpoints = 401. Regressions after the feature: access_seed 30/30 PASS, routes_seed 21/21 PASS, hosp_seed 61/61 PASS. All seed data cleaned at the end (briefing_seed.py clean).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/briefing_seed.py",
+    "/app/backend/tests/access_seed.py",
+    "/app/backend/tests/routes_seed.py",
+    "/app/backend/tests/hosp_seed.py",
+    "/tmp/perm_check.py",
+    "/tmp/pdf_qa.py"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py is still ~15k lines; briefing_general.py + briefing_pdf.py are nicely isolated but server.py should keep being split in further iterations.",
+    "No issues found on briefing_general.py / briefing_pdf.py: flow uses async Mongo reads, no _id leakage, Pydantic-free light dicts are returned as plain JSON; PDF uses reportlab with flowing layout (no forced page breaks) as specified."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (20/20 briefing + 30/30 access + 21/21 routes + 61/61 hosp = 132/132)", "frontend": "100% on all critical flows tested (editor, PDF download, volunteer area, unauth redirect, mobile, permissions)"},
+  "test_credentials": "hosptest.admin@example.com / HospTest2026!; hosptest.admin2@example.com / HospTest2026!; hosptest.rossi@example.com / HospTest2026!; hosptest.bianchi@example.com / HospTest2026!",
+  "seed_data_creation": "briefing_seed.py seed/test/pdf then clean. access_seed/routes_seed/hosp_seed seeded and cleaned for regressions.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Everything green. The feature is isolated in briefing_general.py (API + helpers) and briefing_pdf.py (reportlab render). PDF filename is derived from event name (slugified, with edition appended via underscore). Volunteer endpoint = /api/me/events/{id}/general-briefing(/pdf); organizer = /api/events/{id}/general-briefing(/settings)(/pdf). Payload field updated_at must be ignored when comparing per-user payloads. Mobile viewport test must set width=390 BEFORE navigating (login page itself is responsive and has no horizontal overflow). The cookie banner [data-testid=cookie-banner] overlays interactive elements and must be removed via JS after every navigation (await page.evaluate script to document.querySelector(...).remove()). Logos displayed as dark/teal rectangles in previews are the actual event logo (600x200 WebP), not a rendering bug.",
+  "rca of the issue": "No bug found in this iteration."
+}

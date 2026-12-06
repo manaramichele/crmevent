@@ -14,6 +14,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+import incarichi as INC
+
 ROME = ZoneInfo("Europe/Rome")
 TIFFANY = "#0ABAB5"
 STAFF_CATS = {"staff", "collaboratore"}
@@ -55,6 +57,21 @@ def _merge(iv):
         if out and a <= out[-1][1]:
             out[-1][1] = max(out[-1][1], b)
         else:
+            out.append([a, b])
+    return out
+
+
+def _sub(iv, cut):
+    """Intervalli di `iv` meno quelli di `cut`."""
+    out = []
+    for a, b in iv:
+        for x, y in cut:
+            if y <= a or x >= b:
+                continue
+            if x > a:
+                out.append([a, x])
+            a = max(a, y)
+        if a < b:
             out.append([a, b])
     return out
 
@@ -144,9 +161,10 @@ def build(db, deps: dict):
         for pid, p in persons.items():
             ls, av = by_p.get(pid, []), latest.get(pid)
             cats = {x.get("categoria") for x in ls}
-            roles = sorted({x["ruolo"] for x in ls if x.get("ruolo")})
+            incs = [i for x in ls for i in INC.all_of(x)]
+            roles = sorted({i["ruolo"] for i in incs if i["ruolo"]})
             pref = (av or {}).get("preferenza_attivita") or next((x.get("preferenza") for x in ls if x.get("preferenza")), None)
-            tids = {x.get("team_id") for x in ls if x.get("team_id")}
+            tids = {i["team_id"] for i in incs if i["team_id"]}
             if cat == "staff" and not cats & STAFF_CATS:
                 continue
             if cat == "volontari" and "volontario" not in cats:
@@ -185,13 +203,27 @@ def build(db, deps: dict):
                         iv.append((_abs(d1, a), _abs(d2, b)))
                     elif d1:
                         tbc.add(d1.isoformat())
+            # Turni degli incarichi: ogni Team conta nei propri orari; senza orari il Team principale usa la disponibilità
+            # (meno i turni degli altri incarichi), il secondario non conta. Nel totale la persona vale una volta.
+            iv, sched = _merge(iv), {}
+            for i in incs:
+                for o in i["orari"]:
+                    d0, a, b = _d(o.get("data")), _hm(o.get("dalle")), _hm(o.get("alle"))
+                    if d0 and a is not None and b is not None and b > a:
+                        sched.setdefault(i["team_id"], []).append((_abs(d0, a), _abs(d0, b)))
+            allsched = _merge([s for v in sched.values() for s in v])
+            main_t = {x.get("team_id") or "" for x in ls}
+            iv_team = {t: _merge(sched[t]) if t in sched else (_sub(iv, allsched) if t in main_t else []) for t in tids}
+            iv = iv_team.get(team_id, []) if team_id else _merge(iv + allsched)
             pdays = {dd.get("date"): dd for dd in (av or {}).get("days") or [] if dd.get("date") and dd.get("disponibile") is not False}
             out.append({"has_av": bool(av), "days": pdays, "id": pid, "nome": p.get("nome") or "", "cognome": p.get("cognome") or "", "cellulare": p.get("cellulare") or "",
                         "taglia": p.get("taglia") or "", "gruppo": p.get("gruppo_appartenenza") or "", "mansioni": roles, "preferenza": pref,
                         "team": ", ".join(sorted({teams[t] for t in tids if t in teams})), "team_ids": sorted(tids),
                         "team_names": sorted({teams[t] for t in tids if t in teams}, key=_fold) or ["Senza team"],
                         "categoria": "Staff" if cats & STAFF_CATS else ("Volontario" if "volontario" in cats else "Da classificare"),
-                        "assigned": bool(roles if not mansione else mansione in roles), "iv": _merge(iv), "tbc": tbc})
+                        "assigned": bool(roles if not mansione else mansione in roles), "iv": _merge(iv), "tbc": tbc,
+                        "iv_names": {teams[t]: v for t, v in iv_team.items() if t in teams}, "incarichi": [{"principale": i["principale"], "team": teams.get(i["team_id"]) or "", "ruolo": i["ruolo"], "orari": i["orari"]}
+                                      for i in incs if i["principale"] or i["team_id"] or i["ruolo"]]})
         out.sort(key=lambda x: (_fold(x["cognome"]), _fold(x["nome"])))
         return ev, out
 
@@ -215,7 +247,9 @@ def build(db, deps: dict):
             for p in people:
                 if p["id"] in full or p["id"] in part:
                     for tn_ in p["team_names"]:
-                        tc[tn_] = tc.get(tn_, 0) + 1
+                        ivt = p["iv_names"].get(tn_)
+                        if ivt is None or any(min(b, y) > max(a, x) for x, y in ivt):
+                            tc[tn_] = tc.get(tn_, 0) + 1
             res.append({"start": _fmt(s), "end": _fmt(s + step) if s + step < 1440 else "24:00", "s": s, "full": full, "partial": part, "teams": tc})
         return res
 
@@ -738,6 +772,24 @@ def _xlsx(ev, people):
             ws.append(base + ["", "", "", "", "Nessuna disponibilità indicata"])
     for col, w in zip("ABCDEFGHIJKLMN", (18, 16, 15, 15, 22, 22, 24, 18, 8, 12, 9, 12, 9, 26)):
         ws.column_dimensions[col].width = w
+    # Foglio Incarichi: una riga per incarico (e per turno); la persona resta una sola nel conteggio persone
+    wi = wb.create_sheet("Incarichi")
+    wi.append(["Cognome", "Nome", "Classificazione", "Incarico", "Team", "Mansione", "Giorno", "Dalle", "Alle"])
+    for c in wi[1]:
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = PatternFill("solid", fgColor=TIFFANY[1:])
+    n_inc = 0
+    for p in people:
+        for i in p.get("incarichi") or []:
+            n_inc += 1
+            base = [p["cognome"], p["nome"], p["categoria"], "Principale" if i["principale"] else "Secondario", i["team"], i["ruolo"]]
+            for o in i["orari"] or [None]:
+                wi.append(base + ([_d(o["data"]).strftime("%d/%m/%Y"), o["dalle"], o["alle"]] if o else ["", "", ""]))
+    wi.append([])
+    wi.append(["Numero di persone", len(people)])
+    wi.append(["Numero di incarichi", n_inc])
+    for col, w in zip("ABCDEFGHI", (18, 16, 15, 13, 22, 24, 12, 8, 8)):
+        wi.column_dimensions[col].width = w
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()

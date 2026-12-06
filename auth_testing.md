@@ -1,22 +1,7 @@
-# CRMEvent Auth Testing
-
-## Credentials (admin, email/password)
-- Email: manara.michele.pro@gmail.com
-- Password: CrmEvent2026!
-- Role: admin
-
-## Auth endpoints
-- POST /api/auth/register {email,password,name}
-- POST /api/auth/login {email,password}  -> sets httpOnly access_token cookie
-- POST /api/auth/session (Google, header X-Session-ID) -> sets session_token cookie
-- GET /api/auth/me
-- POST /api/auth/logout
-
-## Notes
-- Unified auth: get_current_user accepts either JWT access_token cookie or Google session_token cookie, or Authorization: Bearer.
-- Same-origin app (frontend + backend share preview domain). Cookies: secure, samesite=none.
-
-## Quick API test
-curl -c cookies.txt -X POST http://localhost:8001/api/auth/login -H "Content-Type: application/json" -d '{"email":"manara.michele.pro@gmail.com","password":"CrmEvent2026!"}'
-curl -b cookies.txt http://localhost:8001/api/auth/me
-curl -b cookies.txt http://localhost:8001/api/dashboard
+# Auth testing (custom JWT + bcrypt, cookie-based)
+- Login: POST /api/auth/login {email,password,remember} -> cookie access_token. Pages: /login (gestionale) and /accesso (same component, portal variant for Utenti).
+- First access: POST /api/auth/first-access {email} -> always {"ok":true}; if authorized and without password sets users.activation_token (24h) and emails {APP_URL}/attiva?token=...; POST /api/auth/activate {token,password}.
+- Forgot: POST /api/auth/forgot-password {email}; POST /api/auth/reset-password {token,new_password} (token in db.password_reset_tokens).
+- Personal link Utenti (role event_user): /accesso-evento/<token> + email code; page /miei-eventi; API /api/my-event-access.
+- Emails to @example.com are never sent (reserved test domain): read tokens from MongoDB.
+- Seed: cd /app/backend && python3 tests/access_seed.py seed | test (30 checks, mutates: re-seed) | clean. Credentials in /app/memory/test_credentials.md.

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
+import CopyAccessLink from "@/components/access/CopyAccessLink";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import api, { formatApiError } from "@/lib/api";
 import { EntityManager, EntityDialog, StatusBadge, useCollection, useSettings, toOptions, PageHeader, PrimaryButton, TextAction, DeleteConfirm } from "@/components/crm";
@@ -70,14 +71,17 @@ function PeopleTable({ rows, loading, tab, events = [], teams = [], staffLinks =
   };
   const prefText = (r) => { const ps = prefsOf(r); if (!ps.length) return ""; return [...new Set(ps.map((p) => p.preferenza || "Non indicata"))].join(", "); };
   const multi = (r, f) => [...new Set(asg(r).map(f).filter(Boolean))];
+  const sec = (a, v) => (v && a.secondario ? `${v} (2° incarico)` : v);
+  const teamLbl = (a) => sec(a, teamName(a.team_id));
+  const mansLbl = (a) => sec(a, a.ruolo);
   const multiCell = (r, f, testid) => {
     const vals = multi(r, f);
     if (!vals.length) return <span className="text-slate-400">—</span>;
-    if (vals.length > 1 && evFilter === "all") {
+    if (vals.length > 1 && evFilter === "all" && new Set(asg(r).map((x) => x.evento_id)).size > 1) {
       const detail = asg(r).map((a) => `${evName(a.evento_id)}: ${f(a) || "—"}`).join("\n");
       return <span title={detail} className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 whitespace-nowrap" data-testid={`${testid}-multi-${r.id}`}>{vals.length} associazioni</span>;
     }
-    return <span className="text-slate-700" data-testid={`${testid}-${r.id}`}>{vals.join(", ")}</span>;
+    return <span className="text-slate-700" data-testid={`${testid}-${r.id}`}>{vals.map((v, i) => <span key={i} className={`block ${v.endsWith("(2° incarico)") ? "text-violet-700 text-xs" : ""}`}>{v}</span>)}</span>;
   };
   const mansioniOf = (r) => (r.mansioni || []).filter((m) => evFilter === "all" || m.evento_id === evFilter);
   const mansioneText = (r) => { const ms = mansioniOf(r).map((m) => m.ruolo).filter(Boolean); return ms.length ? [...new Set(ms)].join(", ") : (isStaffTab ? "" : r.ruolo || ""); };
@@ -115,7 +119,7 @@ function PeopleTable({ rows, loading, tab, events = [], teams = [], staffLinks =
     preferenza: (r) => prefText(r),
     taglia: (r) => r.taglia || "",
     ruolo_evento: (r) => (r.is_staff ? "Staff" : r.is_volontario ? "Volontario" : r.is_referente ? "Referente" : ""),
-    team: (r) => multi(r, (a) => teamName(a.team_id)).join(", "),
+    team: (r) => multi(r, teamLbl).join(", "),
     evento: (r) => (r.eventi_nomi || []).join(", "),
     qualifica: (r) => mansioneText(r),
     gruppo: (r) => `${(r.gruppo_appartenenza || "").toLowerCase()}|${(r.cognome || "").toLowerCase()} ${(r.nome || "").toLowerCase()}`,
@@ -207,10 +211,10 @@ function PeopleTable({ rows, loading, tab, events = [], teams = [], staffLinks =
       {canDelete && delDialog(r, <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-500 hover:text-red-500" title="Elimina" data-testid={`delete-person-${r.id}`}><Trash2 className="w-4 h-4" /></Button>, `confirm-delete-person-${r.id}`)}
     </div>
   );
-  const teamsCell = (r) => (isStaffTab ? multiCell(r, (a) => teamName(a.team_id), "team") : ((r.teams_nomi && r.teams_nomi.length)
+  const teamsCell = (r) => (isStaffTab ? multiCell(r, teamLbl, "team") : ((r.teams_nomi && r.teams_nomi.length)
     ? <div className="flex flex-wrap gap-1">{r.teams_nomi.map((t, i) => <span key={i} className="inline-flex items-center rounded-full bg-tiffany-light text-tiffany-fg px-2 py-0.5 text-xs font-medium whitespace-nowrap">{t}</span>)}</div>
     : <span className="text-slate-400">—</span>));
-  const mansCell = (r) => multiCell(r, (a) => a.ruolo, "mansione");
+  const mansCell = (r) => multiCell(r, mansLbl, "mansione");
   const gruppoCell = (r) => (r.gruppo_appartenenza
     ? <span className="block max-w-[180px] truncate text-slate-700" title={r.gruppo_appartenenza} data-testid={`gruppo-${r.id}`}>{r.gruppo_appartenenza}</span>
     : <span className="italic text-slate-400" data-testid={`gruppo-${r.id}`}>Nessun gruppo</span>);
@@ -251,6 +255,7 @@ function PeopleTable({ rows, loading, tab, events = [], teams = [], staffLinks =
         {isStaffTab && <select className="h-10 w-full sm:w-36 rounded-md border border-slate-200 bg-white px-2 text-sm" value={tagliaFilter} onChange={(e) => setTagliaFilter(e.target.value)} data-testid="people-taglia-filter"><option value="all">Tutte le taglie</option><option value="none">Senza taglia</option>{tagliaOpts.map((t) => <option key={t} value={t}>{t}</option>)}</select>}
         {isStaffTab && !groupMode && <select className={fsel} value={gruppoFilter} onChange={(e) => setGruppoFilter(e.target.value)} data-testid="people-gruppo-filter"><option value="all">Tutti i gruppi</option><option value="none">Nessun gruppo</option>{gruppoOpts.map((g) => <option key={g} value={g}>{g}</option>)}</select>}
         {tab === "tutti" && <select className={fsel} value={catFilter} onChange={(e) => setCatFilter(e.target.value)} data-testid="people-cat-filter"><option value="all">Staff e Volontari</option><option value="staff">Solo Staff</option><option value="volontari">Solo Volontari</option></select>}
+        {isStaffTab && <CopyAccessLink />}
         {summaryTab && onInvite && <Button variant="outline" onClick={() => setMailReq({ all: true })} data-testid="access-email-all-unsent"><Mail className="w-4 h-4 mr-1.5" />Invia accesso ai confermati</Button>}
         {(tab === "staff" || tab === "volontari") && <ExportPdfButton section={tab} eventoId={evFilter !== "all" ? evFilter : null} eventName={evFilter !== "all" ? evName(evFilter) : ""} personIds={displayRows.map((r) => r.id)} scopeLabel={`${displayRows.length} ${displayRows.length === 1 ? "persona" : "persone"} con i filtri attuali`} />}
       </div>

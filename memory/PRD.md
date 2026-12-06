@@ -1249,3 +1249,31 @@ Richiesta utente: nuovo modello commerciale a 3 abbonamenti (BRONZE €19/€182
 - `components/InstallHint.jsx` («Aggiungi CRMEvent alla schermata Home») in Login, VolunteerLayout, MyEvents, Briefing.
 - Login: autocomplete username/current-password, «Mantieni l'accesso» (`remember`: 30 giorni; altrimenti cookie di sessione). Google login invariato (7 giorni).
 - Test: `tests/routes_seed.py` 21/21, `tests/hosp_seed.py` 61/61, testing agent `iteration_217.json` (nessun problema). Non provato su dispositivi reali. Ruoli Collaboratore/Amministratore e link personale event_user non provati in questa iterazione (codice non toccato).
+
+## Accesso permanente Utenti, link generico, logo mail (2026-12-06, solo sviluppo)
+- `/accesso` = Login.jsx variante `portal` (stessa pagina, senza Google/registrazione). «Primo accesso»: `POST /api/auth/first-access` (risposta sempre neutra; solo account già autorizzati senza password → link `/attiva?token` 24h; con password → mail di reset; throttle 2 min).
+- Multi-organizzazione: `_portal_links(user)` = anagrafica collegata + stessa email in altre org con `last_invite_at` e non `accesso_disabilitato`. Usato da `/me/events*` e download file. `_do_person_invite` non sposta più l'account su un'altra org. `PUT /persons/{id}/access` revoca solo la propria org; account inattivo quando non resta alcun accesso.
+- Area personale: gruppi In corso / Prossimi / Conclusi; titoli Partecipazione, Incarico, Data evento (con date), Ospitalità, Team. Date dei pasti nella pagina NON rimosse (in attesa di conferma utente).
+- `components/access/CopyAccessLink.jsx` in Staff/Volontari e Briefing (nessun invio automatico).
+- Logo mail: causa = `<img>` puntava a `crmevent.it/api/...` (il sito non serve le API → HTML). Ora `BACKEND_PUBLIC_URL/api/public/event-logo/{id}.png` sempre PNG; logo assente/non leggibile → nessuna immagine. Vale anche per le mail disponibilità. Testo + link generico (`ACCESS_URL = APP_URL/accesso`) in mail Staff/Volontari e mail link Utente.
+- `send_email` non invia mai a @example.com/.org/.net.
+- Test: `tests/access_seed.py` 30/30, hosp 61/61, routes 21/21, testing agent `iteration_218.json`. Invio reale di prova NON eseguito (manca indirizzo di test). SVG come logo non convertibile (iniziali).
+
+## Briefing generale + PDF professionale (2026-12-06, solo sviluppo)
+- La pagina `/eventi/:id/briefing` è ora il Briefing generale (editor + anteprima). Riepilogo interno, Storico versioni e Presentazione non più raggiungibili da UI (scelta utente; API `briefing-live`/`briefing-versions` ancora presenti nel backend, usate dai test).
+- `backend/briefing_general.py`: `general()` legge live evento, team, percorsi (nel_briefing + visibilità tutti), strutture dei pernottamenti, luoghi pranzo/cena dai pasti (senza persone); `briefing_settings` (1 doc per evento: sezioni, testi, operative ordinabili, contatti). Endpoint `/api/events/{id}/general-briefing` (+ `/settings`, `/pdf`), `/api/me/events/{id}/general-briefing` (+ `/pdf`) solo assegnati.
+- `backend/briefing_pdf.py`: reportlab A4, flusso senza interruzioni forzate, header compatto pag. 2+, footer «Pagina X di Y · Powered by CRMEvent», QR vettoriali, mappe OSM statiche (`map_png`), colore d'accento dal logo.
+- Team: nuovi campi `vice_ids`, `mostra_telefono` (default spento), modificabili dall'editor del Briefing.
+- Frontend: `pages/Briefing.jsx` (riscritta), `components/briefing/GeneralBriefingView.jsx`, `pages/VolunteerBriefing.jsx` (`/evento/:id/briefing`, login richiesto, redirect `/accesso?next=`).
+- PDF di prova per il cliente in `frontend/public/briefing-prova/briefing_{A..D}.pdf` (DATI FINTI: rimuovere prima della pubblicazione).
+- Test: `tests/briefing_seed.py` 20/20, testing agent `iteration_219.json` (132/132 complessivi, nessun problema). Utenti con solo link personale (event_user) non vedono il Briefing generale online (non richiesto).
+
+## Doppio incarico Team/Mansione (2026-12-06, solo sviluppo)
+- Dati: `staff` resta 1 doc per persona+evento = incarico principale (team_id, ruolo) + nuovi `orari` [{data,dalle,alle}] e `incarichi_extra` [{id,team_id,ruolo,note,orari}] (UI: max 1 extra; dati: fino a 5). Nessuna migrazione. `backend/incarichi.py` (clean, all_of, team_ids, team_q, overlaps, outside_availability).
+- Turni: inseriti dentro ogni incarico nella scheda persona (scelta utente; nessuna sezione Turni separata).
+- API: `/api/staff/{id}/incarichi-check`, `/api/team-leaders?evento_id=`, `/api/me/events/{id}` → `incarichi`; `persons-enriched.assegnazioni` include righe virtuali `secondario` (id `link#n`, `parent_id`).
+- Copertura (`coverage._load`): Team con turni conta solo nei turni; principale senza turni = disponibilità meno turni altri incarichi; secondario senza turni non conta; totale persona = 1. Excel: foglio «Incarichi» + Numero persone/incarichi.
+- Frontend: PersonMask (OrariEditor, «+ Aggiungi secondo incarico»), Persons (celle con «(2° incarico)», filtri), TeamMembersDialog (expandLinks, badge principale/secondario), VolunteerEvent («Incarichi», schede per giornata).
+- Mail Staff/Volontari: riquadro Incarico/Incarichi (anteprima con `person_id`). Nessun invio automatico.
+- Test: `tests/incarichi_seed.py` 23/23, regressioni 132/132, testing agent `iteration_220.json` (1 difetto elenco già corretto e riverificato).
+- Non coperto: Utenti con solo link personale (event_user: incarico testo libero), link Google Maps del luogo di ritrovo, PDF elenco Staff/Team non verificati nel contenuto.

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { CalendarDays, MapPin, Phone, LogOut, BadgeCheck } from "lucide-react";
 import InstallHint from "@/components/InstallHint";
 
+const today = new Date().toISOString().slice(0, 10);
 const d = (s) => (s ? new Date(s).toLocaleDateString("it-IT", { day: "numeric", month: "long", year: "numeric" }) : "");
 
 function EventCard({ x }) {
@@ -38,7 +39,12 @@ export default function MyEvents() {
         <InstallHint className="justify-between rounded-lg border border-slate-200 bg-white px-3 py-2" />
         {!data && <p className="text-slate-400">Caricamento...</p>}
         {data?.events.length === 0 && <p className="text-slate-500" data-testid="my-events-empty">Al momento non hai eventi assegnati.</p>}
-        {data?.events.map((x) => <EventCard key={x.assignment_id} x={x} />)}
+        {data && [["Eventi in corso", (e) => e.data_inizio && e.data_inizio <= today && (e.data_fine || e.data_inizio) >= today],
+          ["Prossimi eventi", (e) => !e.data_inizio || e.data_inizio > today],
+          ["Eventi conclusi", (e) => e.data_inizio && (e.data_fine || e.data_inizio) < today]].map(([t, f]) => {
+          const list = data.events.filter((x) => f(x.event));
+          return list.length ? <div key={t} className="space-y-3" data-testid="my-events-group"><h2 className="text-xs font-semibold uppercase tracking-wide text-slate-400">{t}</h2>{list.map((x) => <EventCard key={x.assignment_id} x={x} />)}</div> : null;
+        })}
       </div>
     </div>
   );
