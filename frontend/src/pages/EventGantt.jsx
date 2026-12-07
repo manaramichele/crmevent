@@ -65,7 +65,7 @@ export default function EventGantt() {
       {view === "gantt" && <GanttChart phases={d.phases} tasks={tasks} states={cfg.states} zoom={zoom} canDates={caps.deadlines} onDates={dates} onOpen={(t) => setDlg(t.id)} />}
       {view === "elenco" && <TaskList tasks={tasks} states={cfg.states} onOpen={(t) => setDlg(t.id)} />}
       {view === "kanban" && <Kanban tasks={tasks} states={cfg.states} canMove={canMove} onStatus={status} onOpen={(t) => setDlg(t.id)} />}
-      {dlg && <TaskDialog key={dlg} taskId={dlg === "new" ? null : dlg} eventId={id} cfg={cfg} phases={d.phases} tasks={d.tasks} onClose={close} onChanged={(newId) => { load(); if (newId) setDlg(newId); }} />}
+      {dlg && <TaskDialog key={dlg} taskId={dlg === "new" ? null : dlg} eventId={id} cfg={cfg} phases={d.phases} tasks={d.tasks} staff={d.staff} onClose={close} onChanged={(newId) => { load(); if (newId) setDlg(newId); }} />}
       {settings && <GanttSettings eventId={id} phases={d.phases} cfg={cfg} reload={load} onClose={() => setSettings(false)} />}
     </div>
   );

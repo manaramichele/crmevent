@@ -26,10 +26,10 @@ function Attach({ onFiles, testid }) {
     <input type="file" multiple className="hidden" onChange={async (e) => { try { onFiles(await uploadFiles([...e.target.files])); } catch (x) { err(x); } e.target.value = ""; }} data-testid={testid} /></label>;
 }
 
-export function TaskDialog({ taskId, eventId, cfg, phases, tasks, onClose, onChanged }) {
+export function TaskDialog({ taskId, eventId, cfg, phases, tasks, staff = [], onClose, onChanged }) {
   const isNew = !taskId;
   const [d, setD] = useState(null);
-  const [f, setF] = useState({ titolo: "", descrizione: "", categoria_id: phases.find((p) => !p.archived)?.id || "", priorita: "normale", data_inizio: "", scadenza: "", note: "", allegati: [], parent_id: "", dipendenze: [] });
+  const [f, setF] = useState({ titolo: "", descrizione: "", categoria_id: phases.find((p) => !p.archived)?.id || "", priorita: "normale", data_inizio: "", scadenza: "", note: "", allegati: [], parent_id: "", dipendenze: [], responsabile_id: "" });
   const [tab, setTab] = useState("dettagli");
   const [as, setAs] = useState({ assignee_id: "", message: "", scadenza: "", allegati: [] });
   const [msg, setMsg] = useState({ text: "", allegati: [] });
@@ -47,7 +47,7 @@ export function TaskDialog({ taskId, eventId, cfg, phases, tasks, onClose, onCha
   const phase = phases.find((p) => p.id === f.categoria_id);
   const refName = cfg.members.find((m) => m.user_id === phase?.referente_id)?.name;
   const save = async () => {
-    const body = { ...f, parent_id: f.parent_id || null, data_inizio: f.data_inizio || null, scadenza: f.scadenza || null };
+    const body = { ...f, parent_id: f.parent_id || null, responsabile_id: f.responsabile_id || null, data_inizio: f.data_inizio || null, scadenza: f.scadenza || null };
     if (!can.deadlines) { delete body.data_inizio; delete body.scadenza; }
     try {
       if (isNew) { const { data } = await api.post(`/gantt/events/${eventId}/tasks`, body); toast.success("Attività creata"); onChanged(data.id); }
@@ -91,6 +91,7 @@ export function TaskDialog({ taskId, eventId, cfg, phases, tasks, onClose, onCha
             <label className="space-y-1"><span className={lbl}>Data di scadenza</span><input type="date" className={inp} value={f.scadenza || ""} onChange={set("scadenza")} disabled={!can.deadlines} data-testid="gantt-task-scadenza" /></label>
             <label className="space-y-1"><span className={lbl}>Priorità</span><select className={inp} value={f.priorita || "normale"} onChange={set("priorita")} disabled={ro} data-testid="gantt-task-priorita">{Object.entries(PRIO).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
             <label className="space-y-1"><span className={lbl}>Sottoattività di</span><select className={inp} value={f.parent_id || ""} onChange={set("parent_id")} disabled={ro} data-testid="gantt-task-parent"><option value="">Nessuna (attività principale)</option>{others.filter((x) => !x.parent_id).map((x) => <option key={x.id} value={x.id}>{x.titolo}</option>)}</select></label>
+            {(staff.length > 0 || f.responsabile_id) && <label className="sm:col-span-2 space-y-1"><span className={lbl}>Staff di riferimento (facoltativo)</span><select className={inp} value={f.responsabile_id || ""} onChange={set("responsabile_id")} disabled={ro} data-testid="gantt-task-staff"><option value="">Nessuno</option>{staff.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
             <label className="sm:col-span-2 space-y-1"><span className={lbl}>Dipende da</span><select multiple className={`${inp} h-20 py-1`} value={f.dipendenze || []} onChange={(e) => setF({ ...f, dipendenze: [...e.target.selectedOptions].map((o) => o.value) })} disabled={ro} data-testid="gantt-task-deps">{others.map((x) => <option key={x.id} value={x.id}>{x.titolo}</option>)}</select></label>
             <label className="sm:col-span-2 space-y-1"><span className={lbl}>Note</span><textarea className={`${inp} h-16 py-2`} value={f.note || ""} onChange={set("note")} disabled={ro} data-testid="gantt-task-note" /></label>
             <div className="sm:col-span-2 space-y-1"><span className={lbl}>Allegati</span><div className="flex flex-wrap items-center gap-2"><Files list={f.allegati || []} onRemove={ro ? null : (i) => setF({ ...f, allegati: f.allegati.filter((_, j) => j !== i) })} />{!ro && <Attach onFiles={(x) => setF({ ...f, allegati: [...(f.allegati || []), ...x] })} testid="gantt-task-files" />}</div></div>

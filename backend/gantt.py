@@ -317,7 +317,12 @@ def build(deps: dict) -> dict:
         st = await _settings(c["org"])
         vis = {t["categoria_id"] for t in tasks}
         ph = [p for p in phases.values() if c["full"] or c["g"]["scope"] == "all" or p["id"] in vis or p["name"].strip().lower() in c["g"]["areas"]]
-        return {"event": ev, "phases": ph, "tasks": tasks, "stats": _stats(tasks, st["states"]), "caps": _caps(c)}
+        staff = []
+        if _can(c, "edit"):  # «Staff di riferimento» (campo responsabile della vecchia Pipeline): persone Staff dell'evento
+            pids = await db.staff.distinct("persona_id", {"org_id": c["org"], "evento_id": event_id})
+            staff = sorted(({"id": p["id"], "name": f"{p.get('cognome') or ''} {p.get('nome') or ''}".strip()} for p in
+                            await db.persons.find({"org_id": c["org"], "id": {"$in": pids}}, {"_id": 0, "id": 1, "nome": 1, "cognome": 1}).to_list(5000)), key=lambda x: x["name"].lower())
+        return {"event": ev, "phases": ph, "tasks": tasks, "stats": _stats(tasks, st["states"]), "caps": _caps(c), "staff": staff}
 
     async def _add_phases(org: str, eid: str, items: list):
         have = {p["name"].strip().lower() for p in (await _phases(org, eid)).values()}

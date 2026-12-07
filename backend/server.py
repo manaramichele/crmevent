@@ -14814,7 +14814,6 @@ PARTNER = partner_portal.build(db, {"hash_password": hash_password, "verify_pass
 app.include_router(PARTNER["router"])
 app.add_event_handler("startup", PARTNER["ensure_indexes"])
 import gantt  # noqa: E402
-from zoneinfo import ZoneInfo  # noqa: E402
 GANTT = gantt.build({"db": db, "adm": require_admin, "now_iso": now_iso, "new_id": new_id, "email_utils": email_utils, "app_url": APP_URL,
                      "audit": record_audit, "logger": logger, "tz": ZoneInfo("Europe/Rome")})
 app.include_router(GANTT["router"])
