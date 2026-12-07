@@ -1303,3 +1303,8 @@ Richiesta utente: nuovo modello commerciale a 3 abbonamenti (BRONZE €19/€182
 - Area personale: «I pasti», «Il team».
 - Test: `tests/rooms_seed.py` 22/22; 8 suite 224/224; testing agent `iteration_223.json` (solo plurale «1 doppia», corretto).
 - Maratona di Pisa/Villa Madrè: dati solo su Aruba, non verificabili in sviluppo; dopo la pubblicazione i pernottamenti senza identificativo compariranno come «senza camera identificata».
+
+## Sezione Disponibilità nell'area personale (2026-12-07, solo sviluppo)
+- Causa: blocco disponibilità reso dentro il ciclo per-giorno del layout a due incarichi (mai visibile con un solo incarico) + regola backend che lo nascondeva se tutti gli incarichi avevano turni.
+- Ora `GET /me/events/{id}` → `disponibilita[{data, giorno, fasce, righe[{fascia, dalle, alle}]}]` sempre (`_disponibilita_view(..., sempre=True)`); `VolunteerEvent.jsx` Block «Disponibilità» (`vol-disponibilita`) dopo Incarico/Incarichi. Mail invariata (disponibilità solo se manca qualche turno).
+- Test: `tests/disp_seed.py` 9/9; testing agent `iteration_224.json`.
