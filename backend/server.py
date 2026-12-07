@@ -4664,6 +4664,7 @@ class PermUpdateIn(BaseModel):
     export_personal: Optional[bool] = None
     manage_permissions: Optional[bool] = None
     send_communications: Optional[bool] = None
+    gantt: Optional[dict] = None
     persona_id: Optional[str] = None  # "" = scollega
     reset: bool = False
 
@@ -4708,7 +4709,8 @@ async def org_permissions(admin: dict = Depends(require_org_admin)):
     persons.sort(key=lambda p: (f"{p.get('cognome') or ''} {p.get('nome') or ''}").strip().lower())
     return {"sections": [{"key": k, "label": l} for k, l in P.SECTIONS if k not in P.HIDDEN_SECTIONS], "actions": P.ACTION_LABELS,
             "roles": P.ROLES, "defaults": {r: P.default_permissions(r) for r in ("user", "collaboratore")},
-            "members": members, "events": events, "teams": teams, "persons": persons}
+            "members": members, "events": events, "teams": teams, "persons": persons,
+            "gantt_areas": sorted(await db.pipeline_categories.distinct("name", {"org_id": oid, "archived": {"$ne": True}}), key=str.lower)}
 
 
 @api.put("/org/permissions/{target_id}")
@@ -4730,7 +4732,7 @@ async def update_org_permissions(target_id: str, body: PermUpdateIn, admin: dict
         await _guard_last_admin(org, target_id)
     if new_role == "admin_org" or body.reset:
         new_perm = {}
-    elif any(x is not None for x in (body.sections, body.events, body.teams, body.send_invites, body.marketplace_purchase, body.team_leader,
+    elif any(x is not None for x in (body.sections, body.events, body.teams, body.send_invites, body.marketplace_purchase, body.team_leader, body.gantt,
                                      *(getattr(body, f) for f in P.FLAGS))):
         cur = {**P.effective({**m, "role": new_role}), "events": P.normalize_permissions(m.get("permissions"), new_role)["events"]}
         raw = {"sections": body.sections if body.sections is not None else cur["sections"],
@@ -4739,6 +4741,7 @@ async def update_org_permissions(target_id: str, body: PermUpdateIn, admin: dict
                "send_invites": body.send_invites if body.send_invites is not None else cur.get("send_invites", False),
                "marketplace_purchase": body.marketplace_purchase if body.marketplace_purchase is not None else cur.get("marketplace_purchase", False),
                "team_leader": body.team_leader if body.team_leader is not None else cur.get("team_leader"),
+               "gantt": body.gantt if body.gantt is not None else cur.get("gantt"),
                **{f: getattr(body, f) if getattr(body, f) is not None else cur.get(f, False) for f in P.FLAGS}}
         new_perm = P.normalize_permissions(raw, new_role)
         if new_perm["teams"]["ids"]:
@@ -13610,7 +13613,12 @@ async def _pipeline_status_payload(org_id: str, ev: dict) -> dict:
     bal = ((org or {}).get("credits") or {}).get("balance", 0)
     cost = cfg["cost"]
     p = await _pipeline_doc(org_id, ev["id"])
-    active = bool(p and p.get("active"))
+    if not (p and p.get("active")):  # Gantt incluso per ogni evento: attivazione automatica senza addebito
+        await db.event_pipelines.update_one({"org_id": org_id, "event_id": ev["id"]}, {"$set": {"active": True, "updated_at": now_iso()},
+                                            "$setOnInsert": {"id": new_id(), "activated_at": now_iso(), "activation_cost": 0, "created_at": now_iso()}}, upsert=True)
+        await _seed_pipeline_categories(org_id, ev["id"])
+        p = await _pipeline_doc(org_id, ev["id"])
+    active = True
     template_key = (p or {}).get("template_key")
     task_count = 0
     if active:
@@ -13754,10 +13762,7 @@ class PipelineTaskUpd(BaseModel):
 
 async def _pipeline_hidden(user: dict, event_id: str) -> bool:
     """Dati importati dal Super Admin su pipeline non attiva: restano invisibili all'organizzazione finché non la attiva."""
-    if user.get("role") == "superadmin":
-        return False
-    p = await _pipeline_doc(user["org_id"], event_id)
-    return not (p and p.get("active"))
+    return False  # Gantt incluso per ogni evento: nessuna attivazione
 
 
 @api.get("/events/{event_id}/pipeline/categories")
@@ -14808,6 +14813,22 @@ PARTNER = partner_portal.build(db, {"hash_password": hash_password, "verify_pass
                                     "require_superadmin": require_superadmin, "record_audit": record_audit, "saas_config": SAAS["get_config"]})
 app.include_router(PARTNER["router"])
 app.add_event_handler("startup", PARTNER["ensure_indexes"])
+import gantt  # noqa: E402
+from zoneinfo import ZoneInfo  # noqa: E402
+GANTT = gantt.build({"db": db, "adm": require_admin, "now_iso": now_iso, "new_id": new_id, "email_utils": email_utils, "app_url": APP_URL,
+                     "audit": record_audit, "logger": logger, "tz": ZoneInfo("Europe/Rome")})
+app.include_router(GANTT["router"])
+
+
+@api.post("/cron/gantt-reminders")
+async def cron_gantt_reminders(authorization: str = Header(default="")):
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    if not WEBHOOK_CRON_SECRET or not secrets.compare_digest(authorization or "", f"Bearer {WEBHOOK_CRON_SECRET}"):
+        raise HTTPException(status_code=401, detail="unauthorized")
+    asyncio.create_task(GANTT["tick"]())
+    return {"accepted": True}
+
+
 app.include_router(api)
 app.include_router(SAAS["router"])
 async def require_org_member(request: Request, user: dict = Depends(get_current_user)) -> dict:

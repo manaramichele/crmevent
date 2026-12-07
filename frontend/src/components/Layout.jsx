@@ -21,12 +21,14 @@ import { NewsButton } from "@/components/NewsWidgets";
 
 
 const MODULE_PATHS = ["/marketplace", "/control-room", "/event-planner", "/event-map", "/organizzazione"];
+import { canGantt } from "@/components/gantt/util";
 const isVolUser = (u) => u && (u.role === "staff" || u.role === "volunteer");
 
 const ORG_NAV = [
   { to: "/app", label: "Dashboard", icon: LayoutDashboard, end: true, id: "dashboard", perm: "dashboard" },
   { to: "/azioni-rapide", label: "Azioni rapide", icon: Zap, id: "azioni-rapide", perm: "*" },
   { to: "/eventi", label: "Eventi", icon: CalendarDays, id: "eventi", perm: "eventi" },
+  { to: "/gantt", label: "Gantt", icon: ListChecks, id: "gantt", perm: "gantt" },
   { to: "/staff-volontari", label: "Staff / Volontari", icon: UserCog, id: "staff-volontari", perm: "staff" },
   { to: "/sponsor", label: "Sponsor & Partner", icon: Handshake, id: "sponsor", perm: "sponsor" },
   { to: "/aziende", label: "Aziende", icon: Building2, id: "aziende", perm: "aziende" },
@@ -54,6 +56,7 @@ const navFor = (u, items, access, superPlan = false) => items.flatMap((n) => {
   const off = n.module && access && access[n.module] === false;
   const m = off ? { ...n, locked: true, lockTitle: "Modulo non attivo: aprilo per attivarlo" } : n;
   if (n.perm === "*") return [m];
+  if (n.perm === "gantt") return canGantt(u) ? [m] : [];
   // Super Admin: lucchetto sulle sezioni non incluse nel piano dell'org selezionata (resta comunque apribile).
   if (n.perm !== "admin" && (superPlan ? planBlocks({ ...u, role: "viewer" }, n.perm) : planBlocks(u, n.perm))) return [{ ...m, locked: true, lockTitle: "Non incluso nel piano dell'organizzazione" }];
   return (n.perm === "admin" ? isOrgAdmin(u) : can(u, n.perm, "view")) ? [m] : [];
@@ -82,7 +85,7 @@ const PLATFORM_NAV = [
   { to: "/piattaforma/demo", label: "Prenotazioni demo", icon: CalendarDays, id: "piattaforma-demo", badge: "demo" },
   { to: "/piattaforma/richieste-demo", label: "Richieste demo", icon: Inbox, id: "piattaforma-richieste-demo" },
   { to: "/piattaforma/marketplace", label: "Marketplace", icon: Store, id: "piattaforma-marketplace" },
-  { to: "/piattaforma/modelli-pipeline", label: "Modelli Pipeline", icon: LayoutTemplate, id: "modelli-pipeline" },
+  { to: "/piattaforma/modelli-pipeline", label: "Modelli Gantt", icon: LayoutTemplate, id: "modelli-pipeline" },
   { to: "/piattaforma/messaggi", label: "Messaggi", icon: BellRing, id: "messaggi" },
   { to: "/piattaforma/novita", label: "Novità", icon: Sparkles, id: "piattaforma-novita" },
   { to: "/piattaforma/partner", label: "Partner", icon: Handshake, id: "piattaforma-partner" },
@@ -220,16 +223,26 @@ export function GlobalSearch() {
 }
 
 function Notifications() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
   const [data, setData] = useState({ count: 0, items: [] });
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   useEffect(() => {
-    const load = async () => { try { const { data } = await api.get("/notifications"); setData(data); } catch {} };
+    const load = async () => { try { const { data } = await api.get(canGantt(user) ? "/gantt/notifications" : "/notifications"); setData(data); } catch {} };
     load();
+    const iv = setInterval(load, 60000);
     const h = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
     document.addEventListener("mousedown", h);
-    return () => document.removeEventListener("mousedown", h);
-  }, []);
+    return () => { document.removeEventListener("mousedown", h); clearInterval(iv); };
+  }, [user?.org_role, user?.active_org_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const openItem = async (it) => {
+    setOpen(false);
+    try { await api.post("/gantt/notifications/read", { id: it.id }); } catch {}
+    setData((d) => ({ count: Math.max(0, d.count - (it.read ? 0 : 1)), items: d.items.map((x) => (x.id === it.id ? { ...x, read: true } : x)) }));
+    navigate(`/eventi/${it.event_id}/gantt?attivita=${it.task_id}`);
+  };
+  const readAll = async () => { try { await api.post("/gantt/notifications/read", {}); setData((d) => ({ count: 0, items: d.items.map((x) => ({ ...x, read: true })) })); } catch {} };
   return (
     <div ref={box} className="relative">
       <button data-testid="notifications-button" onClick={() => setOpen((o) => !o)}
@@ -241,11 +254,16 @@ function Notifications() {
       </button>
       {open && (
         <div className="absolute right-0 mt-2 w-80 max-sm:fixed max-sm:left-2 max-sm:right-2 max-sm:top-[4.75rem] max-sm:w-auto max-sm:max-h-[70dvh] max-sm:overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg z-50 overflow-hidden" data-testid="notifications-panel">
-          <div className="px-4 py-3 border-b border-slate-100 font-semibold text-sm text-slate-800">Notifiche</div>
+          <div className="px-4 py-3 border-b border-slate-100 font-semibold text-sm text-slate-800 flex items-center justify-between">Notifiche{data.count > 0 && <button type="button" onClick={readAll} className="text-xs font-semibold text-tiffany-active hover:underline" data-testid="notifications-read-all">Segna tutte come lette</button>}</div>
           <div className="max-h-80 overflow-y-auto">
             {data.items.length === 0 ? (
               <div className="px-4 py-6 text-center text-sm text-slate-400">Nessuna notifica</div>
-            ) : data.items.map((it) => (
+            ) : data.items.map((it) => it.task_id ? (
+              <button key={it.id} type="button" onClick={() => openItem(it)} className={`block w-full text-left px-4 py-3 border-b border-slate-50 hover:bg-slate-50 ${it.read ? "opacity-60" : ""}`} data-testid={`notification-${it.id}`}>
+                <div className="text-sm font-medium text-slate-800 flex items-start gap-2">{!it.read && <span className="mt-1.5 w-2 h-2 rounded-full bg-tiffany shrink-0" />}{it.title}</div>
+                <div className="text-xs text-slate-500 line-clamp-2">{it.body}</div>
+              </button>
+            ) : (
               <div key={it.id} className="px-4 py-3 border-b border-slate-50 flex items-start gap-2">
                 <StatusBadge color={it.tipo === "scaduto" ? "red" : "orange"}>{it.tipo === "scaduto" ? "Scaduto" : "Oggi"}</StatusBadge>
                 <div className="text-sm text-slate-700">{it.titolo}<div className="text-xs text-slate-400">{it.scadenza}</div></div>
@@ -468,6 +486,7 @@ export default function Layout({ children }) {
           ) : (
           <SupportButton user={user} />)}
           <div className="shrink-0"><NewsButton /></div>
+          {canGantt(user) && !isVolUser(user) && <div className="shrink-0"><Notifications /></div>}
           {!isVolUser(user) && <button type="button" onClick={() => window.dispatchEvent(new Event("support-chat:open"))} data-testid="header-assistant-button" title="Assistente CRMEvent" aria-label="Apri assistente CRMEvent"
             className="w-9 h-9 shrink-0 flex items-center justify-center rounded-lg hover:bg-slate-100 text-slate-600 transition-colors"><HelpCircle className="w-5 h-5" /></button>}
           <div className="relative shrink-0">

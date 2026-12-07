@@ -21,10 +21,10 @@ const SECTIONS = [
     { t: "Crea e gestisci gli eventi", b: "Con «Aggiungi» crei un nuovo evento (nome, tipologia, date, logo); dall'elenco gestisci quelli esistenti.", s: [T("add-event-button")] },
     { t: "Stato dell'evento", b: "La colonna «Fase» mostra se l'evento è pianificato, in corso, concluso o annullato. Con l'abbonamento ogni evento è subito operativo, senza attivazioni.", s: (e) => [T(`event-credit-badge-${e}`), P("event-credit-badge-")] },
     { t: "Raccolta disponibilità", b: "Da «Disponibilità» puoi preparare un link pubblico per raccogliere giorni e orari di Staff / Volontari.", s: (e) => [T(`availability-${e}`), T(`actions-menu-${e}`), P("availability-"), P("actions-menu-")] },
-    { t: "Altre azioni dell'evento", b: "Da qui accedi anche a Briefing, Pipeline, Percorsi, Calendario, modifica ed eliminazione dell'evento.", s: (e) => [T(`more-actions-${e}`), T(`actions-menu-${e}`), P("more-actions-"), P("actions-menu-")] },
+    { t: "Altre azioni dell'evento", b: "Da qui accedi anche a Briefing, Gantt, Percorsi, Calendario, modifica ed eliminazione dell'evento.", s: (e) => [T(`more-actions-${e}`), T(`actions-menu-${e}`), P("more-actions-"), P("actions-menu-")] },
   ]},
-  { key: "checklist", label: "Checklist Evento", ev: true, route: (e) => `/eventi/${e}/pipeline`, steps: [
-    { t: "Checklist Evento", b: "È lo strumento operativo dell'evento: l'elenco delle attività da svolgere con la percentuale di completamento. Si trova nella Pipeline dell'evento.", s: [T("pipeline-dashboard"), T("pipeline-intro"), T("pipeline-template-chooser")] },
+  { key: "checklist", label: "Checklist Evento", ev: true, route: (e) => `/eventi/${e}/gantt/strumenti`, steps: [
+    { t: "Checklist Evento", b: "È lo strumento operativo dell'evento: l'elenco delle attività da svolgere con la percentuale di completamento. Si trova nel Gantt dell'evento.", s: [T("pipeline-dashboard"), T("pipeline-intro"), T("pipeline-template-chooser")] },
     { t: "Stati, scadenze e priorità", b: "Ogni voce ha stato, scadenza e priorità; puoi filtrarle e CRMEvent evidenzia quelle in ritardo.", s: [T("filter-stato"), T("pipeline-tasks-table"), T("pipeline-intro"), T("pipeline-template-chooser")] },
     { t: "Diversa dal Tutorial", b: "La Checklist misura il lavoro reale dell'evento; questo Tutorial spiega soltanto come usare la piattaforma e non ha avanzamento.", s: [T("pipeline-percent"), T("pipeline-intro"), T("pipeline-template-chooser")] },
   ]},
@@ -58,7 +58,7 @@ const SECTIONS = [
   { key: "mappe", label: "Mappe / GPX", ev: true, route: () => "/eventi", steps: [
     { t: "Mappe e percorsi", b: "Dal pulsante «Percorsi» dell'evento carichi tracciati GPX, link Google Maps e descrizioni dei percorsi.", s: (e) => [T(`maps-${e}`), T(`actions-menu-${e}`)] },
   ]},
-  { key: "pipeline", label: "Pipeline Evento Pro", ev: true, route: (e) => `/eventi/${e}/pipeline`, steps: [
+  { key: "pipeline", label: "Gantt", ev: true, route: (e) => `/eventi/${e}/gantt/strumenti`, steps: [
     { t: "Pipeline Evento Pro", b: "Genera da un modello le attività dell'evento con scadenze relative alla data dell'evento e priorità.", s: [T("pipeline-intro"), T("pipeline-template-chooser"), T("pipeline-dashboard")] },
     { t: "Attivazione", b: "La Pipeline è inclusa nel tuo piano: se non è ancora attiva per l'evento selezionato, la attivi quando vuoi tu.", s: [T("pipeline-activate-cta"), T("pipeline-create-cta"), T("pipeline-actions-menu")] },
     { t: "Da un'edizione precedente", b: "Puoi anche creare la Pipeline partendo da un'edizione precedente dell'evento.", s: [T("pipeline-dup-intro"), T("pipeline-actions-menu"), T("pipeline-template-chooser")] },
