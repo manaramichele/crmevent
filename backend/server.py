@@ -4364,9 +4364,9 @@ def _giorno_it(iso: str) -> str:
     return f"{_GIORNI[d.weekday()].capitalize()} {d.day} {_MESI[d.month - 1]}"
 
 
-async def _disponibilita_view(ev: dict, link: dict, incs: list) -> list:
-    """Disponibilità dichiarate per l'evento (mostrate solo se manca qualche turno assegnato). Niente dati: lista vuota."""
-    if incs and all(i["orari"] for i in incs):
+async def _disponibilita_view(ev: dict, link: dict, incs: list, sempre: bool = False) -> list:
+    """Disponibilità dell'anagrafica per l'evento. Mail: solo se manca qualche turno; Area personale (`sempre`): sempre. Niente dati: lista vuota."""
+    if not sempre and incs and all(i["orari"] for i in incs):
         return []
     av = await db.availabilities.find({"org_id": link["org_id"], "evento_id": link["evento_id"], "persona_id": link["persona_id"]}, {"_id": 0}).sort("updated_at", -1).to_list(1)
     out = []
@@ -4374,16 +4374,18 @@ async def _disponibilita_view(ev: dict, link: dict, incs: list) -> list:
         if not d.get("date") or d.get("disponibile") is False:
             continue
         cfg = (ev.get("fasce_disponibilita") or {}).get(d["date"]) or {}
-        fasce = []
+        fasce, righe = [], []
         for f in d.get("fasce") or []:
             fid = f.get("id") if isinstance(f, dict) else f
             if fid in SLOT_LABELS:
                 a, b = (f.get("start") if isinstance(f, dict) else None) or (cfg.get(fid) or {}).get("start"), (f.get("end") if isinstance(f, dict) else None) or (cfg.get(fid) or {}).get("end")
                 fasce.append(SLOT_LABELS[fid] + (f" ({a}–{b})" if a and b else ""))
+                righe.append({"fascia": SLOT_LABELS[fid], "dalle": a if a and b else None, "alle": b if a and b else None})
         if not fasce and d.get("dalle") and d.get("alle"):
             fasce = [f"{d['dalle']}–{d['alle']}"]
+            righe = [{"fascia": None, "dalle": d["dalle"], "alle": d["alle"]}]
         if fasce:
-            out.append({"data": d["date"], "giorno": _giorno_it(d["date"]), "fasce": " e ".join(fasce)})
+            out.append({"data": d["date"], "giorno": _giorno_it(d["date"]), "fasce": " e ".join(fasce), "righe": righe})
     return out
 
 
@@ -4459,7 +4461,7 @@ async def my_event_detail(event_id: str, user: dict = Depends(get_current_user))
             x["date_mancanti"] = x["notti"] is None
             x.pop("occupanti", None)
     my_meals.sort(key=lambda m: ((m.get("data") or ""), (m.get("orario") or "")))
-    return {"event": event, "presence": presence, "incarichi": incs, "disponibilita": await _disponibilita_view(event, presence, incs), "briefing_visibile": await BRIEF["can_view"](oid, event_id, pid), "team": team,
+    return {"event": event, "presence": presence, "incarichi": incs, "disponibilita": await _disponibilita_view(event, presence, incs, sempre=True), "briefing_visibile": await BRIEF["can_view"](oid, event_id, pid), "team": team,
             "team_leader": leader, "colleagues": colleagues, "maps": prio + others,
             "lodgings": my_lodgings, "meals": my_meals}
 
