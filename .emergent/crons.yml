@@ -76,3 +76,11 @@ crons:
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     enabled: true
 
+  - name: gantt-reminders
+    description: "Gantt: promemoria giornalieri per attività in scadenza, scadute, non iniziate o senza aggiornamenti (senza duplicati)"
+    cron: "30 7 * * *"
+    timezone: "Europe/Rome"
+    endpoint: "{{BASE_URL}}/api/cron/gantt-reminders"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true

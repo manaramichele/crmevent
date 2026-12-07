@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
+import { GanttPerms } from "@/components/gantt/GanttPerms";
 import api, { formatApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -157,7 +158,7 @@ function TeamLeaderPerms({ perm, setPerm }) {
 
 export const initialPerm = (meta, p) => {
   const base = !p || p.admin ? meta.defaults.user : p;
-  return { sections: base.sections, events: base.events, teams: base.teams || { scope: "all", ids: [] }, send_invites: !!base.send_invites, marketplace_purchase: !!base.marketplace_purchase, subscription_manage: !!base.subscription_manage, team_leader: base.team_leader || { edit_members: false, manage_shifts: false }, ...Object.fromEntries(Object.keys(SENSITIVE).map((k) => [k, !!base[k]])) };
+  return { sections: base.sections, events: base.events, teams: base.teams || { scope: "all", ids: [] }, gantt: base.gantt || { access: false, scope: "own", areas: [] }, send_invites: !!base.send_invites, marketplace_purchase: !!base.marketplace_purchase, subscription_manage: !!base.subscription_manage, team_leader: base.team_leader || { edit_members: false, manage_shifts: false }, ...Object.fromEntries(Object.keys(SENSITIVE).map((k) => [k, !!base[k]])) };
 };
 
 export function PermFields({ meta, role, perm, setPerm, personaId, setPersonaId }) {
@@ -177,6 +178,8 @@ export function PermFields({ meta, role, perm, setPerm, personaId, setPersonaId 
         <div className="space-y-1.5"><div className={SECTION_LBL}>Sezioni</div><MatrixEditor meta={meta} value={perm} onChange={setPerm} /></div>
         <div className="space-y-1.5"><div className={SECTION_LBL}>Eventi</div><EventScope events={meta.events} value={perm.events} onChange={(events) => setPerm((p) => ({ ...p, events }))} /></div>
         <div className="space-y-1.5"><div className={SECTION_LBL}>Accesso ai Team</div><TeamScope teams={meta.teams || []} events={meta.events} value={perm.teams} onChange={(teams) => setPerm((p) => ({ ...p, teams }))} /></div>
+        {role === "collaboratore" ? <GanttPerms value={perm.gantt} onChange={(gantt) => setPerm((p) => ({ ...p, gantt }))} areas={meta.gantt_areas || []} />
+          : <div className="space-y-1.5" data-testid="perm-gantt-full"><div className={SECTION_LBL}>Gantt</div><p className="text-sm text-slate-600">L'Amministratore ha sempre accesso completo al Gantt dell'organizzazione.</p></div>}
         <TeamLeaderPerms perm={perm} setPerm={setPerm} />
         <p className="text-xs text-slate-400">Account, abbonamento, fatture, impostazioni e gestione utenti restano riservati all'Organizzatore.</p>
       </>)}

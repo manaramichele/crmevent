@@ -139,7 +139,7 @@ export function CriticalConfirmDialog({ item, onCancel, onConfirm }) {
 export default function PipelineAttention() {
   const navigate = useNavigate();
   const { data, persons, staffLinks, loadStaff, requestComplete, setResponsabile, confirmItem, setConfirmItem, confirmComplete } = useAttention(10);
-  const openItem = (it) => navigate(`/eventi/${it.event_id}/pipeline`);
+  const openItem = (it) => navigate(`/eventi/${it.event_id}/gantt?attivita=${it.task_id}`);
   if (!data) return null;
 
   return (
@@ -149,7 +149,7 @@ export default function PipelineAttention() {
           <span className="w-9 h-9 rounded-lg flex items-center justify-center text-amber-600 bg-amber-50"><CalendarClock className="w-4.5 h-4.5" /></span>
           <div>
             <h2 className="font-semibold text-slate-800">To Do List</h2>
-            <p className="text-xs text-slate-400">Attività delle Pipeline attive da gestire</p>
+            <p className="text-xs text-slate-400">Attività dei Gantt da gestire</p>
           </div>
         </div>
         {data.total > 0 && <span className="text-xs font-semibold text-amber-700 bg-amber-50 px-2 py-1 rounded-full" data-testid="attention-total">{data.total}</span>}

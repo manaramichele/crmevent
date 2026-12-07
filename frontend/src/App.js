@@ -65,6 +65,9 @@ import SocialCalendar from "@/pages/SocialCalendar";
 import SocialSettings from "@/pages/SocialSettings";
 import MarketingBrevo from "@/pages/MarketingBrevo";
 import EventPipeline from "@/pages/EventPipeline";
+import EventGantt from "@/pages/EventGantt";
+import GanttOverview from "@/pages/GanttOverview";
+import { canGantt } from "@/components/gantt/util";
 import LeadFinder from "@/pages/LeadFinder";
 import VolunteerDashboard from "@/pages/VolunteerDashboard";
 import VolunteerEvent from "@/pages/VolunteerEvent";
@@ -155,6 +158,12 @@ function Perm({ s, children }) {
   return children;
 }
 
+function GanttOnly({ children }) {
+  const { user } = useAuth();
+  if (isVol(user)) return <Navigate to="/app" replace />;
+  return canGantt(user) ? children : <NoAccess />;
+}
+
 function HomeRoute() {
   const { user } = useAuth();
   return isVol(user) ? <VolunteerDashboard /> : can(user, "dashboard") ? <Dashboard /> : <NoAccess />;
@@ -242,7 +251,10 @@ function Shell() {
         <Route path="/eventi" element={<Protected><Perm s="eventi"><Events /></Perm></Protected>} />
         <Route path="/eventi/:id/briefing" element={<Protected><Perm s="briefing"><Briefing /></Perm></Protected>} />
         <Route path="/eventi/:id/planner" element={<Protected><Perm s="eventi"><EventPlanner /></Perm></Protected>} />
-        <Route path="/eventi/:id/pipeline" element={<Protected><Perm s="pipeline"><EventPipeline /></Perm></Protected>} />
+        <Route path="/gantt" element={<Protected><GanttOnly><GanttOverview /></GanttOnly></Protected>} />
+        <Route path="/eventi/:id/gantt" element={<Protected><GanttOnly><EventGantt /></GanttOnly></Protected>} />
+        <Route path="/eventi/:id/pipeline" element={<Protected><GanttOnly><EventGantt /></GanttOnly></Protected>} />
+        <Route path="/eventi/:id/gantt/strumenti" element={<Protected><Perm s="pipeline"><EventPipeline /></Perm></Protected>} />
         <Route path="/pipeline/attenzione" element={<Protected><Perm s="pipeline"><PipelineAttentionPage /></Perm></Protected>} />
         <Route path="/aziende" element={<Protected><Perm s="aziende"><Companies /></Perm></Protected>} />
         <Route path="/persone" element={<Navigate to="/aziende" replace />} />

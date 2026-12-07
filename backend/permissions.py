@@ -5,7 +5,7 @@ SECTIONS = [
     ("dashboard", "Dashboard"), ("eventi", "Eventi"), ("staff", "Staff / Volontari"),
     ("aziende", "Aziende"), ("anagrafiche", "Anagrafiche"), ("ospitalita", "Ospitalità & Pasti"),
     ("sponsor", "Sponsor & Partner"), ("attivita", "Attività"), ("followup", "Follow-up"),
-    ("briefing", "Briefing"), ("mappe", "Percorsi / Mappe GPX"), ("pipeline", "Pipeline Evento"),
+    ("briefing", "Briefing"), ("mappe", "Percorsi / Mappe GPX"), ("pipeline", "Gantt"),
     ("team_gruppi", "Team e Gruppi"), ("copertura", "Copertura oraria"), ("turni", "Turni"),
     ("planner", "Event Planner"), ("eventmap", "Event Map"), ("controlroom", "Control Room"),
 ]
@@ -35,7 +35,7 @@ def plan_sections(secs):
     return tuple(sorted({PLAN_PARENT.get(s, s) for s in secs})) if isinstance(secs, tuple) else secs
 SECTION_KEYS = [k for k, _ in SECTIONS]
 # Sezioni non più mostrate nell'interfaccia (dati e permessi conservati).
-HIDDEN_SECTIONS = {"anagrafiche", "attivita", "followup", "turni"}
+HIDDEN_SECTIONS = {"anagrafiche", "attivita", "followup", "turni", "pipeline"}  # Gantt: permessi dedicati (blocco `gantt`)
 ACTIONS = ["view", "create", "edit", "delete"]
 ACTION_LABELS = {"view": "Visualizza", "create": "Crea", "edit": "Modifica", "delete": "Elimina"}
 ROLES = {"admin_org": "Organizzatore", "user": "Amministratore", "collaboratore": "Collaboratore"}  # solo etichette: i codici tecnici restano invariati
@@ -43,6 +43,17 @@ COLLAB_HIDDEN = {"sponsor", "pipeline"}
 # Accesso ai Team: "all" | "leader" (solo Team di cui è Team Leader) | "selected" (ids + Team di cui è leader).
 # Struttura estendibile in futuro con azioni per Team (es. "actions": [...]).
 TEAM_SCOPES = ("all", "leader", "selected")
+# Permessi Gantt del Collaboratore (spenti di default). Organizzatore e Amministratore hanno sempre accesso completo.
+GANTT_FLAGS = ("create", "edit", "assign", "status", "comms", "deadlines", "phases", "export")
+GANTT_SCOPES = ("own", "areas", "all")
+
+
+def normalize_gantt(raw) -> dict:
+    raw = raw if isinstance(raw, dict) else {}
+    access = raw.get("access") is True
+    scope = raw.get("scope") if raw.get("scope") in GANTT_SCOPES else "own"
+    return {"access": access, "scope": scope, "areas": sorted({str(a).strip().lower() for a in (raw.get("areas") or []) if str(a).strip()}) if scope == "areas" else [],
+            **{f: access and raw.get(f) is True for f in GANTT_FLAGS}}
 
 
 # Permessi Team Leader: valgono solo sui Team di cui l'utente è Team Leader. La visualizzazione è garantita dalla nomina.
@@ -95,6 +106,7 @@ ROUTE_RULES = [
     ("/controlroom/events/{event_id}/ops", "*", None),  # permessi e acquisto verificati in controlroom_ops
     ("/controlroom", "controlroom", None),
     ("/planner", "planner", None),
+    ("/gantt", "*", None),  # verifica dedicata in gantt.py (ruolo + permessi Gantt del Collaboratore)
     ("/events/{event_id}/collaborators", "*", None),  # verifica dedicata in collab_access (manage_permissions)
     ("/event-users", "eventi", "edit"),
     ("/events/{event_id}/activate", None, None),
@@ -153,10 +165,10 @@ def default_permissions(role: str) -> dict:
     if role == "collaboratore":
         return {"sections": {k: ([] if k in COLLAB_HIDDEN else ["view"]) for k in SECTION_KEYS}, "events": "all",
                 "teams": default_teams(role), "send_invites": False, "marketplace_purchase": False, "subscription_manage": False, "team_leader": normalize_tl(None),
-                **{f: True for f in FLAGS}}
+                "gantt": normalize_gantt(None), **{f: True for f in FLAGS}}
     return {"sections": {k: list(ACTIONS) for k in SECTION_KEYS}, "events": "all", "teams": default_teams(role),
             "send_invites": False, "marketplace_purchase": False, "subscription_manage": False, "team_leader": normalize_tl(None),
-            **{f: True for f in FLAGS}}
+            "gantt": normalize_gantt(None), **{f: True for f in FLAGS}}
 
 
 def normalize_teams(raw, role: str) -> dict:
@@ -189,7 +201,7 @@ def normalize_permissions(raw: Optional[dict], role: str) -> dict:
     return {"sections": secs, "events": ev, "teams": normalize_teams(raw.get("teams"), role),
             "send_invites": raw.get("send_invites") is True, "marketplace_purchase": raw.get("marketplace_purchase") is True,
             "subscription_manage": raw.get("subscription_manage") is True,
-            "team_leader": normalize_tl(raw.get("team_leader")), **{f: raw.get(f) is not False for f in FLAGS}}  # assente = come prima (consentito)
+            "team_leader": normalize_tl(raw.get("team_leader")), "gantt": normalize_gantt(raw.get("gantt")), **{f: raw.get(f) is not False for f in FLAGS}}  # assente = come prima (consentito)
 
 
 def effective(membership: dict) -> dict:
@@ -197,6 +209,10 @@ def effective(membership: dict) -> dict:
     if role == "admin_org":
         return {"admin": True, "role": role}
     p = normalize_permissions((membership or {}).get("permissions"), role)
+    if role == "user":  # Amministratore: Gantt sempre completo
+        p["sections"]["pipeline"] = list(ACTIONS)
+    elif role == "collaboratore":  # Collaboratore: solo API /gantt con permessi dedicati
+        p["sections"]["pipeline"] = []
     states = (membership or {}).get("event_states") or {}
     if p["events"] != "all" and states:  # eventi disattivati/revocati: esclusi dall'accesso, configurazione conservata
         p["events"] = [e for e in p["events"] if (states.get(e) or {}).get("status") not in ("disabled", "revoked")]

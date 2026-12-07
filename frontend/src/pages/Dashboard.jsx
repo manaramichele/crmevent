@@ -1,5 +1,6 @@
 import OrgMessagesBanner from "@/components/OrgMessagesBanner";
 import TodoPanel from "@/components/TodoPanel";
+import MyTasks from "@/components/gantt/MyTasks";
 import NotesPanel from "@/components/NotesPanel";
 import SubscriptionExpiryBanner from "@/components/SubscriptionExpiryBanner";
 import { NewsBanner } from "@/components/NewsWidgets";
@@ -16,6 +17,7 @@ export default function Dashboard() {
       <ContractNotice />
       <NewsBanner />
       <OrgMessagesBanner />
+      <MyTasks />
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5" data-testid="dashboard-columns">
         <TodoPanel />
         <NotesPanel />

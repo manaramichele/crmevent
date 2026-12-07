@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { canGantt } from "@/components/gantt/util";
 import api, { formatApiError } from "@/lib/api";
 import { EntityManager, StatusBadge, useSettings, toOptions, FileUpload, fileUrl } from "@/components/crm";
 import { Button } from "@/components/ui/button";
@@ -305,7 +306,7 @@ function EventRowActions({ row, navigate, setAvailFor, setMapsFor, syncCal, open
     { key: "availability", label: "Disponibilità", Icon: ClipboardList, run: () => setAvailFor(row.id), title: "Raccolta disponibilità" },
     { key: "briefing", label: "Briefing", Icon: FileText, run: () => navigate(`/eventi/${row.id}/briefing`), title: "Briefing evento" },
     { key: "planner", label: "Event Planner", Icon: FileText, run: () => navigate(`/eventi/${row.id}/planner`), title: "Event Planner" },
-    ...(can(user, "pipeline") ? [{ key: "pipeline", label: "Pipeline", Icon: Rocket, run: () => navigate(`/eventi/${row.id}/pipeline`), title: "Pipeline evento" }] : []),
+    ...(canGantt(user) ? [{ key: "pipeline", label: "Gantt", Icon: Rocket, run: () => navigate(`/eventi/${row.id}/gantt`), title: "Gantt dell'evento" }] : []),
     { key: "maps", label: "Percorsi", Icon: MapIcon, run: () => setMapsFor(row.id), title: "Mappe & Percorsi" },
     { key: "calsync", label: "Calendario", Icon: CalendarPlus, run: () => syncCal(row), title: "Aggiungi a Google Calendar" },
     ...(onDuplicate ? [{ key: "duplicate", label: "Duplica evento", Icon: Copy, run: () => onDuplicate(row), title: "Duplica evento" }] : []),
