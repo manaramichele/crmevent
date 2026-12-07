@@ -204,7 +204,7 @@ def extra(s, s2, hosp, room, pl, mine, base):
     r = s.get(f"{API}/events/{EV}/hospitality/export", params={"format": "xlsx"})
     wb = openpyxl.load_workbook(io.BytesIO(r.content))
     sh = {n: [list(x) for x in wb[n].iter_rows(values_only=True)] for n in wb.sheetnames}
-    ok(wb.sheetnames == ["Occupanti", "Camere", "Strutture", "Per notte"], "Excel: fogli Occupanti, Camere, Strutture, Per notte")
+    ok(wb.sheetnames == ["Riepilogo", "Occupanti", "Camere", "Strutture", "Per giorno", "Per notte"], "Excel: fogli Riepilogo, Occupanti, Camere, Strutture, Per giorno, Per notte")
     occ = {x[0]: x for x in sh["Occupanti"][1:] if x[3] == "105"}
     ok(occ["Bianchi Luca"][1:8] == ["Hotel Test", "Via Mare 1, Pisa", "105", "Doppia", "19/12/2026", "20/12/2026", "1 notte"] and occ["Rossi Mario"][5:8] == ["18/12/2026", "21/12/2026", "3 notti"] and "Rossi Mario" in occ["Bianchi Luca"][8], "Excel occupanti: date individuali, 1 notte / 3 notti, altri occupanti")
     ok(any(x[1] == "400" and x[3] == 2 and "Capienza superata: 19/12/2026" in (x[8] or "") for x in sh["Camere"][1:]), "Excel camere: multipla con 2 posti letto e segnalazione")

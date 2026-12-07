@@ -1294,3 +1294,12 @@ Richiesta utente: nuovo modello commerciale a 3 abbonamenti (BRONZE €19/€182
 - PDF: `FitOr` (pasti affiancati se entrano, altrimenti a flusso). Lo spazio residuo a fine pagina resta al massimo l'altezza di un blocco indivisibile (titolo+prima riga / scheda).
 - Test: `tests/final_seed.py` 24/24; totale 7 suite 202/202; testing agent `iteration_222.json` senza difetti. PDF di prova rimossi da `frontend/public`; dati hosptest rimossi (`final_seed.py clean`).
 - Mail di prova inviata a manara.michele.pro@gmail.com (Resend 401 in sviluppo → inviata dal provider di riserva).
+
+## Conteggio camere per identificativo + intestazioni area personale (2026-12-07, solo sviluppo)
+- Causa: `server._compute_rooms` (rimosso) contava una camera per ogni pernottamento senza numero (univa solo stessa struttura+stesse date+occupanti in comune) → camere ≈ persone.
+- Ora fonte unica `hospitality_rooms.room_stats(build_rooms)`: camera = struttura+numero oppure `camera_ref`; `etichetta` «Doppia 01» per camere senza numero (progressivo per struttura+tipologia, ordine di creazione, calcolato). Risposta `/events/{id}/hospitality` → `rooms {totali, singole, doppie, triple, altre, occupanti, posti_letto, per_giorno, per_struttura, senza_camera}`.
+- Pernottamenti senza numero né `camera_ref`: NON contati, elencati in Camere («senza camera identificata») con scelta esplicita `POST /api/hospitality/rooms/new` o sposta in camera esistente. Nuovo pernottamento singolo (POST /lodgings) con struttura+tipologia senza numero → camera propria automatica; bulk/import/modifica no.
+- Per giorno: 8 riquadri; posti disponibili = posti letto di tutte le camere dell'evento − occupati quella notte. Export: fogli Riepilogo e Per giorno, colonne tipologia in Strutture.
+- Area personale: «I pasti», «Il team».
+- Test: `tests/rooms_seed.py` 22/22; 8 suite 224/224; testing agent `iteration_223.json` (solo plurale «1 doppia», corretto).
+- Maratona di Pisa/Villa Madrè: dati solo su Aruba, non verificabili in sviluppo; dopo la pubblicazione i pernottamenti senza identificativo compariranno come «senza camera identificata».

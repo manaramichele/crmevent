@@ -1689,7 +1689,7 @@ def crud_routes(path, coll, model, org_scoped=True):
             hospitality_rooms.check_dates(data.get("check_in"), data.get("check_out"))
         doc = await _create(coll, data)
         if coll == "lodgings":
-            await HOSP["after_save"](user, doc, data.get("occupanti"))
+            await HOSP["after_save"](user, doc, data.get("occupanti"), new=True)
             if data.get("posti_letto"):
                 await HOSP["set_capacity"](user["org_id"], doc, data["posti_letto"])
         try:
@@ -1905,58 +1905,6 @@ async def delete_hospitality_group(gruppo_id: str, tipo: str, admin: dict = Depe
     return {"ok": True, "deleted": res.deleted_count}
 
 
-def _room_bucket(t):
-    return {"singola": "singole", "doppia": "doppie", "tripla": "triple"}.get(t, "altre")
-
-
-def _compute_rooms(lodgings):
-    """Riepilogo camere: una camera condivisa (occupanti comuni + stessa struttura/date) conta 1 volta."""
-    n = len(lodgings)
-    parent = list(range(n))
-
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[ra] = rb
-
-    members = []
-    for l in lodgings:
-        s = {l.get("persona_id")}
-        for occ in (l.get("occupanti") or []):
-            if isinstance(occ, dict) and occ.get("persona_id"):
-                s.add(occ["persona_id"])
-        members.append(s)
-    sig = [(l.get("struttura_nome") or "", l.get("check_in") or "", l.get("check_out") or "") for l in lodgings]
-    room = [((l.get("struttura_id") or l.get("struttura_nome") or "").lower(), (l.get("numero_camera") or "").strip().lower()) for l in lodgings]
-    for i in range(n):
-        for j in range(i + 1, n):
-            if room[i][1] and room[i] == room[j]:
-                union(i, j)  # stesso numero camera nella stessa struttura: date per persona possono differire
-            elif not room[i][1] and not room[j][1] and sig[i] == sig[j] and members[i] & members[j]:
-                union(i, j)
-    groups = {}
-    for i in range(n):
-        groups.setdefault(find(i), []).append(i)
-    by_type = {"singole": 0, "doppie": 0, "triple": 0, "altre": 0}
-    by_struct = {}
-    for idxs in groups.values():
-        tipos = [lodgings[i].get("tipo_camera") for i in idxs if lodgings[i].get("tipo_camera")]
-        bucket = _room_bucket(tipos[0] if tipos else None)
-        by_type[bucket] += 1
-        struct = lodgings[idxs[0]].get("struttura_nome") or "Struttura da definire"
-        bs = by_struct.setdefault(struct, {"struttura": struct, "totali": 0, "singole": 0, "doppie": 0, "triple": 0, "altre": 0})
-        bs["totali"] += 1
-        bs[bucket] += 1
-    return {"totali": sum(by_type.values()), **by_type,
-            "per_struttura": sorted(by_struct.values(), key=lambda x: x["struttura"].lower())}
-
-
 @api.get("/events/{event_id}/hospitality")
 async def event_hospitality(event_id: str, admin: dict = Depends(require_admin)):
     event = await db.events.find_one(oq(admin, id=event_id), {"_id": 0})
@@ -2029,13 +1977,13 @@ async def event_hospitality(event_id: str, admin: dict = Depends(require_admin))
     summary = {
         "persone_gestite": len([1 for x in persons if x["lodgings"] or x["meals"]]),
         "persone_totali": len(persons),
-        "pernottamenti": len(lodgings), "camere": len(lodgings), "date_da_completare": len([x for x in lodgings if x.get("date_mancanti")]),
+        "pernottamenti": len(lodgings), "camere": len(camere), "date_da_completare": len([x for x in lodgings if x.get("date_mancanti")]),
         "colazioni": _c("colazione"), "pranzi": _c("pranzo"), "cene": _c("cena"),
         "servizi_da_definire": servizi_da_def,
         "senza_sistemazione": senza_sist,
     }
     return {"event": event, "persons": persons, "lodgings": lodgings, "meals": meals,
-            "summary": summary, "rooms": _compute_rooms(lodgings), "camere": camere, "can_view_costs": can_costs}
+            "summary": summary, "rooms": hospitality_rooms.room_stats(camere, lodgings, _pmap), "camere": camere, "can_view_costs": can_costs}
 
 
 class CopyServicesIn(BaseModel):

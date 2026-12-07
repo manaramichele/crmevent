@@ -12,7 +12,32 @@ const err = (e) => toast.error(formatApiError(e.response?.data?.detail));
 const itDate = (d) => (d ? d.slice(0, 10).split("-").reverse().join("/") : "");
 export const nottiLabel = (n) => (n == null ? "" : n === 1 ? "1 notte" : `${n} notti`);
 const sel = "h-9 rounded-md border border-slate-200 bg-white px-2 text-sm";
-export const roomLabel = (r) => `${r.struttura_nome} · Camera ${r.numero_camera || "senza numero"}${r.tipo_camera ? ` – ${TIPO[r.tipo_camera] || r.tipo_camera}` : ""}`;
+export const roomLabel = (r) => r.numero_camera ? `${r.struttura_nome} · Camera ${r.numero_camera}${r.tipo_camera ? ` – ${TIPO[r.tipo_camera] || r.tipo_camera}` : ""}` : `${r.struttura_nome} · ${r.etichetta} (senza numero)`;
+
+function Unassigned({ list, rooms, onChanged }) {
+  const assign = async (x, v) => {
+    if (!v) return;
+    try {
+      if (v === "new") await api.post("/hospitality/rooms/new", { lodging_id: x.lodging_id });
+      else await api.post("/hospitality/rooms/move", { lodging_id: x.lodging_id, target_lodging_id: rooms.find((r) => r.key === v).host_lodging_id });
+      toast.success("Camera assegnata: date conservate"); onChanged();
+    } catch (e) { err(e); }
+  };
+  return (
+    <div className="rounded-xl border border-amber-200 bg-amber-50 p-4" data-testid="rooms-unassigned">
+      <div className="flex items-center gap-1.5 font-semibold text-amber-900"><AlertTriangle className="w-4 h-4" />{list.length} pernottamenti senza camera identificata</div>
+      <p className="mt-1 text-xs text-amber-800">Non sono conteggiati tra le camere: non è possibile sapere se queste persone condividono una camera. Indica per ciascuna la camera; nessun dato viene modificato automaticamente.</p>
+      <div className="mt-2 divide-y divide-amber-100">{list.map((x) => (
+        <div key={x.lodging_id} className="flex flex-wrap items-center gap-2 py-2 text-sm" data-testid={`room-unassigned-${x.lodging_id}`}>
+          <span className="font-medium text-slate-800">{x.persona || "—"}</span>
+          <span className="flex-1 min-w-[10rem] text-xs text-slate-600">{[x.struttura_nome, TIPO[x.tipo_camera], x.check_in && `${itDate(x.check_in)} – ${itDate(x.check_out) || "?"}`].filter(Boolean).join(" · ")}</span>
+          <select className={`${sel} max-w-[240px]`} value="" onChange={(e) => assign(x, e.target.value)} aria-label="Assegna camera" data-testid={`room-unassigned-assign-${x.lodging_id}`}>
+            <option value="">Assegna camera…</option><option value="new">Nuova camera distinta</option>
+            {rooms.map((r) => <option key={r.key} value={r.key}>{roomLabel(r)}</option>)}</select>
+        </div>))}</div>
+    </div>
+  );
+}
 
 function OccupantRow({ o, room, rooms, onChanged }) {
   const [ci, setCi] = useState(o.check_in || "");
@@ -61,7 +86,7 @@ function Capacity({ room, onChanged }) {
     <Input type="number" min="1" max="100" value={v} onChange={(e) => setV(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && e.target.blur()} className="h-8 w-20" data-testid="room-capacity-input" /></label>;
 }
 
-export function RoomsPanel({ rooms = [], persons = [], onChanged, eventId }) {
+export function RoomsPanel({ rooms = [], unassigned = [], persons = [], onChanged, eventId }) {
   const download = async (format) => {
     try {
       const { data } = await api.get(`/events/${eventId}/hospitality/export`, { params: { format }, responseType: "blob" });
@@ -72,13 +97,14 @@ export function RoomsPanel({ rooms = [], persons = [], onChanged, eventId }) {
     if (!pid) return;
     try { await api.post("/hospitality/rooms/add", { host_lodging_id: room.host_lodging_id, persona_id: pid }); toast.success("Occupante aggiunto: assegnazione creata nella sua scheda"); onChanged(); } catch (e) { err(e); }
   };
-  if (!rooms.length) return <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-slate-500" data-testid="rooms-empty">Nessuna camera. Assegna un pernottamento con struttura e numero camera per gestire qui gli occupanti.</div>;
+  if (!rooms.length && !unassigned.length) return <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-slate-500" data-testid="rooms-empty">Nessuna camera. Assegna un pernottamento con struttura e numero camera per gestire qui gli occupanti.</div>;
   return (
     <div className="space-y-4" data-testid="rooms-panel">
       <div className="flex flex-wrap justify-end gap-2">
         <Button variant="outline" size="sm" onClick={() => download("xlsx")} data-testid="hosp-export-xlsx"><FileSpreadsheet className="w-4 h-4 mr-1.5" />Esporta Excel</Button>
         <Button variant="outline" size="sm" onClick={() => download("pdf")} data-testid="hosp-export-pdf"><FileDown className="w-4 h-4 mr-1.5" />Stampa PDF</Button>
       </div>
+      {unassigned.length > 0 && <Unassigned list={unassigned} rooms={rooms} onChanged={onChanged} />}
       {rooms.map((r) => {
         const inRoom = new Set(r.occupanti.map((o) => o.persona_id));
         return (
