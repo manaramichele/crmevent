@@ -168,6 +168,17 @@ function RoomsSummary({ rooms }) {
             <BedDouble className="w-4 h-4 mb-1 text-tiffany-active" /><div className="text-xl font-bold text-slate-900">{v}</div><div className="text-[11px] text-slate-500">{l}</div>
           </div>))}
       </div>
+      <div className="mt-2 text-xs text-slate-500" data-testid="rooms-totals">Totale occupanti: <b className="text-slate-700">{rooms.occupanti}</b> · Posti letto: <b className="text-slate-700">{rooms.posti_letto}</b>
+        {rooms.senza_camera?.length > 0 && <span className="ml-2 text-amber-700" data-testid="rooms-unassigned-count">· {rooms.senza_camera.length} pernottamenti senza camera identificata (non conteggiati: vedi linguetta Camere)</span>}</div>
+    </div>
+  );
+}
+
+const DAY_STATS = [["camere", "Camere occupate"], ["singole", "Singole occupate"], ["doppie", "Doppie occupate"], ["triple", "Triple occupate"], ["altre", "Altre occupate"], ["persone", "Persone presenti"], ["posti_occupati", "Posti letto occupati"], ["posti_disponibili", "Posti letto disponibili"]];
+function DayRooms({ g }) {
+  return (
+    <div className="mb-4 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2" data-testid="day-rooms">
+      {DAY_STATS.map(([k, l]) => <div key={k} className="bg-white border border-slate-200 rounded-xl p-3 shadow-sm" data-testid={`day-rooms-${k}`}><div className="text-xl font-bold text-slate-900">{g?.[k] ?? 0}</div><div className="text-[11px] text-slate-500">{l}</div></div>)}
     </div>
   );
 }
@@ -774,6 +785,7 @@ export default function Hospitality() {
                 <Label className="text-xs text-slate-500">Giorno</Label>
                 <Select value={day} onValueChange={setDay}><SelectTrigger className="w-48" data-testid="day-select"><SelectValue placeholder="Seleziona giorno" /></SelectTrigger><SelectContent>{days.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}</SelectContent></Select>
               </div>
+              <DayRooms g={data.rooms?.per_giorno?.[day]} />
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                 {[["Pernottamenti", dayLodgings, BedDouble], ...Object.keys(MEAL_TYPE).map((t) => [MEAL_TYPE[t], dayMeals.filter((m) => m.tipo_pasto === t), MEAL_ICON[t]])].map(([label, list, Icon], i) => {
                   const pName = (id) => { const p = persons.find((x) => x.persona_id === id); return p ? fullName(p) : "—"; };
@@ -794,16 +806,19 @@ export default function Hospitality() {
               )}
             </TabsContent>
 
-            <TabsContent value="camere"><RoomsPanel rooms={data.camere || []} persons={persons} onChanged={reload} eventId={eventId} /></TabsContent>
+            <TabsContent value="camere"><RoomsPanel rooms={data.camere || []} unassigned={data.rooms?.senza_camera || []} persons={persons} onChanged={reload} eventId={eventId} /></TabsContent>
 
             <TabsContent value="struttura">
               {data.rooms?.per_struttura?.length > 0 && (
                 <div className="mb-4 bg-white border border-slate-200 rounded-xl p-4" data-testid="rooms-by-structure">
                   <div className="font-semibold text-slate-800 mb-2 flex items-center gap-1.5"><BedDouble className="w-4 h-4 text-tiffany-active" />Camere per struttura</div>
-                  <ul className="space-y-1 text-sm">
+                  <div className="space-y-3 text-sm">
                     {data.rooms.per_struttura.map((s, i) => (
-                      <li key={i} className="text-slate-700"><span className="font-medium">{s.struttura}</span> — {s.totali} camere: {[s.singole && `${s.singole} singole`, s.doppie && `${s.doppie} doppie`, s.triple && `${s.triple} triple`, s.altre && `${s.altre} altre`].filter(Boolean).join(", ") || "—"}</li>))}
-                  </ul>
+                      <div key={i} className="text-slate-700" data-testid={`rooms-struct-${i}`}><span className="font-medium">{s.struttura}</span> — {s.totali} {s.totali === 1 ? "camera" : "camere"}{s.totali ? `: ${[s.singole && `${s.singole} singole`, s.doppie && `${s.doppie} doppie`, s.triple && `${s.triple} triple`, s.altre && `${s.altre} altre`].filter(Boolean).join(", ")}` : ""} · {s.occupanti} occupanti · {s.posti_letto} posti letto
+                        {s.senza_camera > 0 && <span className="text-amber-700"> · {s.senza_camera} pernottamenti senza camera identificata</span>}
+                        {s.notti.length > 0 && <div className="mt-1 flex flex-wrap gap-1.5">{s.notti.map((n) => <StatusBadge key={n.data} color="gray">{n.data.split("-").reverse().slice(0, 2).join("/")}: {n.camere} {n.camere === 1 ? "camera" : "camere"} · {n.persone} {n.persone === 1 ? "persona" : "persone"}</StatusBadge>)}</div>}
+                      </div>))}
+                  </div>
                 </div>
               )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

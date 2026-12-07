@@ -3,7 +3,7 @@ import io
 from datetime import timedelta
 from xml.sax.saxutils import escape
 
-from hospitality_rooms import decorate, room_key, nights, _d
+from hospitality_rooms import decorate, room_key, nights, room_stats, _d
 
 TIPO = {"singola": "Singola", "doppia": "Doppia", "tripla": "Tripla", "multipla": "Multipla"}
 
@@ -34,9 +34,8 @@ def build_report(lodgings: list, persons: dict) -> dict:
     occ, cam, per_notte, strutt = [], [], [], {}
     for r in rooms:
         tipo = TIPO.get(r["tipo_camera"], r["tipo_camera"] or "")
-        camera = r["numero_camera"] or "senza numero"
-        st = strutt.setdefault(r["struttura_nome"], {"indirizzo": addr.get(r["key"], ""), "camere": 0, "occupanti": 0, "notti": 0})
-        st["camere"] += 1
+        camera = r["etichetta"]
+        st = strutt.setdefault(r["struttura_nome"], {"indirizzo": addr.get(r["key"], ""), "notti": 0})
         st["indirizzo"] = st["indirizzo"] or addr.get(r["key"], "")
         note = []
         if r["notti_oltre_capienza"]:
@@ -53,7 +52,6 @@ def build_report(lodgings: list, persons: dict) -> dict:
                    notti_label(o["notti"]) or "Date da completare", altri]
             occ.append(row)
             cam.append([r["struttura_nome"], camera, tipo, r["capienza"] or "", name, row[5], row[6], row[7], " · ".join(note)])
-            st["occupanti"] += 1
             st["notti"] += o["notti"] or 0
             a = _d(o["check_in"])
             for i in range(o["notti"] or 0):
@@ -69,18 +67,24 @@ def build_report(lodgings: list, persons: dict) -> dict:
         nome = l.get("struttura_nome") or "Struttura da definire"
         occ.append([f"{p.get('cognome') or ''} {p.get('nome') or ''}".strip(), nome, _addr(l), "Da assegnare", TIPO.get(l.get("tipo_camera"), l.get("tipo_camera") or ""),
                     it_date(l.get("check_in")), it_date(l.get("check_out")), notti_label(n) or "Date da completare", ""])
-        st = strutt.setdefault(nome, {"indirizzo": _addr(l), "camere": 0, "occupanti": 0, "notti": 0})
-        st["occupanti"] += 1
+        st = strutt.setdefault(nome, {"indirizzo": _addr(l), "notti": 0})
         st["notti"] += n or 0
     occ.sort(key=lambda x: x[0].lower())
     per_notte.sort(key=lambda x: (x[0], x[1].lower(), str(x[2]).zfill(8)))
     for x in per_notte:
         x[0] = it_date(x[0])
+    stats = room_stats(rooms, lodgings, persons)
+    S = {x["struttura"]: x for x in stats["per_struttura"]}
+    cols = ("totali", "singole", "doppie", "triple", "altre")
     return {
+        "Riepilogo": (["Camere totali", "Singole", "Doppie", "Triple", "Altre", "Totale occupanti", "Posti letto", "Pernottamenti senza camera"],
+                      [[*(stats[c] for c in cols), stats["occupanti"], stats["posti_letto"], len(stats["senza_camera"])]]),
         "Occupanti": (["Occupante", "Struttura", "Indirizzo", "Camera", "Tipologia", "Arrivo", "Partenza", "Notti", "Altri occupanti"], occ),
         "Camere": (["Struttura", "Camera", "Tipologia", "Posti letto", "Occupante", "Arrivo", "Partenza", "Notti", "Segnalazioni"], cam),
-        "Strutture": (["Struttura", "Indirizzo", "Camere", "Occupanti", "Notti totali"],
-                      [[k, v["indirizzo"], v["camere"], v["occupanti"], v["notti"]] for k, v in sorted(strutt.items(), key=lambda x: x[0].lower())]),
+        "Strutture": (["Struttura", "Indirizzo", "Camere", "Singole", "Doppie", "Triple", "Altre", "Occupanti", "Posti letto", "Senza camera", "Notti totali"],
+                      [[k, v["indirizzo"], *(S[k][c] for c in cols), S[k]["occupanti"], S[k]["posti_letto"], S[k]["senza_camera"], v["notti"]] for k, v in sorted(strutt.items(), key=lambda x: x[0].lower())]),
+        "Per giorno": (["Notte", "Camere occupate", "Singole", "Doppie", "Triple", "Altre", "Persone presenti", "Posti letto occupati", "Posti letto disponibili"],
+                       [[it_date(d), g["camere"], g["singole"], g["doppie"], g["triple"], g["altre"], g["persone"], g["posti_occupati"], g["posti_disponibili"]] for d, g in stats["per_giorno"].items()]),
         "Per notte": (["Notte", "Struttura", "Camera", "Tipologia", "Presenti", "Posti letto", "Occupanti", "Segnalazioni"], per_notte),
     }
 
@@ -116,12 +120,12 @@ def to_pdf(report: dict, event_name: str) -> bytes:
     headst = ParagraphStyle("h", fontName="Helvetica-Bold", fontSize=8, leading=10, textColor=colors.white)
     h1 = ParagraphStyle("h1", fontName="Helvetica-Bold", fontSize=14, leading=18)
     h2 = ParagraphStyle("h2", fontName="Helvetica-Bold", fontSize=11, leading=14, spaceBefore=10, spaceAfter=4)
-    titles = {"Occupanti": "Riepilogo per occupante", "Camere": "Riepilogo per camera", "Strutture": "Riepilogo per struttura ricettiva", "Per notte": "Riepilogo per singola notte"}
-    weights = {"Occupanti": [16, 13, 16, 7, 8, 8, 8, 9, 15], "Camere": [15, 7, 8, 7, 18, 9, 9, 10, 17], "Strutture": [30, 40, 10, 10, 10], "Per notte": [9, 15, 7, 8, 7, 7, 32, 15]}
+    titles = {"Riepilogo": "Riepilogo camere", "Per giorno": "Riepilogo per giorno", "Occupanti": "Riepilogo per occupante", "Camere": "Riepilogo per camera", "Strutture": "Riepilogo per struttura ricettiva", "Per notte": "Riepilogo per singola notte"}
+    weights = {"Occupanti": [16, 13, 16, 7, 8, 8, 8, 9, 15], "Camere": [15, 7, 8, 7, 18, 9, 9, 10, 17], "Strutture": [20, 26, 6, 6, 6, 6, 6, 7, 6, 6, 6], "Riepilogo": [1] * 8, "Per giorno": [1] * 9, "Per notte": [9, 15, 7, 8, 7, 7, 32, 15]}
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=12 * mm, rightMargin=12 * mm, topMargin=12 * mm, bottomMargin=12 * mm, title=f"Ospitalità - {event_name}")
     story = [Paragraph(escape(f"Ospitalità – {event_name}"), h1)]
-    for key in ("Camere", "Occupanti", "Strutture", "Per notte"):
+    for key in ("Riepilogo", "Camere", "Occupanti", "Strutture", "Per giorno", "Per notte"):
         head, rows = report[key]
         story.append(Paragraph(titles[key], h2))
         if not rows:

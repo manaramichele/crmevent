@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+TIPO_LABEL = {"singola": "Singola", "doppia": "Doppia", "tripla": "Tripla", "multipla": "Multipla"}
 CAPACITY = {"singola": 1, "doppia": 2, "tripla": 3}
 ROOM_FIELDS = ("struttura_id", "struttura_nome", "tipo_struttura", "indirizzo", "tipo_camera", "numero_camera", "posti_letto", "referente", "telefono")
 SERVIZIO_UP = {None: "solo_ospitalita", "": "solo_ospitalita", "da_definire": "solo_ospitalita", "nessun_servizio": "solo_ospitalita", "solo_pasti": "ospitalita_pasti"}
@@ -58,7 +59,9 @@ def build_rooms(lodgings: list, persons: dict) -> list:
         if not k:
             continue
         r = rooms.setdefault(k, {"key": k, "struttura_id": l.get("struttura_id"), "struttura_nome": l.get("struttura_nome") or "Struttura da definire",
-                                 "numero_camera": (l.get("numero_camera") or "").strip() or None, "host_lodging_id": l["id"], "tipi": [], "posti": [], "occupanti": [], "_ext": set()})
+                                 "numero_camera": (l.get("numero_camera") or "").strip() or None, "host_lodging_id": l["id"], "tipi": [], "posti": [], "occupanti": [], "_ext": set(),
+                                 "_sk": struct_key(l), "_created": l.get("created_at") or ""})
+        r["_created"] = min(r["_created"], l.get("created_at") or "")
         if l.get("posti_letto"):
             r["posti"].append(int(l["posti_letto"]))
         if l.get("tipo_camera"):
@@ -93,8 +96,80 @@ def build_rooms(lodgings: list, persons: dict) -> list:
         r["date_mancanti"] = any(o["date_mancanti"] for o in r["occupanti"])
         r["notti_oltre_capienza"] = sorted(d for d, n in per_night.items() if r["capienza"] and n > r["capienza"])
         r["max_presenti"] = max(per_night.values()) if per_night else 0
+        r["per_notte"] = per_night
         out.append(r)
-    return sorted(out, key=lambda r: (r["struttura_nome"].lower(), (r["numero_camera"] or "~").zfill(8)))
+    # Camere senza numero: identificativo interno progressivo per struttura e tipologia (non è il numero ufficiale della struttura)
+    seq = {}
+    for r in sorted(out, key=lambda r: (r["_created"], r["key"])):
+        if not r["numero_camera"]:
+            k = (r["_sk"], r["tipo_camera"])
+            seq[k] = seq.get(k, 0) + 1
+            r["etichetta"] = f"{TIPO_LABEL.get(r['tipo_camera'], 'Camera')} {seq[k]:02d}"
+        else:
+            r["etichetta"] = r["numero_camera"]
+    for r in out:
+        r.pop("_created")
+        r.pop("_sk")
+    return sorted(out, key=lambda r: (r["struttura_nome"].lower(), (r["numero_camera"] or "~" + r["etichetta"]).zfill(8)))
+
+
+BUCKET = {"singola": "singole", "doppia": "doppie", "tripla": "triple"}
+
+
+def room_stats(rooms: list, lodgings: list, persons: dict) -> dict:
+    """Conteggi unici per tutte le viste: una camera = un identificativo (struttura + numero, oppure identificativo interno).
+    Le date servono solo per l'occupazione delle singole notti; il giorno di partenza non è una notte."""
+    zero = lambda: {"totali": 0, "singole": 0, "doppie": 0, "triple": 0, "altre": 0}  # noqa: E731
+    tot, by_s, days = {**zero(), "occupanti": 0, "posti_letto": 0}, {}, {}
+    cap_tot = sum(r["capienza"] or 0 for r in rooms)
+
+    def day(d):
+        return days.setdefault(d, {"data": d, "camere": 0, "singole": 0, "doppie": 0, "triple": 0, "altre": 0, "persone": set(), "posti_occupati": 0, "_liberi_occ": 0})
+
+    for r in rooms:
+        b = BUCKET.get(r["tipo_camera"], "altre")
+        st = by_s.setdefault(r["struttura_nome"], {"struttura": r["struttura_nome"], **zero(), "occupanti": 0, "posti_letto": 0, "senza_camera": 0, "_n": {}})
+        for t in (tot, st):
+            t["totali"] += 1
+            t[b] += 1
+            t["occupanti"] += len(r["occupanti"])
+            t["posti_letto"] += r["capienza"] or 0
+        for d, n in r["per_notte"].items():
+            g = day(d)
+            g["camere"] += 1
+            g[b] += 1
+            g["posti_occupati"] += n
+            g["_liberi_occ"] += min(n, r["capienza"] or n)
+            sn = st["_n"].setdefault(d, {"data": d, "camere": 0, "persone": 0, "posti_letto": 0})
+            sn["camere"] += 1
+            sn["persone"] += n
+            sn["posti_letto"] += r["capienza"] or 0
+        for o in r["occupanti"]:
+            a = _d(o["check_in"])
+            for i in range(o["notti"] or 0):
+                day((a + timedelta(days=i)).isoformat())["persone"].add(o["persona_id"] or f"ext:{r['key']}:{o['cognome']}")
+    senza = []
+    for l in lodgings:
+        if room_key(l):
+            continue
+        p = persons.get(l.get("persona_id")) or {}
+        nome = l.get("struttura_nome") or "Struttura da definire"
+        senza.append({"lodging_id": l["id"], "persona": f"{p.get('cognome') or ''} {p.get('nome') or ''}".strip(), "struttura_nome": nome,
+                      "tipo_camera": l.get("tipo_camera"), "check_in": l.get("check_in"), "check_out": l.get("check_out")})
+        by_s.setdefault(nome, {"struttura": nome, **zero(), "occupanti": 0, "posti_letto": 0, "senza_camera": 0, "_n": {}})["senza_camera"] += 1
+        a = _d(l.get("check_in"))
+        for i in range(nights(l.get("check_in"), l.get("check_out")) or 0):
+            day((a + timedelta(days=i)).isoformat())["persone"].add(l.get("persona_id"))
+    per_giorno = {}
+    for d, g in sorted(days.items()):
+        g["persone"] = len(g["persone"])
+        g["posti_disponibili"] = max(cap_tot - g.pop("_liberi_occ"), 0)
+        per_giorno[d] = g
+    for st in by_s.values():
+        nn = st.pop("_n")
+        st["notti"] = [nn[d] for d in sorted(nn)]
+    return {**tot, "senza_camera": sorted(senza, key=lambda x: x["persona"].lower()), "per_giorno": per_giorno,
+            "per_struttura": sorted(by_s.values(), key=lambda x: x["struttura"].lower())}
 
 
 def decorate(lodgings: list, persons: dict) -> list:
@@ -175,9 +250,13 @@ def build(db, deps: dict):
         await _ensure_servizio(org_id, host["evento_id"], pid)
         return res
 
-    async def after_save(user: dict, lod: dict, wanted: Optional[list], before_key: Optional[str] = None):
+    async def after_save(user: dict, lod: dict, wanted: Optional[list], before_key: Optional[str] = None, new: bool = False):
         """Dopo il salvataggio di un pernottamento: sincronizza gli occupanti indicati con le rispettive anagrafiche."""
         org = user["org_id"]
+        if new and not room_key(lod) and struct_key(lod) and lod.get("tipo_camera"):
+            # nuova assegnazione singola con struttura e tipologia ma senza numero: è una camera a sé, con identificativo interno
+            lod["camera_ref"] = lod["id"]
+            await db.lodgings.update_one({"org_id": org, "id": lod["id"]}, {"$set": {"camera_ref": lod["id"]}})
         await _ensure_servizio(org, lod["evento_id"], lod["persona_id"])
         if wanted is None:
             return
@@ -244,6 +323,15 @@ def build(db, deps: dict):
             await db.lodgings.update_one(oq(user, id=h["id"]), {"$set": {"camera_ref": h["id"]}})
         return {"ok": True, "esito": await _attach(user["org_id"], h, b.persona_id)}
 
+    @r.post("/hospitality/rooms/new")
+    async def new_room(b: UnlinkIn, user: dict = Depends(adm)):
+        """Azione esplicita: il pernottamento senza camera identificata diventa una camera distinta (identificativo interno, nessun numero inventato)."""
+        x = await _lod(user, b.lodging_id)
+        if room_key(x):
+            raise HTTPException(status_code=400, detail="Il pernottamento è già collegato a una camera")
+        await db.lodgings.update_one(oq(user, id=x["id"]), {"$set": {"camera_ref": x["id"], "updated_at": _now()}})
+        return {"ok": True}
+
     @r.post("/hospitality/rooms/unlink")
     async def unlink(b: UnlinkIn, user: dict = Depends(adm)):
         x = await _lod(user, b.lodging_id)
@@ -278,6 +366,8 @@ def build(db, deps: dict):
         await deps["attach_structures"](lods, user["org_id"])
         persons = {p["id"]: p for p in await db.persons.find(oq(user, id={"$in": [x["persona_id"] for x in lods]}), {"_id": 0, "id": 1, "nome": 1, "cognome": 1}).to_list(5000)}
         rep = hx.build_report(lods, persons)
+        if format == "json":
+            return rep
         if format == "pdf":
             return Response(hx.to_pdf(rep, ev.get("nome") or ""), media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="ospitalita.pdf"'})
         return Response(hx.to_xlsx(rep), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": 'attachment; filename="ospitalita.xlsx"'})
@@ -313,7 +403,7 @@ def build(db, deps: dict):
                     free = next((x for x in mine if not room_key(x)), None)
                     create.append({**row, "azione": "Collega il pernottamento esistente alla camera (date conservate)" if free else "Crea il pernottamento (date da completare)",
                                    "check_in": (free or {}).get("check_in"), "check_out": (free or {}).get("check_out")})
-        tipi = [{"camera": f"{x['struttura_nome']} · camera {x['numero_camera'] or 'senza numero'}", "motivo": "Tipologie di camera diverse tra gli occupanti"}
+        tipi = [{"camera": f"{x['struttura_nome']} · camera {x['etichetta']}", "motivo": "Tipologie di camera diverse tra gli occupanti"}
                 for x in build_rooms(lods, persons) if x["tipo_discordante"]]
         return {"da_sincronizzare": sorted(create, key=lambda x: x["persona"].lower()), "discordanti": conflicts + tipi}
 

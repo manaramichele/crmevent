@@ -222,7 +222,7 @@ export default function VolunteerEvent() {
 
       {/* I MIEI PASTI */}
       {meals.length > 0 && (
-        <Block title="I miei pasti" icon={UtensilsCrossed} testid="vol-pasti">
+        <Block title="I pasti" icon={UtensilsCrossed} testid="vol-pasti">
           <div className="space-y-3">
             {meals.map((m, i) => {
               const st = m.struttura || {};
@@ -249,7 +249,7 @@ export default function VolunteerEvent() {
 
       {/* IL MIO TEAM */}
       {colleagues.length > 0 && (
-        <Block title="Team" icon={Users} testid="vol-team">
+        <Block title="Il team" icon={Users} testid="vol-team">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {colleagues.map((c, i) => (
               <div key={i} className="flex items-center gap-3 border border-slate-200 rounded-xl p-3">
