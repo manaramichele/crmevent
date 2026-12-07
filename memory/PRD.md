@@ -1308,3 +1308,9 @@ Richiesta utente: nuovo modello commerciale a 3 abbonamenti (BRONZE €19/€182
 - Causa: blocco disponibilità reso dentro il ciclo per-giorno del layout a due incarichi (mai visibile con un solo incarico) + regola backend che lo nascondeva se tutti gli incarichi avevano turni.
 - Ora `GET /me/events/{id}` → `disponibilita[{data, giorno, fasce, righe[{fascia, dalle, alle}]}]` sempre (`_disponibilita_view(..., sempre=True)`); `VolunteerEvent.jsx` Block «Disponibilità» (`vol-disponibilita`) dopo Incarico/Incarichi. Mail invariata (disponibilità solo se manca qualche turno).
 - Test: `tests/disp_seed.py` 9/9; testing agent `iteration_224.json`.
+
+## Area personale: logo, Google Calendar, Google Maps (2026-12-07, solo sviluppo)
+- Logo evento in riquadro bianco (`vol-event-logo`), intestazione scura invariata.
+- Google Calendar: il vecchio pulsante chiamava `/me/events/{id}/calendar-sync` (richiede account Google collegato via OAuth, che Staff/Volontari non hanno). Ora link diretto `calendar.google.com/calendar/render?action=TEMPLATE` (`gcalUrl` in VolunteerEvent.jsx): un solo turno → evento con orario; altrimenti giornata intera sulle date evento, turni elencati nei dettagli.
+- Rimossi «Apri in Google Maps» da intestazione, Ospitalità e Pasti dell'area personale. RESTANO nelle schede «Percorsi e mappe» (RouteCard condiviso) in attesa di decisione utente.
+- Verifica: solo schermate/self-test, testing agent non eseguito.

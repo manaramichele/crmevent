@@ -22,9 +22,22 @@ const OP_STATO = {
 };
 const CAT_LABEL = { staff: "Staff", collaboratore: "Staff", volontario: "Volontario" };
 
-// Costruisce un link Google Maps: usa quello esplicito, altrimenti cerca per indirizzo.
-const gmaps = (explicit, address) =>
-  explicit || (address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}` : null);
+// Link «Aggiungi a Google Calendar»: si apre nel calendario della persona, senza collegare alcun account.
+const gcalUrl = (event, incarichi) => {
+  if (!event.data_inizio) return null;
+  const c = (d) => d.slice(0, 10).replace(/-/g, "");
+  const next = (d) => { const x = new Date(`${d.slice(0, 10)}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString(); };
+  const turni = incarichi.flatMap((i) => (i.orari || []).filter((o) => o.data && o.dalle && o.alle).map((o) => ({ ...o, team: i.team || i.mansione })));
+  const t = (h) => `${h.replace(":", "")}00`;
+  const one = turni.length === 1 && turni[0].alle > turni[0].dalle ? turni[0] : null;
+  const dates = one ? `${c(one.data)}T${t(one.dalle)}/${c(one.data)}T${t(one.alle)}` : `${c(event.data_inizio)}/${c(next(event.data_fine || event.data_inizio))}`;
+  const details = turni.map((o) => `${o.data.slice(0, 10).split("-").reverse().join("/")} ${o.dalle}–${o.alle}${o.team ? ` · ${o.team}` : ""}`).join("\n");
+  const q = new URLSearchParams({ action: "TEMPLATE", text: event.nome || "Evento", dates, ctz: "Europe/Rome" });
+  if (details) q.set("details", `Turni assegnati:\n${details}`);
+  const loc = [event.localita, event.indirizzo, event.citta].filter(Boolean).join(", ");
+  if (loc) q.set("location", loc);
+  return `https://calendar.google.com/calendar/render?${q.toString()}`;
+};
 
 const itDate = (s) => (s || "").slice(0, 10).split("-").reverse().join("/");
 
@@ -60,16 +73,6 @@ function Block({ title, children, icon: Icon, testid }) {
   );
 }
 
-function GMapsButton({ url }) {
-  if (!url) return null;
-  return (
-    <a href={url} target="_blank" rel="noreferrer" data-testid="open-gmaps"
-      className="inline-flex items-center gap-1.5 text-xs font-semibold text-tiffany-active hover:underline mt-1">
-      <Navigation className="w-3.5 h-3.5" />Apri in Google Maps
-    </a>
-  );
-}
-
 export default function VolunteerEvent() {
   const { id } = useParams();
   const nav = useNavigate();
@@ -86,7 +89,6 @@ export default function VolunteerEvent() {
   const giorni = event.giorni_descrizioni && Object.keys(event.giorni_descrizioni).length
     ? Object.entries(event.giorni_descrizioni).sort(([a], [b]) => a.localeCompare(b)) : [];
 
-  const syncEvent = async () => { try { const { data } = await api.post(`/me/events/${id}/calendar-sync`); toast.success("Aggiunto a Google Calendar"); if (data.html_link) window.open(data.html_link, "_blank"); } catch (e) { toast.error(formatApiError(e.response?.data?.detail)); } };
 
   const arrivo = [presence.data_arrivo, presence.ora_arrivo].filter(Boolean).join(" ");
   const partenza = [presence.data_partenza, presence.ora_partenza].filter(Boolean).join(" ");
@@ -102,7 +104,7 @@ export default function VolunteerEvent() {
         <div className="relative">
           <div className="text-[11px] font-semibold tracking-wide text-tiffany uppercase mb-2">Partecipazione</div>
           <div className="flex items-start gap-4">
-            {event.logo_url && <img src={fileUrl(event.logo_url)} alt="" className="w-14 h-14 rounded-xl object-contain bg-white/10 p-1 shrink-0" />}
+            {event.logo_url && <img src={fileUrl(event.logo_url)} alt="" className="w-16 h-16 rounded-xl object-contain bg-white p-2 shrink-0" data-testid="vol-event-logo" />}
             <div className="min-w-0">
               <h1 className="font-display text-2xl font-bold leading-tight">{event.nome}</h1>
               <div className="flex items-center gap-1.5 text-slate-300 text-sm mt-2"><CalendarDays className="w-4 h-4" />{event.data_inizio}{event.data_fine && event.data_fine !== event.data_inizio ? ` → ${event.data_fine}` : ""}{event.ora_inizio ? ` · ${event.ora_inizio}` : ""}</div>
@@ -111,8 +113,7 @@ export default function VolunteerEvent() {
           </div>
           {event.descrizione && <p className="text-slate-300 text-sm mt-3">{event.descrizione}</p>}
           <div className="flex flex-wrap gap-2 mt-4">
-            <Button onClick={syncEvent} data-testid="vol-sync-event" className="bg-tiffany hover:bg-tiffany-hover text-slate-900 font-semibold"><CalendarPlus className="w-4 h-4 mr-1.5" />Aggiungi a Google Calendar</Button>
-            {gmaps(null, eventAddr) && <a href={gmaps(null, eventAddr)} target="_blank" rel="noreferrer" data-testid="vol-event-gmaps" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-white/10 hover:bg-white/20 text-white text-sm font-semibold"><Navigation className="w-4 h-4" />Apri in Google Maps</a>}
+            {gcalUrl(event, incarichi) && <a href={gcalUrl(event, incarichi)} target="_blank" rel="noreferrer" data-testid="vol-sync-event" className="inline-flex items-center px-4 h-10 rounded-md bg-tiffany hover:bg-tiffany-hover text-slate-900 text-sm font-semibold"><CalendarPlus className="w-4 h-4 mr-1.5" />Aggiungi a Google Calendar</a>}
           </div>
         </div>
       </div>
@@ -220,7 +221,6 @@ export default function VolunteerEvent() {
                   <div>{l.date_mancanti && <p className="mt-1 text-xs text-amber-700" data-testid="vol-lodging-missing-dates">Date da completare</p>}
                   </div>
                   {l.note && <p className="text-sm text-slate-600 bg-slate-50 rounded-lg p-3 mt-2 whitespace-pre-wrap">{l.note}</p>}
-                  <GMapsButton url={gmaps(st.google_maps_url, fullAddr)} />
                 </div>
               );
             })}
@@ -247,7 +247,6 @@ export default function VolunteerEvent() {
                     <Row icon={UtensilsCrossed} label="Servizio" value={m.tipologia_servizio} />
                   </div>
                   {m.note && <p className="text-sm text-slate-600 bg-slate-50 rounded-lg p-3 mt-2 whitespace-pre-wrap">{m.note}</p>}
-                  <GMapsButton url={gmaps(st.google_maps_url, fullAddr)} />
                 </div>
               );
             })}
