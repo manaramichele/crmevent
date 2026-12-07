@@ -814,7 +814,7 @@ export default function Hospitality() {
                   <div className="font-semibold text-slate-800 mb-2 flex items-center gap-1.5"><BedDouble className="w-4 h-4 text-tiffany-active" />Camere per struttura</div>
                   <div className="space-y-3 text-sm">
                     {data.rooms.per_struttura.map((s, i) => (
-                      <div key={i} className="text-slate-700" data-testid={`rooms-struct-${i}`}><span className="font-medium">{s.struttura}</span> — {s.totali} {s.totali === 1 ? "camera" : "camere"}{s.totali ? `: ${[s.singole && `${s.singole} singole`, s.doppie && `${s.doppie} doppie`, s.triple && `${s.triple} triple`, s.altre && `${s.altre} altre`].filter(Boolean).join(", ")}` : ""} · {s.occupanti} occupanti · {s.posti_letto} posti letto
+                      <div key={i} className="text-slate-700" data-testid={`rooms-struct-${i}`}><span className="font-medium">{s.struttura}</span> — {s.totali} {s.totali === 1 ? "camera" : "camere"}{s.totali ? `: ${[["singole", "singola"], ["doppie", "doppia"], ["triple", "tripla"], ["altre", "altra"]].filter(([k]) => s[k]).map(([k, one]) => `${s[k]} ${s[k] === 1 ? one : k}`).join(", ")}` : ""} · {s.occupanti} occupanti · {s.posti_letto} posti letto
                         {s.senza_camera > 0 && <span className="text-amber-700"> · {s.senza_camera} pernottamenti senza camera identificata</span>}
                         {s.notti.length > 0 && <div className="mt-1 flex flex-wrap gap-1.5">{s.notti.map((n) => <StatusBadge key={n.data} color="gray">{n.data.split("-").reverse().slice(0, 2).join("/")}: {n.camere} {n.camere === 1 ? "camera" : "camere"} · {n.persone} {n.persone === 1 ? "persona" : "persone"}</StatusBadge>)}</div>}
                       </div>))}
