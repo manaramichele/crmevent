@@ -1,0 +1,16 @@
+{
+  "summary": "Tested 'Disponibilità' section in volunteer/staff personal area (/evento/:id). Backend disp_seed test suite: 9/9 PASS (both-incarichi availability once chronological, no duplication inside incarico cards; data source consistency Mongo/email/API; admin edit via PUT /api/persons/{pid}/availability/{ev} reflects immediately; empty days hides section; fasce without configured times render without times; cross-org PUT returns 404). UI verified via Playwright on the live preview URL for 3 personas: Verdi (vol-disponibilita appears exactly once immediately after vol-incarico, both vol-incarico-card-1 and vol-incarico-card-2 render with no availability inside them, texts match 'Sabato 19 dicembre / Pomeriggio: 14:00 – 19:00' and 'Domenica 20 dicembre / Mattina: 06:00 – 12:00 / Pomeriggio: 12:00 – 16:00' chronologically); Rossi (one incarico with Turno shown inside card AND separate Disponibilità 'Mattina: 06:00 – 12:00'); Bianchi (no vol-disponibilita, no 'Disponibilità' label text, no 'Orario da definire'). Testid order confirms Disponibilità block placed right after Incarico block and before Briefing/Data evento. All regression sibling blocks intact (vol-briefing, vol-mappe, vol-ospitalita, vol-team, vol-open-general-briefing testids present).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/disp_seed.py"],
+  "action_items": [],
+  "critical_code_review_comments": [],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (9/9)", "frontend": "100% (3/3 personas)"},
+  "test_credentials": "HospTest2026! for hosptest.{admin,admin2,verdi,rossi,bianchi}@example.com",
+  "seed_data_creation": "Reused existing seed (python3 /app/backend/tests/disp_seed.py seed already run by E1). Did NOT re-seed or clean.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Increment 'Disponibilità in area personale' is fully working. Backend logic in server.py _disponibilita_view(~L4367) and frontend block in VolunteerEvent.jsx L163-173 render correctly. Seed via disp_seed.py and test command returns 9/9. Use disp_seed.py as the regression source; UI data-testids: vol-disponibilita, vol-disp-{date}, vol-incarico-card-{n}, vol-pasti, vol-team, vol-open-general-briefing.",
+  "rca of the issue": "N/A — previous fix (moving availability block out of per-day loop of multi-incarico layout and removing hide-on-all-shifts-assigned rule) verified working end-to-end."
+}

@@ -9,7 +9,7 @@ import { RouteCard } from "@/components/routes/RouteCard";
 import {
   ArrowLeft, Phone, CalendarDays, MapPin, Clock, Users, UserCog, Navigation, Map as MapIcon,
   CalendarPlus, BedDouble, UtensilsCrossed, ClipboardList, Route as RouteIcon, ExternalLink,
-} from "lucide-react";
+CalendarCheck, } from "lucide-react";
 
 // Stato OPERATIVO (mai lo stato commerciale/iniziale: 'da_contattare' non va mai mostrato).
 const OP_STATO = {
@@ -154,15 +154,23 @@ export default function VolunteerEvent() {
                   {inc.note && <p className="text-sm text-slate-600 mt-1 whitespace-pre-wrap">{inc.note}</p>}
                 </div>
               ))}
-          {disponibilita.length > 0 && <div className="pt-2" data-testid="vol-disponibilita">
-            <div className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">Disponibilità</div>
-            {disponibilita.map((x) => <div key={x.data} className="text-sm text-slate-700">{x.giorno} – {x.fasce}</div>)}
-          </div>}
             </div>
           ))}
           {presence.note_operative && <p className="text-sm text-slate-600 bg-slate-50 rounded-lg p-3 mt-2 whitespace-pre-wrap">{presence.note_operative}</p>}
         </div>
       </Block>
+
+      {disponibilita.length > 0 && (
+        <Block title="Disponibilità" icon={CalendarCheck} testid="vol-disponibilita">
+          <div className="space-y-3">
+            {disponibilita.map((x) => (
+              <div key={x.data} data-testid={`vol-disp-${x.data}`}>
+                <div className="font-semibold text-slate-900">{x.giorno}</div>
+                {x.righe.map((r, i) => <div key={i} className="text-sm text-slate-700">{[r.fascia, r.dalle && `${r.dalle} – ${r.alle}`].filter(Boolean).join(": ")}</div>)}
+              </div>))}
+          </div>
+        </Block>
+      )}
 
       {/* BRIEFING */}
       {(event.data_inizio || giorni.length > 0 || event.note) && (
