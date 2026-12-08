@@ -14815,8 +14815,10 @@ app.include_router(PARTNER["router"])
 app.add_event_handler("startup", PARTNER["ensure_indexes"])
 import gantt  # noqa: E402
 GANTT = gantt.build({"db": db, "adm": require_admin, "now_iso": now_iso, "new_id": new_id, "email_utils": email_utils, "app_url": APP_URL,
-                     "audit": record_audit, "logger": logger, "tz": ZoneInfo("Europe/Rome")})
+                     "audit": record_audit, "logger": logger, "tz": ZoneInfo("Europe/Rome"), "event_logo": lambda e: _event_logo_url(e)})
 app.include_router(GANTT["router"])
+import dashboard as dashboard_widgets  # noqa: E402
+app.include_router(dashboard_widgets.build({"db": db, "adm": require_admin, "now_iso": now_iso, "gantt": GANTT, "tz": ZoneInfo("Europe/Rome"), "logger": logger})["router"])
 
 
 @api.post("/cron/gantt-reminders")

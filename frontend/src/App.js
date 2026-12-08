@@ -1,6 +1,6 @@
 import "@/App.css";
 import { useEffect } from "react";
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from "react-router-dom";
 import { Toaster } from "sonner";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import Layout from "@/components/Layout";
@@ -65,8 +65,6 @@ import SocialCalendar from "@/pages/SocialCalendar";
 import SocialSettings from "@/pages/SocialSettings";
 import MarketingBrevo from "@/pages/MarketingBrevo";
 import EventPipeline from "@/pages/EventPipeline";
-import EventGantt from "@/pages/EventGantt";
-import GanttOverview from "@/pages/GanttOverview";
 import { canGantt } from "@/components/gantt/util";
 import LeadFinder from "@/pages/LeadFinder";
 import VolunteerDashboard from "@/pages/VolunteerDashboard";
@@ -164,6 +162,13 @@ function GanttOnly({ children }) {
   return canGantt(user) ? children : <NoAccess />;
 }
 
+// Vecchi collegamenti (mail e notifiche già inviate): aprono la Dashboard sull'evento e sull'attività.
+function CronoRedirect() {
+  const { id } = useParams();
+  const a = new URLSearchParams(window.location.search).get("attivita");
+  return <Navigate to={`/app?evento=${id}${a ? `&attivita=${a}` : ""}`} replace />;
+}
+
 function HomeRoute() {
   const { user } = useAuth();
   return isVol(user) ? <VolunteerDashboard /> : can(user, "dashboard") ? <Dashboard /> : <NoAccess />;
@@ -251,9 +256,9 @@ function Shell() {
         <Route path="/eventi" element={<Protected><Perm s="eventi"><Events /></Perm></Protected>} />
         <Route path="/eventi/:id/briefing" element={<Protected><Perm s="briefing"><Briefing /></Perm></Protected>} />
         <Route path="/eventi/:id/planner" element={<Protected><Perm s="eventi"><EventPlanner /></Perm></Protected>} />
-        <Route path="/gantt" element={<Protected><GanttOnly><GanttOverview /></GanttOnly></Protected>} />
-        <Route path="/eventi/:id/gantt" element={<Protected><GanttOnly><EventGantt /></GanttOnly></Protected>} />
-        <Route path="/eventi/:id/pipeline" element={<Protected><GanttOnly><EventGantt /></GanttOnly></Protected>} />
+        <Route path="/gantt" element={<Navigate to="/app" replace />} />
+        <Route path="/eventi/:id/gantt" element={<CronoRedirect />} />
+        <Route path="/eventi/:id/pipeline" element={<CronoRedirect />} />
         <Route path="/eventi/:id/gantt/strumenti" element={<Protected><Perm s="pipeline"><EventPipeline /></Perm></Protected>} />
         <Route path="/pipeline/attenzione" element={<Protected><Perm s="pipeline"><PipelineAttentionPage /></Perm></Protected>} />
         <Route path="/aziende" element={<Protected><Perm s="aziende"><Companies /></Perm></Protected>} />

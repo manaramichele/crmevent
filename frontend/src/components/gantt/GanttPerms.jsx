@@ -8,9 +8,9 @@ export function GanttPerms({ value, onChange, areas = [] }) {
   const flip = (a) => { const n = new Set(sel); n.has(a) ? n.delete(a) : n.add(a); set({ areas: [...n] }); };
   return (
     <div className="space-y-2" data-testid="perm-gantt">
-      <div className={lbl}>Gantt</div>
+      <div className={lbl}>Cronoprogramma</div>
       <div className="rounded-lg border border-slate-200 p-3 space-y-3 text-sm">
-        <label className="flex items-center gap-2 font-medium text-slate-800"><input type="checkbox" className="accent-tiffany w-4 h-4" checked={!!g.access} onChange={(e) => set({ access: e.target.checked })} data-testid="perm-gantt-access" />Accesso al menu Gantt</label>
+        <label className="flex items-center gap-2 font-medium text-slate-800"><input type="checkbox" className="accent-tiffany w-4 h-4" checked={!!g.access} onChange={(e) => set({ access: e.target.checked })} data-testid="perm-gantt-access" />Accesso al Cronoprogramma</label>
         {g.access && <>
           <div className="flex flex-wrap gap-4">
             {[["own", "Solo le proprie attività"], ["areas", "Attività delle aree autorizzate"], ["all", "Tutte le attività dell'evento"]].map(([k, l]) => (
@@ -24,7 +24,7 @@ export function GanttPerms({ value, onChange, areas = [] }) {
             {GANTT_FLAGS.map(([k, l]) => <label key={k} className="flex items-center gap-2"><input type="checkbox" className="accent-tiffany" checked={!!g[k]} onChange={(e) => set({ [k]: e.target.checked })} data-testid={`perm-gantt-${k}`} />{l}</label>)}
           </div>
         </>}
-        <p className="text-xs text-slate-400">Spento di default. Vale solo negli eventi consentiti qui sopra; essere referente di un'area non aggiunge permessi. Senza accesso la voce Gantt non compare nel menu.</p>
+        <p className="text-xs text-slate-400">Spento di default. Vale solo negli eventi consentiti qui sopra; essere referente di un'area non aggiunge permessi. Senza accesso il Cronoprogramma non compare nella Dashboard né nella scheda evento.</p>
       </div>
     </div>
   );

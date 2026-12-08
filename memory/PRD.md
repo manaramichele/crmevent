@@ -1325,3 +1325,17 @@ Richiesta utente: nuovo modello commerciale a 3 abbonamenti (BRONZE €19/€182
 - Frontend: `/gantt` (GanttOverview), `/eventi/:id/gantt` (EventGantt; alias `/eventi/:id/pipeline`), vecchia pagina in `/eventi/:id/gantt/strumenti`; `components/gantt/*`; `MyTasks` in Dashboard; `GanttPerms` in Permissions.jsx.
 - Test: `tests/gantt_seed.py` 43/43; 10 suite 296/296; testing agent `iteration_225.json` senza difetti.
 - Limiti noti: dipendenze mostrate come icona (niente frecce); eliminazione attività solo da «Strumenti»; chiavi stato iniziale/conclusivo non spostabili; promemoria dipendono dal cron della piattaforma (da verificare su Aruba); attività di fasi archiviate nel gruppo «Senza fase o fase archiviata».
+
+
+## 2026-12-08 — Restyling Dashboard + Cronoprogramma (solo sviluppo)
+- Dashboard `/app` con 6 widget (Riepilogo, Stato preparazione eventi, Stato attività, Cronoprogramma, Staff e volontari, Scadenze e follow-up), griglia 12 colonne, filtro multi-evento, personalizzazione salvata in DB per utente+organizzazione (`backend/dashboard.py`: GET `/api/home-dashboard`, PUT `/api/home-dashboard/prefs`).
+- "Gantt" rinominato "Cronoprogramma" (restano le viste Gantt/Elenco/Kanban); voce laterale rimossa; link legacy `/gantt`, `/eventi/:id/gantt?attivita=`, `/eventi/:id/pipeline` reindirizzano alla Dashboard; pulsante Cronoprogramma negli eventi -> `/app?evento=<id>`.
+- Cronoprogramma: trascinamento barre (centro/bordo sx/bordo dx) con storico e avvisi dipendenze, zoom annuale, marker evento/allestimento, tutto schermo (portal), "Dipende da" ricercabile con controllo anti-ciclo, referente ricercabile (Amministratori+Collaboratori), campo "Staff di riferimento" rimosso da UI/export (dati storici conservati), email attività con logo evento.
+- Rimossi dalla Dashboard: Note e appunti, Da fare, Le mie attività (dati conservati).
+- Organizzazione "Demo" (id b7f40862230441b9a0bedabefe8dab49) popolata con `backend/scripts/demo_dashboard_seed.py` (ripetibile, non distruttivo).
+- Test: gantt_seed 56/56, regressioni hosp 61, access 30, incarichi 23, final 24, disp 9; testing agent iteration_226 senza bug.
+
+### Da fare
+- P1: creare/invitare i 10 Collaboratori Demo (demo.crevent+10..+19@gmail.com) uno a uno dopo conferma utente.
+- P2: warning console (span dentro option in dev, Recharts width -1 al mount); stato "annullata" non previsto in questa fase.
+- Nessun push GitHub / deploy Aruba senza autorizzazione esplicita.

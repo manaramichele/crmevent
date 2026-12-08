@@ -28,7 +28,6 @@ const ORG_NAV = [
   { to: "/app", label: "Dashboard", icon: LayoutDashboard, end: true, id: "dashboard", perm: "dashboard" },
   { to: "/azioni-rapide", label: "Azioni rapide", icon: Zap, id: "azioni-rapide", perm: "*" },
   { to: "/eventi", label: "Eventi", icon: CalendarDays, id: "eventi", perm: "eventi" },
-  { to: "/gantt", label: "Gantt", icon: ListChecks, id: "gantt", perm: "gantt" },
   { to: "/staff-volontari", label: "Staff / Volontari", icon: UserCog, id: "staff-volontari", perm: "staff" },
   { to: "/sponsor", label: "Sponsor & Partner", icon: Handshake, id: "sponsor", perm: "sponsor" },
   { to: "/aziende", label: "Aziende", icon: Building2, id: "aziende", perm: "aziende" },
@@ -85,7 +84,7 @@ const PLATFORM_NAV = [
   { to: "/piattaforma/demo", label: "Prenotazioni demo", icon: CalendarDays, id: "piattaforma-demo", badge: "demo" },
   { to: "/piattaforma/richieste-demo", label: "Richieste demo", icon: Inbox, id: "piattaforma-richieste-demo" },
   { to: "/piattaforma/marketplace", label: "Marketplace", icon: Store, id: "piattaforma-marketplace" },
-  { to: "/piattaforma/modelli-pipeline", label: "Modelli Gantt", icon: LayoutTemplate, id: "modelli-pipeline" },
+  { to: "/piattaforma/modelli-pipeline", label: "Modelli Cronoprogramma", icon: LayoutTemplate, id: "modelli-pipeline" },
   { to: "/piattaforma/messaggi", label: "Messaggi", icon: BellRing, id: "messaggi" },
   { to: "/piattaforma/novita", label: "Novità", icon: Sparkles, id: "piattaforma-novita" },
   { to: "/piattaforma/partner", label: "Partner", icon: Handshake, id: "piattaforma-partner" },
@@ -240,7 +239,7 @@ function Notifications() {
     setOpen(false);
     try { await api.post("/gantt/notifications/read", { id: it.id }); } catch {}
     setData((d) => ({ count: Math.max(0, d.count - (it.read ? 0 : 1)), items: d.items.map((x) => (x.id === it.id ? { ...x, read: true } : x)) }));
-    navigate(`/eventi/${it.event_id}/gantt?attivita=${it.task_id}`);
+    navigate(`/app?evento=${it.event_id}&attivita=${it.task_id}`);
   };
   const readAll = async () => { try { await api.post("/gantt/notifications/read", {}); setData((d) => ({ count: 0, items: d.items.map((x) => ({ ...x, read: true })) })); } catch {} };
   return (

@@ -215,7 +215,7 @@ async def send_email(*, to: str, subject: str, html: str, from_name: str | None 
     raise RuntimeError(f"Nessun provider email configurato (EMAIL_PROVIDER={EMAIL_PROVIDER}, tentati={tried})")
 
 
-def _shell(content_html: str) -> str:
+def _shell(content_html: str, logo_url: str = None, logo_alt: str = "CRMEvent") -> str:
     """Shared base layout for CRMEvent internal/transactional emails: white header with the
     centered official logo, dark text, Tiffany accents, client-compatible (Gmail/Outlook/Apple/mobile)."""
     return (
@@ -226,7 +226,7 @@ def _shell(content_html: str) -> str:
         '<table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0" '
         'style="width:560px;max-width:100%;background:#ffffff;border:1px solid #e6eaef;border-radius:14px">'
         '<tr><td align="center" style="background:#ffffff;padding:30px 32px 10px;border-radius:14px 14px 0 0">'
-        f'<img src="{EMAIL_LOGO_URL}" alt="CRMEvent" width="200" '
+        f'<img src="{logo_url or EMAIL_LOGO_URL}" alt="{escape(logo_alt)}" width="{160 if logo_url else 200}" '
         'style="display:block;width:200px;max-width:62%;height:auto;border:0;margin:0 auto;outline:none;text-decoration:none" /></td></tr>'
         f'<tr><td style="padding:18px 32px 6px;font-family:Arial,Helvetica,sans-serif">{content_html}</td></tr>'
         '<tr><td style="padding:16px 32px 26px;border-top:1px solid #eef1f5;font-family:Arial,Helvetica,sans-serif">'

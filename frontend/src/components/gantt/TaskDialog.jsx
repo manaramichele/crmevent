@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Paperclip, Send, BellRing, AlertTriangle, X } from "lucide-react";
 import { StateChip, PRIO, itDate, itDateTime, err, inp, lbl, uploadFiles } from "./util";
 import { GanttPerms } from "./GanttPerms";
+import { SearchSelect } from "./SearchSelect";
 
 const HIST = { creazione: "Attività creata", assegnazione: "Assegnata", cambio_collaboratore: "Cambio Collaboratore", referente: "Cambio referente", date: "Date modificate", stato: "Cambio di stato",
   completamento: "Completata", riapertura: "Riaperta", comunicazione: "Nuova comunicazione", richiesta_aggiornamento: "Richiesta di aggiornamento", allegati: "Allegati aggiornati", modifica: "Dettagli modificati" };
@@ -26,10 +27,11 @@ function Attach({ onFiles, testid }) {
     <input type="file" multiple className="hidden" onChange={async (e) => { try { onFiles(await uploadFiles([...e.target.files])); } catch (x) { err(x); } e.target.value = ""; }} data-testid={testid} /></label>;
 }
 
-export function TaskDialog({ taskId, eventId, cfg, phases, tasks, staff = [], onClose, onChanged }) {
+export function TaskDialog({ taskId, eventId, cfg, onClose, onChanged }) {
   const isNew = !taskId;
   const [d, setD] = useState(null);
-  const [f, setF] = useState({ titolo: "", descrizione: "", categoria_id: phases.find((p) => !p.archived)?.id || "", priorita: "normale", data_inizio: "", scadenza: "", note: "", allegati: [], parent_id: "", dipendenze: [], responsabile_id: "" });
+  const [f, setF] = useState({ titolo: "", descrizione: "", categoria_id: "", priorita: "normale", data_inizio: "", scadenza: "", note: "", allegati: [], parent_id: "", dipendenze: [] });
+  const [ev, setEv] = useState(null);
   const [tab, setTab] = useState("dettagli");
   const [as, setAs] = useState({ assignee_id: "", message: "", scadenza: "", allegati: [] });
   const [msg, setMsg] = useState({ text: "", allegati: [] });
@@ -41,13 +43,16 @@ export function TaskDialog({ taskId, eventId, cfg, phases, tasks, staff = [], on
     catch (e) { err(e); onClose(); }
   };
   useEffect(() => { load(); }, [taskId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const eid = isNew ? eventId : d?.task?.event_id;
+  useEffect(() => { if (eid) api.get(`/gantt/events/${eid}`).then(({ data }) => { setEv(data); if (isNew) setF((x) => ({ ...x, categoria_id: x.categoria_id || data.phases.find((p) => !p.archived)?.id || "" })); }).catch(err); }, [eid]); // eslint-disable-line react-hooks/exhaustive-deps
+  const phases = ev?.phases || [], tasks = ev?.tasks || [];
   const can = isNew ? { edit: true, deadlines: true, assign: cfg.caps.assign } : d?.can || {};
   const ro = !can.edit;
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const phase = phases.find((p) => p.id === f.categoria_id);
   const refName = cfg.members.find((m) => m.user_id === phase?.referente_id)?.name;
   const save = async () => {
-    const body = { ...f, parent_id: f.parent_id || null, responsabile_id: f.responsabile_id || null, data_inizio: f.data_inizio || null, scadenza: f.scadenza || null };
+    const body = { ...f, parent_id: f.parent_id || null, data_inizio: f.data_inizio || null, scadenza: f.scadenza || null };
     if (!can.deadlines) { delete body.data_inizio; delete body.scadenza; }
     try {
       if (isNew) { const { data } = await api.post(`/gantt/events/${eventId}/tasks`, body); toast.success("Attività creata"); onChanged(data.id); }
@@ -61,7 +66,7 @@ export function TaskDialog({ taskId, eventId, cfg, phases, tasks, staff = [], on
   const grant = async () => { try { await api.put(`/gantt/collab-perms/${noPerm.user_id}`, noPerm.gantt); setNoPerm(null); await assign(); } catch (e) { err(e); } };
   const status = async (stato) => { try { await api.post(`/gantt/tasks/${taskId}/status`, { stato, message: stMsg || null }); setStMsg(""); toast.success("Stato aggiornato"); onChanged(); load(); } catch (e) { err(e); } };
   const send = async (kind = "message") => { try { await api.post(`/gantt/tasks/${taskId}/messages`, { ...msg, kind }); setMsg({ text: "", allegati: [] }); load(); onChanged(); } catch (e) { err(e); } };
-  if (!isNew && !d) return null;
+  if ((!isNew && !d) || !ev) return null;
   const t = d?.task;
   const others = tasks.filter((x) => x.id !== taskId);
   return (
@@ -91,8 +96,7 @@ export function TaskDialog({ taskId, eventId, cfg, phases, tasks, staff = [], on
             <label className="space-y-1"><span className={lbl}>Data di scadenza</span><input type="date" className={inp} value={f.scadenza || ""} onChange={set("scadenza")} disabled={!can.deadlines} data-testid="gantt-task-scadenza" /></label>
             <label className="space-y-1"><span className={lbl}>Priorità</span><select className={inp} value={f.priorita || "normale"} onChange={set("priorita")} disabled={ro} data-testid="gantt-task-priorita">{Object.entries(PRIO).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
             <label className="space-y-1"><span className={lbl}>Sottoattività di</span><select className={inp} value={f.parent_id || ""} onChange={set("parent_id")} disabled={ro} data-testid="gantt-task-parent"><option value="">Nessuna (attività principale)</option>{others.filter((x) => !x.parent_id).map((x) => <option key={x.id} value={x.id}>{x.titolo}</option>)}</select></label>
-            {(staff.length > 0 || f.responsabile_id) && <label className="sm:col-span-2 space-y-1"><span className={lbl}>Staff di riferimento (facoltativo)</span><select className={inp} value={f.responsabile_id || ""} onChange={set("responsabile_id")} disabled={ro} data-testid="gantt-task-staff"><option value="">Nessuno</option>{staff.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
-            <label className="sm:col-span-2 space-y-1"><span className={lbl}>Dipende da</span><select multiple className={`${inp} h-20 py-1`} value={f.dipendenze || []} onChange={(e) => setF({ ...f, dipendenze: [...e.target.selectedOptions].map((o) => o.value) })} disabled={ro} data-testid="gantt-task-deps">{others.map((x) => <option key={x.id} value={x.id}>{x.titolo}</option>)}</select></label>
+            <div className="sm:col-span-2 space-y-1"><span className={lbl}>Dipende da</span><SearchSelect testid="gantt-task-deps" none="Nessuno" disabled={ro} value={(f.dipendenze || [])[0] || ""} onChange={(v) => setF({ ...f, dipendenze: v ? [v] : [] })} options={others.map((x) => ({ value: x.id, label: x.titolo, sub: x.fase || "Senza area" }))} /></div>
             <label className="sm:col-span-2 space-y-1"><span className={lbl}>Note</span><textarea className={`${inp} h-16 py-2`} value={f.note || ""} onChange={set("note")} disabled={ro} data-testid="gantt-task-note" /></label>
             <div className="sm:col-span-2 space-y-1"><span className={lbl}>Allegati</span><div className="flex flex-wrap items-center gap-2"><Files list={f.allegati || []} onRemove={ro ? null : (i) => setF({ ...f, allegati: f.allegati.filter((_, j) => j !== i) })} />{!ro && <Attach onFiles={(x) => setF({ ...f, allegati: [...(f.allegati || []), ...x] })} testid="gantt-task-files" />}</div></div>
           </div>
@@ -100,7 +104,7 @@ export function TaskDialog({ taskId, eventId, cfg, phases, tasks, staff = [], on
           {!isNew && can.assign && <div className="rounded-lg border border-slate-200 p-3 space-y-2" data-testid="gantt-assign-box">
             <div className={lbl}>Assegnazione al Collaboratore</div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <select className={inp} value={as.assignee_id} onChange={(e) => setAs({ ...as, assignee_id: e.target.value })} data-testid="gantt-assign-user"><option value="">Seleziona un account…</option>{cfg.members.map((m) => <option key={m.user_id} value={m.user_id}>{m.name} · {m.role_label}{m.has_access === false ? " (senza accesso Gantt)" : ""}</option>)}</select>
+              <select className={inp} value={as.assignee_id} onChange={(e) => setAs({ ...as, assignee_id: e.target.value })} data-testid="gantt-assign-user"><option value="">Seleziona un account…</option>{cfg.members.map((m) => <option key={m.user_id} value={m.user_id}>{m.name} · {m.role_label}{m.has_access === false ? " (senza accesso al Cronoprogramma)" : ""}</option>)}</select>
               <input type="date" className={inp} value={as.scadenza} onChange={(e) => setAs({ ...as, scadenza: e.target.value })} title="Nuova scadenza (facoltativa)" data-testid="gantt-assign-scadenza" />
             </div>
             <textarea className={`${inp} h-20 py-2`} placeholder="Messaggio di accompagnamento: istruzioni, richieste, informazioni operative" value={as.message} onChange={(e) => setAs({ ...as, message: e.target.value })} data-testid="gantt-assign-message" />
