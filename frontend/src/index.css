@@ -87,3 +87,5 @@ h1, h2, h3, h4, .font-display {
 .cta-shimmer-5::before{animation-duration:5s;}
 @media (prefers-reduced-motion:reduce){.cta-shimmer::before{animation:none;display:none;}}
 
+
+@media (min-width: 1024px) { .dash-w { grid-column: span var(--w) / span var(--w); } }

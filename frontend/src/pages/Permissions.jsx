@@ -179,7 +179,7 @@ export function PermFields({ meta, role, perm, setPerm, personaId, setPersonaId 
         <div className="space-y-1.5"><div className={SECTION_LBL}>Eventi</div><EventScope events={meta.events} value={perm.events} onChange={(events) => setPerm((p) => ({ ...p, events }))} /></div>
         <div className="space-y-1.5"><div className={SECTION_LBL}>Accesso ai Team</div><TeamScope teams={meta.teams || []} events={meta.events} value={perm.teams} onChange={(teams) => setPerm((p) => ({ ...p, teams }))} /></div>
         {role === "collaboratore" ? <GanttPerms value={perm.gantt} onChange={(gantt) => setPerm((p) => ({ ...p, gantt }))} areas={meta.gantt_areas || []} />
-          : <div className="space-y-1.5" data-testid="perm-gantt-full"><div className={SECTION_LBL}>Gantt</div><p className="text-sm text-slate-600">L'Amministratore ha sempre accesso completo al Gantt dell'organizzazione.</p></div>}
+          : <div className="space-y-1.5" data-testid="perm-gantt-full"><div className={SECTION_LBL}>Cronoprogramma</div><p className="text-sm text-slate-600">L'Amministratore ha sempre accesso completo al Cronoprogramma dell'organizzazione.</p></div>}
         <TeamLeaderPerms perm={perm} setPerm={setPerm} />
         <p className="text-xs text-slate-400">Account, abbonamento, fatture, impostazioni e gestione utenti restano riservati all'Organizzatore.</p>
       </>)}

@@ -70,7 +70,7 @@ class MessageIn(BaseModel):
     kind: str = "message"
 
 
-def _late(t, today=None) -> bool:
+def _late(t, today=None) -> bool:  # `today` nel fuso dell'organizzazione (Europe/Rome)
     try:
         return bool(t.get("stato") != FINAL and t.get("scadenza") and date.fromisoformat(t["scadenza"][:10]) < (today or datetime.now(timezone.utc).date()))
     except ValueError:
@@ -81,7 +81,7 @@ def build(deps: dict) -> dict:
     db, adm, now_iso, new_id, mail, APP_URL = (deps[k] for k in ("db", "adm", "now_iso", "new_id", "email_utils", "app_url"))
     r = APIRouter(prefix="/api/gantt")
     nf = HTTPException(status_code=404, detail="Elemento non trovato")
-    deny = HTTPException(status_code=403, detail="Non hai i permessi Gantt per questa operazione")
+    deny = HTTPException(status_code=403, detail="Non hai i permessi Cronoprogramma per questa operazione")
 
     # ---------------- autorizzazione ----------------
     async def _ctx(user: dict) -> dict:
@@ -90,7 +90,7 @@ def build(deps: dict) -> dict:
         mem = await db.memberships.find_one({"user_id": user["user_id"], "org_id": user["org_id"], "active": True}, {"_id": 0})
         g = P.effective(mem)["gantt"] if mem and mem.get("role") == "collaboratore" else None
         if not g or not g["access"]:
-            raise HTTPException(status_code=403, detail="Non hai accesso al Gantt")
+            raise HTTPException(status_code=403, detail="Non hai accesso al Cronoprogramma")
         return {"full": False, "uid": user["user_id"], "org": user["org_id"], "events": (user.get("perm") or {}).get("event_ids"), "g": g,
                 "name": user.get("name") or user.get("email")}
 
@@ -239,7 +239,7 @@ def build(deps: dict) -> dict:
 
     async def _notify(org: str, uids, t: dict, ph: dict, ev: dict, kind: str, title: str, lines: list, actor: str = None):
         admins_all = (await _settings(org))["notify_all"]
-        link = f"{APP_URL}/eventi/{t['event_id']}/gantt?attivita={t['id']}"
+        link = f"{APP_URL}/app?evento={t['event_id']}&attivita={t['id']}"
         for uid in dict.fromkeys([u for u in list(uids) + admins_all if u and u != actor]):
             uc = await _user_ctx(org, uid)
             if not uc or not _sees(uc, t, ph.get("name")):  # permessi revocati: nessuna notifica
@@ -248,11 +248,14 @@ def build(deps: dict) -> dict:
             await db.gantt_notifications.insert_one({"id": new_id(), "org_id": org, "user_id": uid, "task_id": t["id"], "event_id": t["event_id"], "kind": kind,
                                                      "title": title, "body": body, "read": False, "created_at": now_iso()})
             u = await db.users.find_one({"user_id": uid}, {"_id": 0, "email": 1})
+            evd = await db.events.find_one({"org_id": org, "id": t["event_id"]}, {"_id": 0, "id": 1, "logo_url": 1, "nome": 1}) or {}
+            orgd = await db.organizations.find_one({"id": org}, {"_id": 0, "logo_url": 1}) or {}
+            logo = deps["event_logo"](evd) if evd.get("logo_url") else orgd["logo_url"] if str(orgd.get("logo_url") or "").startswith("https://") else None
             if u and u.get("email"):
                 rows = "".join(f'<p style="margin:0 0 6px;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#334155">{escape(x)}</p>' for x in lines if x)
                 html = mail._shell(f'<tr><td style="padding:10px 32px 28px"><h2 style="font-family:Arial,Helvetica,sans-serif;font-size:18px;color:#0f172a;margin:0 0 12px">{escape(title)}</h2>{rows}'
                                    f'<p style="margin:18px 0 0"><a href="{link}" style="display:inline-block;background:#0abab5;color:#0f172a;font-family:Arial,Helvetica,sans-serif;font-weight:700;'
-                                   f'font-size:14px;text-decoration:none;padding:11px 20px;border-radius:8px">Apri l\'attività</a></p></td></tr>')
+                                   f'font-size:14px;text-decoration:none;padding:11px 20px;border-radius:8px">Apri l\'attività</a></p></td></tr>', logo_url=logo, logo_alt=evd.get("nome") or "CRMEvent")
                 asyncio.create_task(_send(u["email"], f"{ev.get('nome') or 'Evento'} – {title}", html))
 
     async def _send(to, subject, html):
@@ -299,7 +302,7 @@ def build(deps: dict) -> dict:
         q = {"org_id": c["org"], "event_id": {"$in": eids}}
         phases = {p["id"]: p for p in await db.pipeline_categories.find(q, {"_id": 0}).sort("order", 1).to_list(5000)}
         names = {m["user_id"]: m["name"] for m in await _members(c["org"])}
-        today = datetime.now(timezone.utc).date()
+        today = datetime.now(deps["tz"]).date()
         rows = await db.pipeline_tasks.find(q, {"_id": 0}).sort("created_at", 1).to_list(20000)
         return [_ser(t, phases, names, today) for t in rows if _sees(c, t, (phases.get(t.get("categoria_id")) or {}).get("name"))], phases
 
@@ -317,12 +320,7 @@ def build(deps: dict) -> dict:
         st = await _settings(c["org"])
         vis = {t["categoria_id"] for t in tasks}
         ph = [p for p in phases.values() if c["full"] or c["g"]["scope"] == "all" or p["id"] in vis or p["name"].strip().lower() in c["g"]["areas"]]
-        staff = []
-        if _can(c, "edit"):  # «Staff di riferimento» (campo responsabile della vecchia Pipeline): persone Staff dell'evento
-            pids = await db.staff.distinct("persona_id", {"org_id": c["org"], "evento_id": event_id})
-            staff = sorted(({"id": p["id"], "name": f"{p.get('cognome') or ''} {p.get('nome') or ''}".strip()} for p in
-                            await db.persons.find({"org_id": c["org"], "id": {"$in": pids}}, {"_id": 0, "id": 1, "nome": 1, "cognome": 1}).to_list(5000)), key=lambda x: x["name"].lower())
-        return {"event": ev, "phases": ph, "tasks": tasks, "stats": _stats(tasks, st["states"]), "caps": _caps(c), "staff": staff}
+        return {"event": ev, "phases": ph, "tasks": tasks, "stats": _stats(tasks, st["states"]), "caps": _caps(c)}
 
     async def _add_phases(org: str, eid: str, items: list):
         have = {p["name"].strip().lower() for p in (await _phases(org, eid)).values()}
@@ -337,11 +335,12 @@ def build(deps: dict) -> dict:
             n += 1
 
     @r.get("/overview")
-    async def overview(event_id: str = "", fase: str = "", referente: str = "", assignee: str = "", stato: str = "", user: dict = Depends(adm)):
+    async def overview(event_id: str = "", events: str = "", fase: str = "", referente: str = "", assignee: str = "", stato: str = "", user: dict = Depends(adm)):
         c = await _ctx(user)
         evs = await db.events.find({"org_id": c["org"], **({"id": {"$in": c["events"]}} if c["events"] is not None else {})},
-                                   {"_id": 0, "id": 1, "nome": 1, "data_inizio": 1}).sort("data_inizio", -1).to_list(2000)
-        tasks, phases = await _visible(c, [e["id"] for e in evs if not event_id or e["id"] == event_id])
+                                   {"_id": 0, "id": 1, "nome": 1, "data_inizio": 1, "data_inizio_allestimento": 1}).sort("data_inizio", -1).to_list(2000)
+        want = [x for x in events.split(",") if x] or ([event_id] if event_id else None)
+        tasks, phases = await _visible(c, [e["id"] for e in evs if want is None or e["id"] in want])
         f = [t for t in tasks if (not fase or (t["fase"] or "").lower() == fase.lower()) and (not referente or t["referente_id"] == referente)
              and (not assignee or t.get("assignee_id") == assignee) and (not stato or t["stato"] == stato)]
         st = await _settings(c["org"])
@@ -351,6 +350,7 @@ def build(deps: dict) -> dict:
         mine = [t for t in tasks if t.get("assignee_id") == c["uid"]]
         soon = (datetime.now(timezone.utc).date() + timedelta(days=7)).isoformat()
         return {"events": evs, "fasi": sorted({p["name"] for p in phases.values() if not p.get("archived")}), "tasks": f, "stats": _stats(f, st["states"]),
+                "phases": [p for p in phases.values() if not p.get("archived")],
                 "updates": [{**h, "titolo": tt.get(h["task_id"])} for h in hist],
                 "unread": await db.gantt_notifications.count_documents({"org_id": c["org"], "user_id": c["uid"], "read": False, "kind": "message"}),
                 "mine": {"tasks": mine, "assegnate": len(mine), "da_iniziare": sum(1 for t in mine if t["stato"] == INITIAL),
@@ -367,8 +367,14 @@ def build(deps: dict) -> dict:
         return c
 
     async def _check_ref(c: dict, uid: Optional[str]):
-        if uid and not await _user_ctx(c["org"], uid):
-            raise HTTPException(status_code=400, detail="Il referente deve essere un account attivo dell'organizzazione con accesso al Gantt")
+        if not uid:
+            return
+        m = next((x for x in await _members(c["org"]) if x["user_id"] == uid), None)
+        if not m:
+            raise HTTPException(status_code=400, detail="Il referente deve essere un account attivo dell'organizzazione")
+        if not m["has_access"]:  # nessun permesso concesso in automatico
+            raise HTTPException(status_code=409, detail={"code": "no_perm", "user_id": uid, "name": m["name"], "gantt": m["gantt"],
+                                                         "message": f"{m['name']} non ha accesso al Cronoprogramma: come referente non riceverebbe le comunicazioni."})
 
     @r.post("/events/{event_id}/phases")
     async def phase_create(event_id: str, body: PhaseIn, user: dict = Depends(adm)):
@@ -427,6 +433,16 @@ def build(deps: dict) -> dict:
         if data.get("dipendenze") is not None:
             ok = set(await db.pipeline_tasks.distinct("id", {"org_id": c["org"], "event_id": eid, "id": {"$in": data["dipendenze"]}}))
             data["dipendenze"] = [x for x in data["dipendenze"] if x in ok and x != (cur or {}).get("id")]
+            if cur and data["dipendenze"]:
+                dep = {t["id"]: t.get("dipendenze") or [] for t in await db.pipeline_tasks.find({"org_id": c["org"], "event_id": eid}, {"_id": 0, "id": 1, "dipendenze": 1}).to_list(20000)}
+                todo, seen = list(data["dipendenze"]), set()
+                while todo:
+                    x = todo.pop()
+                    if x == cur["id"]:
+                        raise HTTPException(status_code=400, detail="Dipendenza circolare: l'attività scelta dipende già da questa")
+                    if x not in seen:
+                        seen.add(x)
+                        todo += dep.get(x, [])
         a, b = data.get("data_inizio", (cur or {}).get("data_inizio")), data.get("scadenza", (cur or {}).get("scadenza"))
         if a and b and a[:10] > b[:10]:
             raise HTTPException(status_code=400, detail="La data di inizio non può essere successiva alla scadenza")
@@ -471,7 +487,18 @@ def build(deps: dict) -> dict:
         rest = [k for k in ch if k not in (*DATE_FIELDS, "allegati", "due_date_overridden")]
         if rest:
             await _hist(c, t, "modifica", campi=rest)
-        return {"ok": True}
+        n, warn = {**t, **ch}, []
+        if dates:
+            await db.gantt_reminders.delete_many({"task_id": task_id})  # nuove date: i promemoria ripartono
+            start = n.get("data_inizio") or n.get("scadenza")
+            for d in await db.pipeline_tasks.find({"org_id": c["org"], "id": {"$in": n.get("dipendenze") or []}}, {"_id": 0, "titolo": 1, "scadenza": 1}).to_list(200):
+                if start and d.get("scadenza") and d["scadenza"][:10] > start[:10]:
+                    warn.append(f"Inizia prima della fine di «{d['titolo']}», da cui dipende")
+            for d in await db.pipeline_tasks.find({"org_id": c["org"], "dipendenze": task_id}, {"_id": 0, "titolo": 1, "data_inizio": 1, "scadenza": 1}).to_list(200):
+                ds = d.get("data_inizio") or d.get("scadenza")
+                if n.get("scadenza") and ds and ds[:10] < n["scadenza"][:10]:
+                    warn.append(f"«{d['titolo']}» dipende da questa attività ma inizia prima della sua scadenza")
+        return {"ok": True, "warnings": warn}
 
     @r.post("/tasks/{task_id}/assign")
     async def task_assign(task_id: str, body: AssignIn, user: dict = Depends(adm)):
@@ -486,7 +513,7 @@ def build(deps: dict) -> dict:
             if not uc or not _sees(uc, t2, ph.get("name")) or not (uc["full"] or uc["g"]["status"]):
                 # nessun permesso concesso in automatico: l'Amministratore li configura e ripete l'assegnazione
                 raise HTTPException(status_code=409, detail={"code": "no_perm", "user_id": new, "name": m["name"], "gantt": m["gantt"],
-                                                             "message": f"{m['name']} non ha i permessi Gantt necessari per vedere e aggiornare questa attività."})
+                                                             "message": f"{m['name']} non ha i permessi Cronoprogramma necessari per vedere e aggiornare questa attività."})
         upd = {"assignee_id": new, "assigned_by": c["uid"], "assigned_at": now_iso(), "updated_at": now_iso()}
         if body.scadenza:
             if not _can(c, "deadlines", t, ph.get("name")):
@@ -663,4 +690,4 @@ def build(deps: dict) -> dict:
                 sent += 1
         return {"sent": sent}
 
-    return {"router": r, "tick": tick}
+    return {"router": r, "tick": tick, "ctx": _ctx, "visible": _visible, "notify": _notify}

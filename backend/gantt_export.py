@@ -45,7 +45,7 @@ def render(ev, tasks, phases, states, fmt, kind):
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=10 * mm, rightMargin=10 * mm, topMargin=10 * mm, bottomMargin=10 * mm)
     W = landscape(A4)[0] - 20 * mm
-    titles = {"gantt": "Diagramma Gantt", "aree": "Riepilogo per area organizzativa", "collaboratori": "Riepilogo per Collaboratore"}
+    titles = {"gantt": "Cronoprogramma – diagramma Gantt", "aree": "Riepilogo per area organizzativa", "collaboratori": "Riepilogo per Collaboratore"}
     done = sum(1 for t in tasks if t["stato"] == "completata")
     story = [Paragraph(f"{escape(ev.get('nome') or '')} – {titles.get(kind, titles['gantt'])}", ss["Title"]),
              Paragraph(f"{len(tasks)} attività · {done} concluse ({round(done / len(tasks) * 100) if tasks else 0}%) · {sum(1 for t in tasks if t['late'])} in ritardo", ss["Normal"]), Spacer(1, 6)]

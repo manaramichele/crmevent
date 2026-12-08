@@ -5,7 +5,7 @@ SECTIONS = [
     ("dashboard", "Dashboard"), ("eventi", "Eventi"), ("staff", "Staff / Volontari"),
     ("aziende", "Aziende"), ("anagrafiche", "Anagrafiche"), ("ospitalita", "Ospitalità & Pasti"),
     ("sponsor", "Sponsor & Partner"), ("attivita", "Attività"), ("followup", "Follow-up"),
-    ("briefing", "Briefing"), ("mappe", "Percorsi / Mappe GPX"), ("pipeline", "Gantt"),
+    ("briefing", "Briefing"), ("mappe", "Percorsi / Mappe GPX"), ("pipeline", "Cronoprogramma"),
     ("team_gruppi", "Team e Gruppi"), ("copertura", "Copertura oraria"), ("turni", "Turni"),
     ("planner", "Event Planner"), ("eventmap", "Event Map"), ("controlroom", "Control Room"),
 ]
@@ -106,7 +106,8 @@ ROUTE_RULES = [
     ("/controlroom/events/{event_id}/ops", "*", None),  # permessi e acquisto verificati in controlroom_ops
     ("/controlroom", "controlroom", None),
     ("/planner", "planner", None),
-    ("/gantt", "*", None),  # verifica dedicata in gantt.py (ruolo + permessi Gantt del Collaboratore)
+    ("/gantt", "*", None),
+    ("/home-dashboard", "dashboard", None),  # verifica dedicata in gantt.py (ruolo + permessi Gantt del Collaboratore)
     ("/events/{event_id}/collaborators", "*", None),  # verifica dedicata in collab_access (manage_permissions)
     ("/event-users", "eventi", "edit"),
     ("/events/{event_id}/activate", None, None),
