@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import api from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -73,8 +74,8 @@ export default function CronoWidget({ eventIds, events, prefs, savePrefs, quick,
   const view = (k) => { set({ view: k }); if (!quick) savePrefs({ crono: { view: k, zoom: ui.zoom, group: ui.group } }); };
   const sel = (k, all, opts) => <select className={`${inp} h-9 !w-auto max-w-[11rem]`} value={f[k]} onChange={(e) => set({ f: { ...f, [k]: e.target.value } })} aria-label={all} data-testid={`crono-filter-${k}`}><option value="">{all}</option>{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>;
   const members = cfg.members.map((m) => [m.user_id, m.name]);
-  return (
-    <div className={full ? "fixed inset-0 z-40 overflow-auto bg-slate-50 p-4 space-y-3" : "space-y-3"} data-testid="crono-widget">
+  const widgetUi = (
+    <div className={full ? "fixed inset-0 z-[45] overflow-auto bg-slate-50 p-4 space-y-3" : "space-y-3"} data-testid="crono-widget">
       <div className="grid grid-cols-3 sm:grid-cols-5 xl:grid-cols-10 gap-2" data-testid="crono-tiles">
         {tiles.map(([k, l, v, color]) => { const on = quick ? quick.key === k : k === "all"; return (
           <button key={k} type="button" onClick={() => (k === "all" ? setQuick(null) : setQuick({ key: k, label: l }))} className={`rounded-xl border bg-white px-2.5 py-2 text-left transition-colors ${on ? "border-tiffany ring-1 ring-tiffany" : "border-slate-200 hover:border-slate-300"}`} data-testid={`crono-tile-${k}`}>
@@ -108,4 +109,5 @@ export default function CronoWidget({ eventIds, events, prefs, savePrefs, quick,
       {settings && evData && <GanttSettings eventId={evId} phases={evData.phases} cfg={cfg} reload={() => { api.get(`/gantt/events/${evId}`).then(({ data }) => setEvData(data)); after(); }} onClose={() => setSettings(false)} />}
     </div>
   );
+  return full ? createPortal(widgetUi, document.body) : widgetUi;
 }
