@@ -22,7 +22,7 @@ function TeamCard({ t }) {
           {t.evento_nome && <div className="text-xs text-slate-500 mt-0.5">{t.evento_nome}</div>}
         </div>
         {miss > 0 ? <span className="shrink-0 rounded-full bg-red-100 text-red-700 px-2 py-0.5 text-xs font-semibold" data-testid={`my-team-missing-${t.id}`}>{miss} mancanti</span>
-          : miss === 0 ? <span className="shrink-0 rounded-full bg-emerald-100 text-emerald-700 px-2 py-0.5 text-xs font-semibold">Completo</span> : null}
+          : miss === 0 ? <span className="shrink-0 rounded-full bg-emerald-100 text-emerald-700 px-2 py-0.5 text-xs font-semibold" data-testid={`my-team-ok-${t.id}`}>{t.volontari_esubero > 0 ? `${t.volontari_esubero} in esubero` : "Copertura completa"}</span> : null}
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2">
         <Stat icon={Users} label="Componenti" value={t.componenti} testid={`my-team-componenti-${t.id}`} />

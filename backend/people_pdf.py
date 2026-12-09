@@ -109,9 +109,17 @@ def build(db, deps: dict):
         if cats:
             groups.append((None, [row(persons[pid], by_p[pid]) for pid in sorted(by_p, key=key)]))
         else:
-            for tid in sorted({x["team_id"] for x in links}, key=lambda t: _fold(teams[t].get("nome"))):
+            td = await deps["groups"]["team_detail"](org, [ev["id"]]) if "groups" in deps and body.person_ids is None else {}
+            coll = {t for t, d in td.items() if d["senza_nominativo"] and (not body.team_ids or t in body.team_ids)}
+            for tid in sorted({x["team_id"] for x in links} | coll, key=lambda t: _fold(teams[t].get("nome"))):
                 members = [pid for pid in by_p if any(x.get("team_id") == tid for x in by_p[pid])]
-                groups.append((teams[tid].get("nome") or "Team", [row(persons[pid], [x for x in by_p[pid] if x.get("team_id") == tid]) for pid in sorted(members, key=key)]))
+                rows_t = [row(persons[pid], [x for x in by_p[pid] if x.get("team_id") == tid]) for pid in sorted(members, key=key)]
+                for g in (td.get(tid) or {}).get("gruppi") or []:  # quantità collettive: riga di riepilogo, nessuna anagrafica fittizia
+                    if g["senza_nominativo"]:
+                        rows_t.append([f"Gruppo {g['nome']}", "", f"{g['senza_nominativo']} volontari senza nominativo (su {g['assegnati']} assegnati)"] + [""] * len(cols))
+                d = td.get(tid)
+                suffix = f" — {d['volontari']} volontari assegnati ({d['volontari_nominativi']} con nominativo, {d['senza_nominativo']} senza nominativo)" if d and d["senza_nominativo"] else ""
+                groups.append(((teams[tid].get("nome") or "Team") + suffix, rows_t))
         total = len(by_p)
         pdf = _render(title, ev, await _logo(ev, org), ["Cognome", "Nome", "Ruolo"] + [OPTIONAL[c] for c in cols], groups, total)
         name = re.sub(r"[^A-Za-z0-9]+", "", (ev.get("nome") or "Evento").title())[:40] or "Evento"

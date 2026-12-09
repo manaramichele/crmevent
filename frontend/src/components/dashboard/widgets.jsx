@@ -83,8 +83,8 @@ export function StaffW({ d, go }) {
       <div className="max-h-56 space-y-2 overflow-y-auto pr-1">{d.postazioni.map((p) => { const col = p.percent === null ? "#94a3b8" : p.percent >= 100 ? "#22c55e" : p.percent >= 50 ? "#f59e0b" : "#ef4444"; return (
         <button key={p.id} type="button" onClick={() => go.staff("staff", p.evento_id)} className="block w-full text-left" data-testid={`staff-team-${p.id}`}>
           <div className="flex justify-between gap-2 text-xs"><span className="truncate font-medium text-slate-700">{p.nome}<span className="ml-1 font-normal text-slate-400">{p.evento}</span></span>
-            <span className="shrink-0 text-slate-500">{p.necessarie ? `${p.assegnate} di ${p.necessarie} · ${p.mancanti ? `mancano ${p.mancanti}` : "completa"} · ${p.percent}%` : `${p.assegnate} assegnate`}{p.gruppi ? ` · ${p.gruppi} dai gruppi` : ""}</span></div>
-          {p.necessarie && <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full transition-all duration-500" style={{ width: `${p.percent}%`, background: col }} /></div>}</button>); })}
+            <span className="shrink-0 text-slate-500">{p.necessarie ? `${p.assegnate} di ${p.necessarie} · ${p.mancanti ? `mancano ${p.mancanti}` : p.esubero ? `${p.esubero} in esubero` : "copertura completa"} · ${p.percent}%` : `${p.assegnate} assegnate`}{p.gruppi ? ` · ${p.gruppi} dai gruppi` : ""}</span></div>
+          {p.necessarie && <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full transition-all duration-500" style={{ width: `${Math.min(100, p.percent)}%`, background: col }} /></div>}</button>); })}
         {d.postazioni.length === 0 && <div className="text-xs text-slate-400">Nessun Team configurato per gli eventi selezionati.</div>}</div>
     </div>
   );

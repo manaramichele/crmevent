@@ -102,7 +102,7 @@ def test():
     from openpyxl import load_workbook
     x = A.get(f"{G}/export", params={"evento_id": EV}); wb = load_workbook(io.BytesIO(x.content)) if x.status_code == 200 else None
     rows = {r_[0].value: r_[1].value for r_ in wb["Riepilogo persone"].iter_rows(min_row=2)} if wb else {}
-    ok(wb and wb.sheetnames == ["Riepilogo persone", "Gruppi", "Disponibilità gruppi", "Assegnazioni gruppi"] and rows.get("Volontari dei gruppi (senza nominativo)") == 24 and wb["Assegnazioni gruppi"].max_row == 4,
+    ok(wb and wb.sheetnames == ["Riepilogo persone", "Team", "Gruppi", "Disponibilità gruppi", "Assegnazioni gruppi"] and rows.get("Volontari dei gruppi (senza nominativo)") == 24 and wb["Assegnazioni gruppi"].max_row == 4,
        "Excel gruppi: riepilogo persone, gruppi, disponibilità e assegnazioni")
     x = A.get(f"{API}/staff-coverage/export", params={"evento_id": EV, "kind": "xlsx"})
     ok(x.status_code == 200 and {"Disponibilità", "Incarichi", "Gruppi", "Riepilogo persone"} <= set(load_workbook(io.BytesIO(x.content)).sheetnames), "Excel copertura: fogli dei gruppi aggiunti a quelli esistenti")

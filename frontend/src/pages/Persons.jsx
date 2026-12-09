@@ -25,6 +25,7 @@ import { useSort, SortIcon, sortRows } from "@/lib/sortable";
 import PersonDetailDialog from "@/components/PersonDetailDialog";
 import TeamMembersDialog, { teamCounts } from "@/components/TeamMembersDialog";
 import VolunteerSummary from "@/components/VolunteerSummary";
+import { useTeamDetail, CoverageBadge, TeamAssignedDialog } from "@/components/groups/TeamAssigned";
 import TeamSelect from "@/components/TeamSelect";
 import { useTeams, invalidateTeams } from "@/lib/teamsStore";
 import { usePeople } from "@/lib/peopleStore";
@@ -384,17 +385,13 @@ function PeopleTable({ rows, loading, tab, events = [], teams = [], staffLinks =
   );
 }
 
-function TeamCoverage({ req, n, id }) {
-  if (req === null || req === undefined) return <span className="text-xs text-slate-400" data-testid={`team-coverage-${id}`}>{n} assegnati · fabbisogno non indicato</span>;
-  const miss = Math.max(req - n, 0);
-  const extra = Math.max(n - req, 0);
+function TeamCoverage({ req, n, id, onDetail }) {
+  const num = <button type="button" onClick={(e) => { e.stopPropagation(); onDetail?.(); }} className="font-semibold text-slate-900 underline decoration-dotted underline-offset-2" data-testid={`team-assigned-${id}`}>{n} {n === 1 ? "assegnato" : "assegnati"}</button>;
+  if (req === null || req === undefined) return <span className="text-xs text-slate-500" data-testid={`team-coverage-${id}`}>{num}</span>;
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-xs whitespace-nowrap" data-testid={`team-coverage-${id}`}>
-      <span className="text-slate-600">{req} richiesti · {n} {n === 1 ? "assegnato" : "assegnati"}</span>
-      {miss > 0
-        ? <span className="rounded-full bg-red-100 text-red-700 px-2 py-0.5 font-semibold" data-testid={`team-missing-${id}`}>{miss} mancanti</span>
-        : <span className="rounded-full bg-emerald-100 text-emerald-700 px-2 py-0.5 font-semibold" data-testid={`team-complete-${id}`}>Completo</span>}
-      {extra > 0 && <span className="rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 font-semibold" data-testid={`team-extra-${id}`}>+{extra} in esubero</span>}
+      <span className="text-slate-600">{req} richiesti · {num}</span>
+      <CoverageBadge req={req} n={n} id={id} />
     </div>
   );
 }
@@ -483,13 +480,16 @@ export default function Persons({ mode = "anagrafiche" }) {
     { name: "volontari_richiesti", label: "Volontari richiesti", type: "number", placeholder: "Es. 20" },
     { name: "descrizione", label: "Descrizione", type: "textarea", full: true },
   ];
-  // Conteggi da assegnazioni reali (teamCounts): stessa regola volontari del backend (_team_coverage)
+  // Volontari del Team = nominativi + senza nominativo dei gruppi (conteggio condiviso con il backend)
+  const teamDetail = useTeamDetail("all", staffLinks);
+  const [teamDet, setTeamDet] = useState(null);
+  const volN = (r) => teamCounts(r, staffLinks).vol.size + (teamDetail[r.id]?.senza_nominativo || 0);
   const teamCols = [
     { key: "nome", label: "Team", render: (r) => <span className="font-medium text-slate-800" data-testid={`team-name-${r.id}`}>{r.nome}</span> },
     { key: "evento_id", label: "Evento", render: (r) => eName(r.evento_id) },
     { key: "responsabile_id", label: "Team Leader", render: (r) => r.responsabile_id ? pName(r.responsabile_id) : <StatusBadge color="orange">Da assegnare</StatusBadge> },
     { key: "staff_count", label: "Staff", sortable: false, render: (r) => <span className="text-slate-700" data-testid={`team-staff-count-${r.id}`}>{teamCounts(r, staffLinks).staff.size}</span> },
-    { key: "volontari_richiesti", label: "Volontari", render: (r) => <TeamCoverage req={r.volontari_richiesti} n={teamCounts(r, staffLinks).vol.size} id={r.id} /> },
+    { key: "volontari_richiesti", label: "Volontari", render: (r) => <TeamCoverage req={r.volontari_richiesti} n={volN(r)} id={r.id} onDetail={() => setTeamDet(r)} /> },
   ];
   const canEditStaff = can(user, "teams", "edit");
   const canEditMembers = can(user, "staff", "edit");
@@ -497,7 +497,7 @@ export default function Persons({ mode = "anagrafiche" }) {
   const teamMobileCard = (r, { openDetail, update, onDelete, allow, filterVals }) => {
     const c = teamCounts(r, staffLinks);
     const req = r.volontari_richiesti;
-    const miss = req == null ? null : Math.max(req - c.vol.size, 0);
+    const nVol = volN(r);
     const showEvent = !filterVals.evento_id || filterVals.evento_id === "all";
     return (
       <div className="bg-white border border-slate-200 rounded-xl shadow-sm p-4" data-testid={`team-mobile-card-${r.id}`}>
@@ -506,11 +506,10 @@ export default function Persons({ mode = "anagrafiche" }) {
             <div className="font-display font-bold uppercase tracking-wide text-slate-900 break-words" data-testid={`m-team-name-${r.id}`}>{r.nome}</div>
             {showEvent && <div className="text-xs text-slate-500 mt-0.5">{eName(r.evento_id)}</div>}
           </div>
-          {miss > 0 ? <span className="shrink-0 rounded-full bg-red-100 text-red-700 px-2 py-0.5 text-xs font-semibold" data-testid={`m-team-missing-${r.id}`}>{miss} mancanti</span>
-            : miss === 0 ? <span className="shrink-0 rounded-full bg-emerald-100 text-emerald-700 px-2 py-0.5 text-xs font-semibold">Completo</span> : null}
+          <span className="shrink-0"><CoverageBadge req={req} n={nVol} id={r.id} prefix="m-team" /></span>
         </div>
         <div className="mt-2 text-sm text-slate-700">Team Leader: {r.responsabile_id ? <b className="font-semibold">{pName(r.responsabile_id)}</b> : <StatusBadge color="orange">Da assegnare</StatusBadge>}</div>
-        <div className="text-sm text-slate-600" data-testid={`m-team-counts-${r.id}`}>Staff {c.staff.size} · Volontari {c.vol.size}{req != null ? `/${req}` : ""}</div>
+        <div className="text-sm text-slate-600" data-testid={`m-team-counts-${r.id}`}>Staff {c.staff.size} · Volontari <button type="button" className="font-semibold underline decoration-dotted" onClick={() => setTeamDet(r)} data-testid={`m-team-assigned-${r.id}`}>{nVol}</button>{req != null ? `/${req}` : ""}</div>
         <div className="mt-3 flex flex-wrap gap-2">
           <TextAction icon={Pencil} onClick={openDetail} data-testid={`m-edit-team-${r.id}`}>Modifica</TextAction>
           <TeamNoteButton team={r} canEdit={canEditStaff} onSave={saveNote(update, r.id)} />
@@ -566,9 +565,10 @@ export default function Persons({ mode = "anagrafiche" }) {
               belowFilters={(fv) => (<>
                 <div className="mb-3 flex justify-end"><ExportPdfButton section="team" eventoId={fv.evento_id && fv.evento_id !== "all" ? fv.evento_id : null} eventName={events.find((e) => e.id === fv.evento_id)?.nome || ""} scopeLabel="tutti i Team dell'evento" /></div>
                 <VolunteerSummary teams={teams} staffLinks={staffLinks} events={events} evFilter={fv.evento_id || "all"} />
+                <TeamAssignedDialog team={teamDet} d={teamDet && teamDetail[teamDet.id]} onClose={() => setTeamDet(null)} />
               </>)}
               renderDetail={(team, { close, edit, update }) => (
-                <TeamMembersDialog team={team} open onOpenChange={(o) => !o && close()} persons={rows} staffLinks={staffLinks} events={events}
+                <TeamMembersDialog groupDetail={teamDetail[team?.id]} team={team} open onOpenChange={(o) => !o && close()} persons={rows} staffLinks={staffLinks} events={events}
                   onReloadStaff={reload} onEdit={edit} canEdit={canEditMembers} onSaveNote={saveNote(update, team.id)}
                   onOpenPerson={(pid) => { close(); const p = rows.find((x) => x.id === pid); if (p) setMask({ person: p }); else setDetailId(pid); }} />)} />
           </TabsContent>
