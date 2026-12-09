@@ -17,7 +17,7 @@ PLAN_PARENT = {"team_gruppi": "staff", "copertura": "staff", "turni": "staff", "
 FLAGS = {"bulk_delete": "Eliminazione massiva", "export_personal": "Esportazione dati personali",
          "manage_permissions": "Gestione permessi collaboratori", "send_communications": "Invio comunicazioni"}
 FLAG_EXACT = {"/da-classificare/delete": "bulk_delete", "/staff/export-pdf": "export_personal", "/staff/groups-pdf": "export_personal",
-              "/staff-coverage/export": "export_personal", "/iscritti/export": "export_personal",
+              "/staff-coverage/export": "export_personal", "/staff/vol-groups/export": "export_personal", "/iscritti/export": "export_personal",
               "/brevo/availability-test-email": "send_communications", "/integrations/brevo/send-test": "send_communications"}
 
 

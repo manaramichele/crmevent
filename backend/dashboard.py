@@ -75,6 +75,7 @@ def build(deps: dict) -> dict:
         if full:
             fus = await db.followups.find({"org_id": org, "stato": {"$ne": "completato"}, "scadenza": {"$nin": [None, ""]},
                                            "$or": [{"evento_id": {"$in": ids}}, {"evento_id": {"$in": [None, ""]}}]}, {"_id": 0}).to_list(2000)
+        gt = await deps["groups"]["totals"](org, ids) if "staff" in allowed and ids else {"volontari_gruppi": 0, "in_attesa": 0, "team": {}, "gruppi": 0}
         cls = {k: 0 for k in ("completate", "in_corso", "da_iniziare", "in_ritardo")}
         for t in tasks:
             cls[classify(t)] += 1
@@ -83,7 +84,7 @@ def build(deps: dict) -> dict:
         def w_summary():
             cat = lambda k: len({x["persona_id"] for x in links if x.get("categoria") == k})  # noqa: E731
             soon = (today + timedelta(days=7)).isoformat()
-            return {"eventi": len([e for e in sel if not e["closed"]]), "staff": cat("staff") if "staff" in allowed else None, "volontari": cat("volontario") if "staff" in allowed else None,
+            return {"eventi": len([e for e in sel if not e["closed"]]), "staff": cat("staff") if "staff" in allowed else None, "volontari": cat("volontario") + gt["volontari_gruppi"] if "staff" in allowed else None,
                     "attivita": len(tasks) if c else None, **({k: v for k, v in cls.items()} if c else {}),
                     "followup": sum(1 for f in fus if f["scadenza"][:10] <= soon) if full else None}
 
@@ -118,11 +119,14 @@ def build(deps: dict) -> dict:
                 need[n["team_id"]] = max(need.get(n["team_id"], 0), int(n.get("needed") or 0))
             rows = []
             for t in teams:
-                a = len({x["persona_id"] for x in links if x["evento_id"] == t["evento_id"] and t["id"] in incarichi.team_ids(x)})
+                gq = gt["team"].get(t["id"], 0)
+                a = len({x["persona_id"] for x in links if x["evento_id"] == t["evento_id"] and t["id"] in incarichi.team_ids(x)}) + gq
                 nd = need.get(t["id"]) or None
-                rows.append({"id": t["id"], "nome": t["nome"], "evento_id": t["evento_id"], "evento": names.get(t["evento_id"]), "assegnate": a, "necessarie": nd,
+                rows.append({"id": t["id"], "nome": t["nome"], "evento_id": t["evento_id"], "evento": names.get(t["evento_id"]), "assegnate": a, "gruppi": gq, "necessarie": nd,
                              "mancanti": max(nd - a, 0) if nd else None, "percent": min(round(a / nd * 100), 100) if nd else None})
-            return {"staff": sum(1 for v in cl.values() if "staff" in v["cat"]), "volontari": sum(1 for v in cl.values() if "volontario" in v["cat"] and "staff" not in v["cat"]),
+            n_staff, n_vol = sum(1 for v in cl.values() if "staff" in v["cat"]), sum(1 for v in cl.values() if "volontario" in v["cat"] and "staff" not in v["cat"])
+            return {"staff": n_staff, "volontari": n_vol, "volontari_gruppi": gt["volontari_gruppi"], "totale_volontari": n_vol + gt["volontari_gruppi"],
+                    "totale_persone": n_staff + n_vol + gt["volontari_gruppi"], "gruppi_in_attesa": gt["in_attesa"], "gruppi": gt["gruppi"],
                     "adesioni": sum(1 for v in per.values() if not v["cat"] & {"staff", "volontario"}), "assegnate": sum(1 for v in cl.values() if v["teams"]),
                     "da_assegnare": sum(1 for v in cl.values() if not v["teams"]), "da_coprire": sum(1 for x in rows if x["mancanti"]), "postazioni": rows}
 

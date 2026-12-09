@@ -65,22 +65,25 @@ export function Donut({ d, go }) {
 }
 
 export function StaffW({ d, go }) {
-  const tot = d.staff + d.volontari;
+  const vg = d.volontari_gruppi || 0;
+  const tot = d.staff + d.volontari + vg;
   if (!tot && !d.adesioni) return <Empty text="Non hai ancora assegnato Staff o Volontari" action="Vai a Staff / Volontari" onAction={() => go.staff("staff")} testid="w-staff-empty" />;
   const stat = (k, l, v, run, red) => <button type="button" onClick={run} className="rounded-lg bg-slate-50 px-2.5 py-2 text-left hover:bg-slate-100" data-testid={`staff-${k}`}><div className={`text-lg font-bold ${red && v ? "text-amber-600" : "text-slate-900"}`}>{v}</div><div className="text-[11px] text-slate-500">{l}</div></button>;
-  const pie = [{ key: "Staff", n: d.staff, c: "#6366f1" }, { key: "Volontari", n: d.volontari, c: "#ec4899" }].filter((x) => x.n);
+  const pie = [{ key: "Staff", n: d.staff, c: "#6366f1" }, { key: "Volontari individuali", n: d.volontari, c: "#ec4899" }, { key: "Volontari dei gruppi", n: vg, c: "#f59e0b" }].filter((x) => x.n);
   return (
     <div className="space-y-3" data-testid="w-staff">
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative h-28 w-28 shrink-0"><ResponsiveContainer><PieChart><Pie data={pie} dataKey="n" nameKey="key" innerRadius={34} outerRadius={50} paddingAngle={2}>{pie.map((x) => <Cell key={x.key} fill={x.c} stroke="none" />)}</Pie><Tooltip /></PieChart></ResponsiveContainer>
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-lg font-bold text-slate-900">{tot}</div></div>
-        <div className="grid flex-1 grid-cols-3 gap-1.5">{stat("staff", "Staff", d.staff, () => go.staff("staff"))}{stat("volontari", "Volontari", d.volontari, () => go.staff("volunteer"))}{stat("adesioni", "Adesioni ricevute", d.adesioni, () => go.staff("staff"))}
+        <div className="grid flex-1 grid-cols-3 gap-1.5">{stat("staff", "Staff", d.staff, () => go.staff("staff"))}{stat("volontari", vg ? "Volontari individuali" : "Volontari", d.volontari, () => go.staff("volunteer"))}{stat("adesioni", "Adesioni ricevute", d.adesioni, () => go.staff("staff"))}
           {stat("assegnate", "Assegnate", d.assegnate, () => go.staff("staff"))}{stat("da_assegnare", "Da assegnare", d.da_assegnare, () => go.staff("staff"), true)}{stat("da_coprire", "Postazioni da coprire", d.da_coprire, () => go.staff("staff"), true)}</div>
       </div>
+      {d.gruppi > 0 && <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4" data-testid="staff-groups">{stat("vol_gruppi", "Volontari dei gruppi", vg, () => go.staff("volunteer"))}{stat("tot_vol", "Totale volontari", d.totale_volontari, () => go.staff("volunteer"))}
+        {stat("tot_persone", "Totale persone", d.totale_persone, () => go.staff("staff"))}{stat("gruppi_attesa", "Disponibili non confermati", d.gruppi_in_attesa, () => go.staff("volunteer"), true)}</div>}
       <div className="max-h-56 space-y-2 overflow-y-auto pr-1">{d.postazioni.map((p) => { const col = p.percent === null ? "#94a3b8" : p.percent >= 100 ? "#22c55e" : p.percent >= 50 ? "#f59e0b" : "#ef4444"; return (
         <button key={p.id} type="button" onClick={() => go.staff("staff", p.evento_id)} className="block w-full text-left" data-testid={`staff-team-${p.id}`}>
           <div className="flex justify-between gap-2 text-xs"><span className="truncate font-medium text-slate-700">{p.nome}<span className="ml-1 font-normal text-slate-400">{p.evento}</span></span>
-            <span className="shrink-0 text-slate-500">{p.necessarie ? `${p.assegnate} di ${p.necessarie} · ${p.mancanti ? `mancano ${p.mancanti}` : "completa"} · ${p.percent}%` : `${p.assegnate} assegnate`}</span></div>
+            <span className="shrink-0 text-slate-500">{p.necessarie ? `${p.assegnate} di ${p.necessarie} · ${p.mancanti ? `mancano ${p.mancanti}` : "completa"} · ${p.percent}%` : `${p.assegnate} assegnate`}{p.gruppi ? ` · ${p.gruppi} dai gruppi` : ""}</span></div>
           {p.necessarie && <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full transition-all duration-500" style={{ width: `${p.percent}%`, background: col }} /></div>}</button>); })}
         {d.postazioni.length === 0 && <div className="text-xs text-slate-400">Nessun Team configurato per gli eventi selezionati.</div>}</div>
     </div>

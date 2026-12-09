@@ -5,6 +5,7 @@ import { StatusBadge, fileUrl, formatDateRange } from "@/components/crm";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import RouteMapDialog from "@/components/RouteMapDialog";
+import MyGroupCard from "@/components/groups/MyGroupCard";
 import { RouteCard } from "@/components/routes/RouteCard";
 import {
   ArrowLeft, Phone, CalendarDays, MapPin, Clock, Users, UserCog, Navigation, Map as MapIcon,
@@ -84,7 +85,7 @@ export default function VolunteerEvent() {
   }, [id, nav]);
 
   if (!d) return <div className="text-slate-400 text-center py-10">Caricamento...</div>;
-  const { event, presence, team, team_leader, colleagues, maps, lodgings = [], meals = [], incarichi = [], disponibilita = [] } = d;
+  const { event, presence, team, team_leader, colleagues, maps, lodgings = [], meals = [], incarichi = [], disponibilita = [], gruppi = [] } = d;
   const multi = incarichi.length > 1;
   const giorni = event.giorni_descrizioni && Object.keys(event.giorni_descrizioni).length
     ? Object.entries(event.giorni_descrizioni).sort(([a], [b]) => a.localeCompare(b)) : [];
@@ -160,6 +161,8 @@ export default function VolunteerEvent() {
           {presence.note_operative && <p className="text-sm text-slate-600 bg-slate-50 rounded-lg p-3 mt-2 whitespace-pre-wrap">{presence.note_operative}</p>}
         </div>
       </Block>
+
+      {gruppi.map((g) => <MyGroupCard key={g.nome} g={g} eventName={event.nome} />)}
 
       {disponibilita.length > 0 && (
         <Block title="Disponibilità" icon={CalendarCheck} testid="vol-disponibilita">

@@ -69,12 +69,12 @@ function Bars({ data, onPick, byTeam }) {
           <span className="relative h-5 bg-slate-100 rounded overflow-hidden">
             {byTeam ? <TeamBar s={s} names={names} max={max} /> : (<>
               <span className="absolute inset-y-0 left-0 bg-tiffany/40" style={{ width: `${(s.available / max) * 100}%` }} />
-              <span className="absolute inset-y-0 left-0 bg-tiffany" style={{ width: `${(s.full.length / max) * 100}%` }} /></>)}
+              <span className="absolute inset-y-0 left-0 bg-tiffany" style={{ width: `${((s.full.length + (s.groups || 0)) / max) * 100}%` }} /></>)}
             {s.needed && <span className="absolute inset-y-0 w-0.5 bg-slate-800" style={{ left: `${(s.needed / max) * 100}%` }} />}
           </span>
           <span className="text-xs tabular-nums whitespace-nowrap flex items-center gap-1.5" data-testid={`cov-slot-nums-${s.start}`}>
             {s.status && <span className={`w-2.5 h-2.5 rounded-full ${STATUS_BAR[s.status]}`} data-testid={`cov-status-${s.start}-${s.status}`} />}
-            <b>{s.available}</b>{s.partial.length > 0 && <span className="text-slate-400">({s.partial.length} parz.)</span>} | {s.assigned} | {s.needed ?? "—"}
+            <b>{s.available}</b>{s.partial.length > 0 && <span className="text-slate-400">({s.partial.length} parz.)</span>}{s.groups > 0 && <span className="text-amber-700" data-testid={`cov-slot-groups-${s.start}`}>({s.groups} gruppi)</span>} | {s.assigned} | {s.needed ?? "—"}
           </span>
         </button>))}
     </div>
@@ -131,6 +131,7 @@ export default function CoverageTab({ events, teams, settings, version, onOpenPe
             <Kpi id="best" label="Fascia migliore" value={data.kpis.best} />
             <Kpi id="worst" label="Fascia più scoperta" value={data.kpis.worst} />
             <Kpi id="tbc" label="Orario da confermare" value={data.kpis.tbc} />
+            {(data.kpis.day_groups > 0 || data.kpis.groups_tbc > 0) && <Kpi id="groups" label={data.kpis.groups_tbc ? `Volontari dei gruppi (+${data.kpis.groups_tbc} senza orario)` : "Volontari dei gruppi"} value={data.kpis.day_groups} />}
           </div>
           <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
             <button type="button" onClick={() => setByTeam(true)} className={`px-3 py-1.5 text-sm rounded-md ${byTeam ? "bg-slate-900 text-white" : "text-slate-600"}`} data-testid="cov-bars-by-team">Per Team</button>

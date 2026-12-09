@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api, { formatApiError } from "@/lib/api";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { isOrgAdmin } from "@/lib/perms";
-import { Printer, Plus, Users } from "lucide-react";
+import { isOrgAdmin, can } from "@/lib/perms";
+import { Printer, Plus, Users, Download, Settings2 } from "lucide-react";
+import GroupCollective, { GroupTotals } from "@/components/groups/GroupCollective";
 
 const fold = (s) => (s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const fsel = "h-10 w-full sm:w-60 rounded-md border border-slate-200 bg-white px-2 text-sm";
@@ -26,14 +27,23 @@ async function downloadPdf(body, label) {
   }
 }
 
-function GroupCard({ g, active, onPick }) {
+function GroupCard({ g, active, onPick, c, onManage }) {
   return (
+    <div className="flex flex-col gap-2">
     <button type="button" onClick={onPick} data-testid={`group-card-${g.name}`}
       className={`text-left rounded-xl border p-4 transition-colors ${active ? "border-tiffany bg-tiffany/10" : "border-slate-200 bg-white hover:border-tiffany/60"}`}>
       <div className="font-semibold text-slate-900 truncate" title={g.name}>{g.name}</div>
       <div className="mt-1 text-sm text-slate-600" data-testid={`group-counts-${g.name}`}><b>{g.total}</b> {g.total === 1 ? "persona" : "persone"} · Staff {g.staff} · Volontari {g.vol}</div>
       <div className="mt-1 text-xs text-slate-400 truncate" title={g.events.join(", ")}>{g.events.length ? g.events.join(", ") : "Nessun evento associato"}</div>
+      {c && <div className="mt-2 border-t border-slate-200 pt-2 text-xs text-slate-600" data-testid={`group-coll-${g.name}`}>
+        <div>Gestione collettiva: <b>{c.confermati}</b> confermati su <b>{c.disponibili}</b> disponibili</div>
+        <div>Senza nominativo: <b>{c.senza_nominativo}</b> · con nominativo: <b>{c.nominativi}</b></div>
+        {c.capogruppo && <div className="truncate">Capogruppo: {c.capogruppo.cognome} {c.capogruppo.nome}</div>}
+        {c.warnings.length > 0 && <div className="font-semibold text-amber-700">Assegnazioni oltre la disponibilità</div>}
+      </div>}
     </button>
+    {onManage && <Button variant="outline" size="sm" className="h-9" onClick={onManage} data-testid={`group-manage-${g.name}`}><Settings2 className="w-4 h-4 mr-1" />Gestione collettiva</Button>}
+    </div>
   );
 }
 
@@ -42,6 +52,20 @@ export default function GroupsTab({ rows, events, settings, user, renderTable, i
   const nav = useNavigate();
   const [ev, setEv] = useState(initialEvent);
   const [sel, setSel] = useState("all");
+  const [coll, setColl] = useState(null);
+  const [manage, setManage] = useState(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (ev === "all") { setColl(null); return; }
+    api.get("/staff/vol-groups", { params: { evento_id: ev } }).then(({ data }) => setColl(data)).catch(() => setColl(null));
+  }, [ev, tick]);
+  const exportXlsx = async () => {
+    try {
+      const res = await api.get("/staff/vol-groups/export", { params: { evento_id: ev }, responseType: "blob" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(res.data); a.download = (res.headers?.["content-disposition"]?.match(/filename="([^"]+)"/) || [])[1] || "CRMEvent_Gruppi.xlsx";
+      document.body.appendChild(a); a.click(); a.remove();
+    } catch { toast.error("Esportazione non riuscita"); }
+  };
   const inEv = (r) => ev === "all" || (r.eventi_ids || []).includes(ev) || (r.preferenze || []).some((p) => p.evento_id === ev);
   const groups = useMemo(() => {
     const names = new Set([...(settings?.gruppi_appartenenza || []), ...rows.map((r) => r.gruppo_appartenenza).filter(Boolean)]);
@@ -79,13 +103,17 @@ export default function GroupsTab({ rows, events, settings, user, renderTable, i
         </select>
         <div className="flex flex-wrap gap-2 sm:ml-auto">
           {sel !== "all" && <Button size="sm" className="h-10 bg-tiffany hover:bg-tiffany-hover text-slate-900 font-semibold" onClick={() => downloadPdf({ evento_id: evBody, gruppo: sel }, "Gruppo")} data-testid="groups-print-one"><Printer className="w-4 h-4 mr-1" />Stampa gruppo</Button>}
+          {coll && <Button variant="outline" size="sm" className="h-10" onClick={exportXlsx} data-testid="groups-export-xlsx"><Download className="w-4 h-4 mr-1" />Excel gruppi</Button>}
           <Button variant="outline" size="sm" className="h-10" onClick={() => downloadPdf({ evento_id: evBody, gruppo: null }, "Gruppi")} data-testid="groups-print-all"><Printer className="w-4 h-4 mr-1" />Stampa tutti i gruppi</Button>
           {addLink}
         </div>
       </div>
+      {coll ? <GroupTotals t={coll.totals} /> : <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600" data-testid="groups-pick-event">Seleziona un evento per gestire i gruppi a quantità: capogruppo, volontari disponibili e confermati, disponibilità e assegnazioni senza nominativi.</p>}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3" data-testid="groups-cards">
-        {shown.map((g) => <GroupCard key={g.name} g={g} active={sel === g.name} onPick={() => setSel(sel === g.name ? "all" : g.name)} />)}
+        {shown.map((g) => <GroupCard key={g.name} g={g} active={sel === g.name} onPick={() => setSel(sel === g.name ? "all" : g.name)}
+          c={coll?.groups.find((x) => x.nome === g.name)} onManage={coll ? () => setManage(g.name) : null} />)}
       </div>
+      {manage && coll && <GroupCollective key={manage} eventoId={ev} nome={manage} data={coll} persons={rows} canEdit={can(user, "staff", "edit")} onClose={() => setManage(null)} onSaved={() => setTick((t) => t + 1)} />}
       {renderTable(tableRows, evBody ?? "all")}
     </div>
   );
