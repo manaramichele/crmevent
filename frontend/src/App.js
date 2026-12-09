@@ -115,7 +115,7 @@ function Protected({ children }) {
   if (isEventUser(user)) return <Navigate to="/miei-eventi" replace />;
   if (!isSuper(user) && user.needs_org) return <Navigate to="/completa-organizzazione" replace />;
   if (!isSuper(user) && !user.needs_org && user.needs_phone) return <Navigate to="/completa-profilo" replace />;
-  if (personalMode && !isVol(user) && !isSuper(user) && !user.support) return <VolunteerLayout management>{children}</VolunteerLayout>;
+  if (personalMode && !isVol(user) && !user.support) return <VolunteerLayout management>{children}</VolunteerLayout>;
   if (isVol(user)) return <VolunteerLayout>{user.support && <div className="sticky top-0 z-40 -mx-4 -mt-4 mb-3 sm:mx-0 sm:mt-0"><SupportBanner /></div>}{children}</VolunteerLayout>;
   return <Layout>{children}</Layout>;
 }
@@ -180,7 +180,7 @@ function CronoRedirect() {
 function HomeRoute() {
   const { user } = useAuth();
   const { personal } = useArea(user);
-  return isVol(user) || (personal && !isSuper(user)) ? <VolunteerDashboard /> : can(user, "dashboard") ? <Dashboard /> : <NoAccess />;
+  return isVol(user) || (personal && !user.support) ? <VolunteerDashboard /> : can(user, "dashboard") ? <Dashboard /> : <NoAccess />;
 }
 
 function Shell() {
