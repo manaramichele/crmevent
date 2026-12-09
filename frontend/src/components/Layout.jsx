@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { NavLink, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
 import api from "@/lib/api";
+import { useArea, setArea } from "@/lib/area";
 import {
   LayoutDashboard, Headset, Lock, Zap, Store, Video, CalendarDays, Building2, Users, UserCog, RadioTower, Handshake, Contact,
   ListChecks, BellRing, Settings, ChevronLeft, Search, LogOut, Menu, X, CircleUserRound, Inbox, LifeBuoy, BedDouble, CreditCard, Sparkles, AlertTriangle, ShieldCheck, ScrollText, Megaphone, CalendarRange, SlidersHorizontal, BadgeEuro, Coins, MailCheck, LayoutTemplate, HelpCircle, Cookie, MessageSquareWarning, Map as MapIcon, Film, Boxes, ReceiptText, Home, Trophy,
@@ -282,6 +283,7 @@ export default function Layout({ children }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const area = useArea(user);
   const [orgs, setOrgs] = useState([]);
   const [orgsLoaded, setOrgsLoaded] = useState(false);
   useEffect(() => {
@@ -500,6 +502,14 @@ export default function Layout({ children }) {
                   <div className="text-sm font-semibold text-slate-800 truncate">{user?.name}</div>
                   <div className="text-xs text-slate-400 truncate">{user?.email}</div>
                 </div>
+                {area.available && !isSuper && (
+                  <div className="lg:hidden px-3 py-3 border-b border-slate-100" data-testid="area-switch">
+                    <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1">
+                      <button type="button" data-testid="area-switch-gestionale" className="h-10 rounded-md bg-white text-sm font-semibold text-slate-900 shadow-sm">Area gestionale</button>
+                      <button type="button" data-testid="area-switch-personale" onClick={() => { setMenuOpen(false); setArea(true); navigate("/app"); }} className="h-10 rounded-md text-sm font-semibold text-slate-600">Area personale</button>
+                    </div>
+                  </div>
+                )}
                 <div className="px-4 pt-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Profilo personale</div>
                 <button onClick={() => { setMenuOpen(false); navigate("/profilo"); }} data-testid="profilo-link" className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-slate-600 hover:bg-slate-50 transition-colors">
                   <CircleUserRound className="w-4 h-4" />Il mio profilo

@@ -1339,3 +1339,9 @@ Richiesta utente: nuovo modello commerciale a 3 abbonamenti (BRONZE €19/€182
 - P1: creare/invitare i 10 Collaboratori Demo (demo.crevent+10..+19@gmail.com) uno a uno dopo conferma utente.
 - P2: warning console (span dentro option in dev, Recharts width -1 al mount); stato "annullata" non previsto in questa fase.
 - Nessun push GitHub / deploy Aruba senza autorizzazione esplicita.
+
+## 2026-12-09 — Doppia modalità mobile: Area gestionale / Area personale (solo sviluppo)
+- Account gestionali (Organizzatore, Amministratore, Collaboratore) assegnati come Staff/Volontario accedono all'area personale esistente con lo stesso account, senza logout.
+- Collegamento account↔anagrafica: stessa email, solo nelle organizzazioni con membership attiva, mai per nome, escluse anagrafiche con accesso disabilitato (`_portal_links` in server.py). Nuovo GET `/api/me/area`.
+- Selettore nel menu profilo solo su smartphone/PWA (`area-switch`), visibile solo con almeno un'assegnazione; «Torna al gestionale» in intestazione e barra in basso; modalità predefinita gestionale (sessionStorage `crm_area`, `frontend/src/lib/area.js`).
+- Test: `tests/area_seed.py` 17/17, testing agent iteration_227 senza bug. Nota: l'account di test Amministratore (hosptest.limitato) è stato verificato solo via API perché l'interfaccia lo ferma su /completa-profilo (telefono mancante, comportamento preesistente).

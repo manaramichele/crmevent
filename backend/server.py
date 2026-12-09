@@ -4304,7 +4304,23 @@ async def _portal_links(user: dict) -> list:
              "last_invite_at": {"$nin": [None, ""]}, "invite_status": {"$ne": "accesso_disabilitato"}}
         for p in await db.persons.find(q, {"_id": 0, "id": 1, "org_id": 1}).to_list(50):
             links.append((p["org_id"], p["id"]))
+    if user.get("email") and user.get("role") not in ("staff", "volunteer", "event_user", "superadmin") and not user.get("support"):
+        # Account gestionale: anagrafica con la stessa email, solo nelle organizzazioni in cui è membro attivo
+        orgs = [m["org_id"] for m in await db.memberships.find({"user_id": user["user_id"], "active": True}, {"_id": 0, "org_id": 1}).to_list(200)]
+        q = {"email": {"$regex": f"^{re.escape(user['email'])}$", "$options": "i"}, "org_id": {"$in": orgs}, "invite_status": {"$ne": "accesso_disabilitato"}}
+        for p in await db.persons.find(q, {"_id": 0, "id": 1, "org_id": 1}).to_list(50):
+            if (p["org_id"], p["id"]) not in links:
+                links.append((p["org_id"], p["id"]))
     return links
+
+
+@api.get("/me/area")
+async def my_area(user: dict = Depends(get_current_user)):
+    """Area personale disponibile solo con almeno un'assegnazione operativa (Staff/Volontario)."""
+    for oid, pid in await _portal_links(user):
+        if await db.staff.find_one({"persona_id": pid, "org_id": oid}, {"_id": 1}):
+            return {"personale": True}
+    return {"personale": False}
 
 
 async def _portal_presence(user: dict, event_id: str):
