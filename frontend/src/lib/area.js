@@ -15,6 +15,8 @@ export function useArea(user) {
   const [personal, setP] = useState(isPersonal());
   const [available, setA] = useState(null);
   const uid = user?.user_id;
+  const org = localStorage.getItem("acting_org_id") || "";
+  const key = `${uid}:${org}`;
   useEffect(() => {
     const h = () => setP(isPersonal());
     window.addEventListener(EVT, h);
@@ -22,8 +24,8 @@ export function useArea(user) {
   }, []);
   useEffect(() => {
     if (!uid) return;
-    if (!personal && cache.uid === uid && Date.now() - cache.at < 60000) { setA(cache.val); return; }
-    api.get("/me/area").then(({ data }) => { cache = { uid, val: !!data.personale, at: Date.now() }; setA(!!data.personale); if (!data.personale) setArea(false); }).catch(() => setA(false));
-  }, [uid, personal]);
+    if (!personal && cache.key === key && Date.now() - cache.at < 60000) { setA(cache.val); return; }
+    api.get("/me/area").then(({ data }) => { cache = { key, val: !!data.personale, at: Date.now() }; setA(!!data.personale); if (!data.personale) setArea(false); }).catch(() => setA(false));
+  }, [uid, personal, key]); // eslint-disable-line react-hooks/exhaustive-deps
   return { personal, available };
 }

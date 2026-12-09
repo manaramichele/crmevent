@@ -15,6 +15,7 @@ PEOPLE = [("ap_admin", ORG, "hosptest.admin@example.com", [(EV, "staff", "Dirett
           ("ap_ga", ORG, "hosptest.ga@example.com", [(EV, "staff", "Accrediti")]),
           ("ap_gb", ORG, "hosptest.gb@example.com", [(EV, "volontario", "Arrivo")]),
           ("ap_admin_org2", ORG2, "hosptest.admin@example.com", [("ev_org2", "staff", "Altra organizzazione")]),
+          ("ap_super", ORG, "manara.michele.pro@gmail.com", [(EV, "staff", "Supervisione")]),
           ("ap_omonimo", ORG, "hosptest.altro.gc@example.com", [(EV, "staff", "Omonimo")])]
 
 
@@ -75,6 +76,12 @@ def test():
     db.persons.update_one({"id": "ap_gb"}, {"$set": {"invite_status": "accesso_disabilitato"}})
     ok(area(GB) is False and GB.get(f"{API}/me/events/{EV}").status_code == 404, "anagrafica con accesso disabilitato: esclusa")
     db.persons.update_one({"id": "ap_gb"}, {"$unset": {"invite_status": ""}})
+    S = requests.Session(); assert S.post(f"{API}/auth/login", json={"email": "manara.michele.pro@gmail.com", "password": "CrmEvent2026!"}).status_code == 200
+    H = lambda o: {"X-Org-Id": o}  # noqa: E731
+    ok(S.get(f"{API}/me/area", headers=H(ORG)).json()["personale"] is True and [x["event"]["id"] for x in S.get(f"{API}/me/events", headers=H(ORG)).json()["events"]] == [EV]
+       and S.get(f"{API}/me/events/{EV}", headers=H(ORG)).json()["presence"]["persona_id"] == "ap_super", "Super Admin assegnato come Staff nell'organizzazione attiva: Area personale disponibile")
+    ok(S.get(f"{API}/me/area", headers=H(ORG2)).json()["personale"] is False and S.get(f"{API}/me/events/{EV}", headers=H(ORG2)).status_code == 404, "Super Admin con un'altra organizzazione attiva: nessuna Area personale, evento 404")
+    ok(S.get(f"{API}/events", headers=H(ORG)).status_code == 200 and S.get(f"{API}/auth/me").json()["role"] == "superadmin", "Super Admin: ruolo e gestionale invariati")
     ok(requests.get(f"{API}/me/area").status_code == 401, "senza autenticazione: 401")
     print(f"RISULTATO: {sum(RES)}/{len(RES)} PASS")
 

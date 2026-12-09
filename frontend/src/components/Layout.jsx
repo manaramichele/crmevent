@@ -18,7 +18,8 @@ import WelcomeDemo from "@/components/WelcomeDemo";
 import { CalendarReturnHandler } from "@/components/GoogleCalendarCard";
 import SupportButton from "@/components/SupportButton";
 import { TutorialHint } from "@/components/Onboarding";
-import { NewsButton } from "@/components/NewsWidgets";
+import AreaSwitch from "@/components/AreaSwitch";
+import { NewsButton, useNewsState } from "@/components/NewsWidgets";
 
 
 const MODULE_PATHS = ["/marketplace", "/control-room", "/event-planner", "/event-map", "/organizzazione"];
@@ -226,6 +227,7 @@ function Notifications() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [data, setData] = useState({ count: 0, items: [] });
+  const news = useNewsState();
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   useEffect(() => {
@@ -248,13 +250,17 @@ function Notifications() {
       <button data-testid="notifications-button" onClick={() => setOpen((o) => !o)}
         className="relative w-9 h-9 rounded-lg hover:bg-slate-100 flex items-center justify-center transition-colors">
         <BellRing className="w-5 h-5 text-slate-600" />
-        {data.count > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-tiffany text-slate-900 text-[10px] font-bold flex items-center justify-center ring-2 ring-white">{data.count}</span>
+        {data.count + (news.count || 0) > 0 && (
+          <span data-testid="notifications-count" className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-tiffany text-slate-900 text-[10px] font-bold flex items-center justify-center ring-2 ring-white">{Math.min(99, data.count + (news.count || 0))}</span>
         )}
       </button>
       {open && (
         <div className="absolute right-0 mt-2 w-80 max-sm:fixed max-sm:left-2 max-sm:right-2 max-sm:top-[4.75rem] max-sm:w-auto max-sm:max-h-[70dvh] max-sm:overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg z-50 overflow-hidden" data-testid="notifications-panel">
           <div className="px-4 py-3 border-b border-slate-100 font-semibold text-sm text-slate-800 flex items-center justify-between">Notifiche{data.count > 0 && <button type="button" onClick={readAll} className="text-xs font-semibold text-tiffany-active hover:underline" data-testid="notifications-read-all">Segna tutte come lette</button>}</div>
+          <button type="button" onClick={() => { setOpen(false); navigate("/novita"); }} data-testid="header-news-button" className="w-full flex items-center gap-2 px-4 py-3 border-b border-slate-100 text-left text-sm font-medium text-slate-800 hover:bg-slate-50">
+            <Sparkles className="w-4 h-4 text-tiffany-active shrink-0" />Novità CRMEvent
+            {news.count > 0 && <span data-testid="header-news-count" className="ml-auto min-w-[20px] h-5 px-1.5 rounded-full bg-red-500 text-white text-[11px] font-bold flex items-center justify-center">{news.count > 99 ? "99+" : news.count}</span>}
+          </button>
           <div className="max-h-80 overflow-y-auto">
             {data.items.length === 0 ? (
               <div className="px-4 py-6 text-center text-sm text-slate-400">Nessuna notifica</div>
@@ -486,8 +492,7 @@ export default function Layout({ children }) {
             </button>
           ) : (
           <SupportButton user={user} />)}
-          <div className="shrink-0"><NewsButton /></div>
-          {canGantt(user) && !isVolUser(user) && <div className="shrink-0"><Notifications /></div>}
+          <div className="shrink-0">{isVolUser(user) ? <NewsButton /> : <Notifications />}</div>
           {!isVolUser(user) && <button type="button" onClick={() => window.dispatchEvent(new Event("support-chat:open"))} data-testid="header-assistant-button" title="Assistente CRMEvent" aria-label="Apri assistente CRMEvent"
             className="w-9 h-9 shrink-0 flex items-center justify-center rounded-lg hover:bg-slate-100 text-slate-600 transition-colors"><HelpCircle className="w-5 h-5" /></button>}
           <div className="relative shrink-0">
@@ -502,14 +507,6 @@ export default function Layout({ children }) {
                   <div className="text-sm font-semibold text-slate-800 truncate">{user?.name}</div>
                   <div className="text-xs text-slate-400 truncate">{user?.email}</div>
                 </div>
-                {area.available && !isSuper && (
-                  <div className="lg:hidden px-3 py-3 border-b border-slate-100" data-testid="area-switch">
-                    <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1">
-                      <button type="button" data-testid="area-switch-gestionale" className="h-10 rounded-md bg-white text-sm font-semibold text-slate-900 shadow-sm">Area gestionale</button>
-                      <button type="button" data-testid="area-switch-personale" onClick={() => { setMenuOpen(false); setArea(true); navigate("/app"); }} className="h-10 rounded-md text-sm font-semibold text-slate-600">Area personale</button>
-                    </div>
-                  </div>
-                )}
                 <div className="px-4 pt-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Profilo personale</div>
                 <button onClick={() => { setMenuOpen(false); navigate("/profilo"); }} data-testid="profilo-link" className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-slate-600 hover:bg-slate-50 transition-colors">
                   <CircleUserRound className="w-4 h-4" />Il mio profilo
@@ -542,6 +539,7 @@ export default function Layout({ children }) {
             )}
           </div>
         </header>
+        {area.available && !user?.support && <AreaSwitch personal={false} className="lg:hidden" />}
         {!isSuper && user?.saas?.mode === "past_due" && <TrialChip mobile s={user?.saas} onCta={() => navigate("/profilo?tab=abbonamento")} />}
         {!isSuper && <UsageNotice s={user?.saas} usage={user?.saas_usage} orgId={user?.org_id} />}
         </div>

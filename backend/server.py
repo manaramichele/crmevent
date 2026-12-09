@@ -227,6 +227,8 @@ async def get_current_user(request: Request) -> dict:
         raise HTTPException(status_code=403, detail="Accesso disabilitato")
     if user.get("role") == "event_user" and request.url.path not in EVENT_USER_PATHS and not EVENT_USER_BRIEFING.match(request.url.path):  # Utente via link: mai API gestionali
         raise HTTPException(status_code=403, detail="Area riservata: gli Utenti vedono solo i propri eventi")
+    if user.get("role") == "superadmin":  # organizzazione attiva per l'Area personale (validata in _portal_links)
+        return {**user, "area_org": request.headers.get("X-Org-Id")}
     return user
 
 
@@ -4304,9 +4306,12 @@ async def _portal_links(user: dict) -> list:
              "last_invite_at": {"$nin": [None, ""]}, "invite_status": {"$ne": "accesso_disabilitato"}}
         for p in await db.persons.find(q, {"_id": 0, "id": 1, "org_id": 1}).to_list(50):
             links.append((p["org_id"], p["id"]))
-    if user.get("email") and user.get("role") not in ("staff", "volunteer", "event_user", "superadmin") and not user.get("support"):
+    if user.get("email") and user.get("role") not in ("staff", "volunteer", "event_user") and not user.get("support"):
         # Account gestionale: anagrafica con la stessa email, solo nelle organizzazioni in cui è membro attivo
-        orgs = [m["org_id"] for m in await db.memberships.find({"user_id": user["user_id"], "active": True}, {"_id": 0, "org_id": 1}).to_list(200)]
+        if user.get("role") == "superadmin":  # Super Admin: solo l'organizzazione attiva selezionata
+            orgs = [user["area_org"]] if user.get("area_org") and await db.organizations.find_one({"id": user["area_org"], "status": {"$ne": "disabled"}}, {"_id": 1}) else []
+        else:
+            orgs = [m["org_id"] for m in await db.memberships.find({"user_id": user["user_id"], "active": True}, {"_id": 0, "org_id": 1}).to_list(200)]
         q = {"email": {"$regex": f"^{re.escape(user['email'])}$", "$options": "i"}, "org_id": {"$in": orgs}, "invite_status": {"$ne": "accesso_disabilitato"}}
         for p in await db.persons.find(q, {"_id": 0, "id": 1, "org_id": 1}).to_list(50):
             if (p["org_id"], p["id"]) not in links:

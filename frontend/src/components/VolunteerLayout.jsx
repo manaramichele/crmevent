@@ -2,6 +2,7 @@ import { useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
 import { Home, User, LogOut, LayoutDashboard } from "lucide-react";
 import { setArea } from "@/lib/area";
+import AreaSwitch from "@/components/AreaSwitch";
 import InstallHint from "@/components/InstallHint";
 
 export default function VolunteerLayout({ children, management }) {
@@ -18,10 +19,10 @@ export default function VolunteerLayout({ children, management }) {
           <img src="/logo-crmevent.png?v=5" alt="CRMEvent" className="h-11 sm:h-10 w-auto" />
         </button>
         <div className="flex items-center gap-2 text-sm">
-          {management && <button onClick={back} data-testid="area-back" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 h-9 text-sm font-semibold text-slate-800 hover:bg-slate-50"><LayoutDashboard className="w-4 h-4" />Torna al gestionale</button>}
-          {management ? null : user?.picture ? <img src={user.picture} alt="" className="w-8 h-8 rounded-full" /> : <span className="text-slate-600 font-medium max-w-[120px] truncate">{user?.name}</span>}
+          {user?.picture ? <img src={user.picture} alt="" className="w-8 h-8 rounded-full" /> : <span className="text-slate-600 font-medium max-w-[120px] truncate">{user?.name}</span>}
         </div>
       </header>
+      {management && <AreaSwitch personal className="sticky top-14 z-30" />}
 
       <main className="flex-1 pb-20 max-w-2xl w-full mx-auto p-4"><InstallHint className="mb-3 justify-between rounded-lg border border-slate-200 bg-white px-3 py-2" />{children}</main>
 
