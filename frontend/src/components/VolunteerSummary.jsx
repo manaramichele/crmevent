@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import api from "@/lib/api";
 import { teamCounts } from "@/components/TeamMembersDialog";
+import { useGroupsTick } from "@/components/groups/TeamAssigned";
 import { GroupTotals } from "@/components/groups/GroupCollective";
 import { Users, UserCheck, UserX } from "lucide-react";
 
 // Stessa regola del backend (_team_coverage): mancanti per team = MAX(0, richiesti - assegnati).
 export function volunteerSummary(teams, staffLinks, eventIds, groupQty = {}) {
-  const out = { req: 0, assigned: 0, assignedReq: 0, missing: 0, noReq: 0 };
+  const out = { req: 0, assigned: 0, assignedReq: 0, missing: 0, noReq: 0, extra: 0 };
   (teams || []).filter((t) => eventIds.has(t.evento_id)).forEach((t) => {
     const n = teamCounts(t, staffLinks).vol.size + (groupQty[t.id] || 0);
     out.assigned += n;
@@ -14,6 +15,7 @@ export function volunteerSummary(teams, staffLinks, eventIds, groupQty = {}) {
     out.req += t.volontari_richiesti;
     out.assignedReq += n;
     out.missing += Math.max(t.volontari_richiesti - n, 0);
+    out.extra += Math.max(n - t.volontari_richiesti, 0);
   });
   return out;
 }
@@ -30,9 +32,10 @@ function Box({ icon: Icon, label, value, tone, testid }) {
 export default function VolunteerSummary({ teams, staffLinks, events, evFilter }) {
   const ids = new Set(evFilter === "all" ? (events || []).map((e) => e.id) : [evFilter]);
   const [gt, setGt] = useState(null);
+  const tick = useGroupsTick();
   useEffect(() => {
     api.get("/staff/vol-groups/summary", { params: evFilter === "all" ? {} : { evento_id: evFilter } }).then(({ data }) => setGt(data)).catch(() => setGt(null));
-  }, [evFilter, staffLinks]);
+  }, [evFilter, staffLinks, tick]);
   const s = volunteerSummary(teams, staffLinks, ids, gt?.team || {});
   const fromGroups = Object.values(gt?.team || {}).reduce((a, b) => a + b, 0);
   const pct = s.req > 0 ? Math.round((s.assignedReq / s.req) * 100) : null;

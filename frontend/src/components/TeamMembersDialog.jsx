@@ -83,7 +83,7 @@ function MemberCard({ m, canEdit, busy, onOpenPerson, onRemove }) {
   );
 }
 
-export default function TeamMembersDialog({ team, open, onOpenChange, persons = [], staffLinks = [], events = [], onReloadStaff, onOpenPerson, onEdit, onSaveNote, canEdit = true }) {
+export default function TeamMembersDialog({ team, open, onOpenChange, persons = [], staffLinks = [], events = [], groupDetail, onReloadStaff, onOpenPerson, onEdit, onSaveNote, canEdit = true }) {
   const [query, setQuery] = useState("");
   const [addOpen, setAddOpen] = useState(false);
   const [addQuery, setAddQuery] = useState("");
@@ -120,8 +120,10 @@ export default function TeamMembersDialog({ team, open, onOpenChange, persons = 
   const counts = useMemo(() => (team ? teamCounts(team, staffLinks) : { staff: new Set(), vol: new Set() }), [team, staffLinks]);
   const leader = team?.responsabile_id ? persons.find((p) => p.id === team.responsabile_id) : null;
   const req = team?.volontari_richiesti;
-  const miss = req == null ? null : Math.max(req - counts.vol.size, 0);
-  const extra = req == null ? 0 : Math.max(counts.vol.size - req, 0);
+  const anon = groupDetail?.senza_nominativo || 0;
+  const nVol = counts.vol.size + anon;
+  const miss = req == null ? null : Math.max(req - nVol, 0);
+  const extra = req == null ? 0 : Math.max(nVol - req, 0);
 
   const columns = [
     { key: "cognome", label: "Cognome e Nome", sortAccessor: (r) => `${r.cognome} ${r.nome}`.trim() },
@@ -317,14 +319,18 @@ export default function TeamMembersDialog({ team, open, onOpenChange, persons = 
           ) : <span className="text-sm font-semibold text-amber-700" data-testid="team-card-leader">Da assegnare</span>}
         </Section>
 
-        <Section title={`Volontari (${counts.vol.size}${req != null ? `/${req}` : ""})`} testid="team-card-coverage">
+        <Section title={`Volontari (${nVol}${req != null ? `/${req}` : ""})`} testid="team-card-coverage">
           <div className="grid grid-cols-3 gap-2">
             <Stat label="Necessari" value={req == null ? "—" : req} testid="team-card-req" />
-            <Stat label="Assegnati" value={counts.vol.size} testid="team-card-assigned" />
-            <Stat label="Mancanti" value={miss == null ? "—" : miss} tone={miss == null ? "slate" : miss > 0 ? "red" : "green"} testid="team-card-missing" />
+            <Stat label="Assegnati" value={nVol} testid="team-card-assigned" />
+            {extra > 0 ? <Stat label="In esubero" value={extra} tone="green" testid="team-card-extra" /> : <Stat label="Mancanti" value={miss == null ? "—" : miss} tone={miss == null ? "slate" : miss > 0 ? "red" : "green"} testid="team-card-missing" />}
           </div>
-          {miss === 0 && <p className="mt-2 text-xs font-semibold text-emerald-700">Completo</p>}
-          {extra > 0 && <p className="mt-2 text-xs font-semibold text-amber-700">+{extra} in esubero</p>}
+          {miss === 0 && extra === 0 && <p className="mt-2 text-xs font-semibold text-emerald-700">Copertura completa</p>}
+          {extra > 0 && <p className="mt-2 text-xs font-semibold text-emerald-700">{extra} in esubero</p>}
+          {groupDetail && (anon > 0 || groupDetail.gruppi.length > 0) && <div className="mt-2 space-y-0.5 text-xs text-slate-600" data-testid="team-card-groups">
+            <div>Volontari nominativi: <b>{counts.vol.size}</b> · senza nominativo: <b>{anon}</b></div>
+            {groupDetail.gruppi.map((g) => <div key={g.nome}>{g.nome}: <b>{g.assegnati}</b> assegnati ({g.nominativi} con nominativo, {g.senza_nominativo} senza){g.capogruppo ? ` · Capogruppo: ${g.capogruppo}` : ""}{g.eccedenza > 0 ? <span className="font-semibold text-amber-700"> · {g.eccedenza} nominativi oltre la quantità collettiva</span> : null}</div>)}
+          </div>}
           {req == null && <p className="mt-2 text-xs text-slate-400">Fabbisogno non indicato.</p>}
         </Section>
 

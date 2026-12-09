@@ -1324,7 +1324,7 @@ class Team(BaseModel):
 TEAM_RINUNCIA = {"rinunciato", "non_disponibile"}
 
 
-def _team_coverage(teams: list, staff: list) -> dict:
+def _team_coverage(teams: list, staff: list, groups: Optional[dict] = None) -> dict:
     """Fabbisogno volontari: assegnati = presenze volontario (non rinunciate) con team_id del team."""
     tot = {"volontari_richiesti": 0, "volontari_assegnati": 0, "volontari_mancanti": 0, "volontari_esubero": 0}
     for t in teams:
@@ -1332,7 +1332,7 @@ def _team_coverage(teams: list, staff: list) -> dict:
         if req is None:
             continue
         n = len({s["persona_id"] for s in staff if t["id"] in incarichi.team_ids(s) and s.get("categoria") == "volontario"
-                 and s.get("stato") not in TEAM_RINUNCIA and s.get("persona_id")})
+                 and s.get("stato") not in TEAM_RINUNCIA and s.get("persona_id")}) + (groups or {}).get(t["id"], 0)  # + volontari senza nominativo dei gruppi
         tot["volontari_richiesti"] += req
         tot["volontari_assegnati"] += n
         tot["volontari_mancanti"] += max(req - n, 0)
@@ -3075,7 +3075,7 @@ async def dashboard(evento_id: Optional[str] = None, admin: dict = Depends(requi
                   "team_senza_responsabile": len([t for t in teams if not t.get("responsabile_id")]),
                   "persone_senza_ruolo": len([s for s in staff if not s.get("ruolo")]),
                   "persone_senza_team": len([s for s in staff if not s.get("team_id")]),
-                  **_team_coverage(teams, staff)},
+                  **_team_coverage(teams, staff, VG["team_qty"](await VG["compute"](admin["org_id"], list({t["evento_id"] for t in teams if t.get("evento_id")}))) if teams else None)},
         "pipeline_chart": [{"fase": f, "count": len([d for d in deals if d.get("fase") == f]),
                             "valore": sum(float(d.get("valore") or 0) for d in deals if d.get("fase") == f)}
                            for f in ["prospect", "contattato", "proposta_inviata", "in_trattativa", "confermato", "perso"]],
@@ -3123,12 +3123,14 @@ async def _my_teams_overview(user: dict) -> list:
         st = {l["persona_id"] for l in mine if l.get("categoria") in ("staff", "collaboratore")}
         vo = {l["persona_id"] for l in mine if l.get("categoria") == "volontario"}
         members = st | vo
-        cov = _team_coverage([t], links)
+        gq = VG["team_qty"](await VG["compute"](oid, [t["evento_id"]])) if t.get("evento_id") else {}
+        cov = _team_coverage([t], links, gq)
         disp = await db.availabilities.count_documents({"org_id": oid, "evento_id": t.get("evento_id"), "persona_id": {"$in": list(members)}}) if members else 0
         req = t.get("volontari_richiesti")
         out.append({"id": t["id"], "nome": t.get("nome"), "evento_id": t.get("evento_id"), "evento_nome": evs.get(t.get("evento_id")),
                     "componenti": len(members), "staff": len(st), "volontari": len(vo), "volontari_richiesti": req,
-                    "volontari_assegnati": len(vo), "volontari_mancanti": cov["volontari_mancanti"] if req is not None else None,
+                    "volontari_assegnati": len(vo) + gq.get(t["id"], 0), "volontari_gruppi": gq.get(t["id"], 0), "volontari_mancanti": cov["volontari_mancanti"] if req is not None else None,
+                    "volontari_esubero": cov["volontari_esubero"] if req is not None else None,
                     "disponibilita": disp,
                     "inviti_inviati": len([p for p in members if inv.get(p) in ("invito_inviato", "account_attivato", "accesso_disabilitato")]),
                     "registrati": len([p for p in members if inv.get(p) == "account_attivato"])})

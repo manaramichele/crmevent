@@ -75,7 +75,7 @@ def build(deps: dict) -> dict:
         if full:
             fus = await db.followups.find({"org_id": org, "stato": {"$ne": "completato"}, "scadenza": {"$nin": [None, ""]},
                                            "$or": [{"evento_id": {"$in": ids}}, {"evento_id": {"$in": [None, ""]}}]}, {"_id": 0}).to_list(2000)
-        gt = await deps["groups"]["totals"](org, ids) if "staff" in allowed and ids else {"volontari_gruppi": 0, "in_attesa": 0, "team": {}, "gruppi": 0}
+        gt = await deps["groups"]["totals"](org, ids) if "staff" in allowed and ids else {"volontari_gruppi": 0, "in_attesa": 0, "team": {}, "gruppi": 0, "team_detail": {}}
         cls = {k: 0 for k in ("completate", "in_corso", "da_iniziare", "in_ritardo")}
         for t in tasks:
             cls[classify(t)] += 1
@@ -122,8 +122,11 @@ def build(deps: dict) -> dict:
                 gq = gt["team"].get(t["id"], 0)
                 a = len({x["persona_id"] for x in links if x["evento_id"] == t["evento_id"] and t["id"] in incarichi.team_ids(x)}) + gq
                 nd = need.get(t["id"]) or None
+                td = (gt.get("team_detail") or {}).get(t["id"])
+                if not nd and td and td["richiesti"]:  # fabbisogno volontari del Team: stesso conteggio dell'elenco Team
+                    a, nd = td["volontari"], td["richiesti"]
                 rows.append({"id": t["id"], "nome": t["nome"], "evento_id": t["evento_id"], "evento": names.get(t["evento_id"]), "assegnate": a, "gruppi": gq, "necessarie": nd,
-                             "mancanti": max(nd - a, 0) if nd else None, "percent": min(round(a / nd * 100), 100) if nd else None})
+                             "mancanti": max(nd - a, 0) if nd else None, "esubero": max(a - nd, 0) if nd else None, "percent": round(a / nd * 100) if nd else None})
             n_staff, n_vol = sum(1 for v in cl.values() if "staff" in v["cat"]), sum(1 for v in cl.values() if "volontario" in v["cat"] and "staff" not in v["cat"])
             return {"staff": n_staff, "volontari": n_vol, "volontari_gruppi": gt["volontari_gruppi"], "totale_volontari": n_vol + gt["volontari_gruppi"],
                     "totale_persone": n_staff + n_vol + gt["volontari_gruppi"], "gruppi_in_attesa": gt["in_attesa"], "gruppi": gt["gruppi"],

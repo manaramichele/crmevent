@@ -55,7 +55,7 @@ export default function GroupCollective({ eventoId, nome, data, persons, canEdit
     assegnazioni: f.assegnazioni.map((a) => ({ id: a.id, team_id: a.team_id || null, ruolo: a.ruolo || null, date: a.date || null, fascia: a.fascia || null, n: Math.max(1, num(a.n)), note: a.note || null })) });
   const save = async () => {
     setBusy(true);
-    try { const { data: g } = await api.put("/staff/vol-groups", body()); setSaved(g); toast.success("Gruppo salvato"); onSaved(); return g; }
+    try { const { data: g } = await api.put("/staff/vol-groups", body()); setSaved(g); toast.success("Gruppo salvato"); window.dispatchEvent(new Event("crm-groups")); onSaved(); return g; }
     catch (e) { toast.error(formatApiError(e.response?.data?.detail) || "Salvataggio non riuscito"); return null; }
     finally { setBusy(false); }
   };
@@ -96,7 +96,9 @@ export default function GroupCollective({ eventoId, nome, data, persons, canEdit
               <div><label className={lab}>Volontari confermati</label><input type="number" min={0} className={inp} value={f.confermati} onChange={(e) => set("confermati", e.target.value)} data-testid="group-confermati" /></div>
               <label className="flex items-start gap-2 text-sm text-slate-700 sm:col-span-2"><input type="checkbox" className="mt-0.5 h-4 w-4" checked={f.capogruppo_incluso} onChange={(e) => set("capogruppo_incluso", e.target.checked)} data-testid="group-capo-incluso" />
                 <span>Il capogruppo è compreso nel numero dei volontari dichiarati<span className="block text-xs text-slate-500">Se disattivato, il capogruppo è una persona in più rispetto ai confermati.</span></span></label>
-              {saved && <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600 sm:col-span-2" data-testid="group-count-note">Totale del gruppo: <b>{saved.totale}</b> · con nominativo già registrato: <b>{saved.nominativi}</b> · senza nominativo: <b>{senza}</b>. I nominativi inseriti in seguito scalano da questo numero, senza doppi conteggi.</p>}
+              {saved && <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600 sm:col-span-2" data-testid="group-count-note">Totale del gruppo: <b>{saved.totale}</b> · con nominativo già registrato: <b>{saved.nominativi}</b> · senza nominativo: <b>{senza}</b>. I nominativi inseriti in seguito scalano da questo numero, senza doppi conteggi.
+                {saved.nominativi_eccedenza > 0 && <span className="mt-1 block font-semibold text-amber-700" data-testid="group-named-excess">I nominativi registrati superano di {saved.nominativi_eccedenza} i volontari confermati: tutte le persone restano conteggiate.</span>}
+                {(saved.team_eccedenze || []).map((x) => <span key={x.team_id} className="mt-1 block font-semibold text-amber-700" data-testid={`group-team-excess-${x.team_id}`}>{data.teams.find((t) => t.id === x.team_id)?.nome || "Team"}: {x.nominativi} nominativi su {x.assegnati} assegnati a quantità (+{x.eccedenza}).</span>)}</p>}
             </section>
 
             <section><div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-bold text-slate-900">Disponibilità per giorno e fascia oraria</h3>

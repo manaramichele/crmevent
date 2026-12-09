@@ -268,16 +268,20 @@ def build(db, deps: dict):
         for g in groups:
             for fz in fasce:
                 a, b = _hm(fz.get("start")), _hm(fz.get("end"))
-                n = qty(g, day_iso, fz["id"], team_id, mansione)
-                if not n:
+                n0 = qty(g, day_iso, fz["id"], team_id, mansione)
+                if not n0:
                     continue
                 if a is None or b is None:
-                    tbc += n
+                    tbc += n0
                     continue
                 b = b if b > a else 1440
-                per_team = {t: qty(g, day_iso, fz["id"], t) for t in tname} if not (team_id or mansione) else {team_id: n} if team_id else {}
+                nt = (g.get("nominativi_team") or {})
+                per_team = {t: qty(g, day_iso, fz["id"], t, None, len(nt.get(t, ()))) for t in tname} if not (team_id or mansione) else {}
                 for sl in slots:
                     if a < sl["s"] + step and b > sl["s"]:
+                        n = max(0, n0 - sum(1 for i in nt.get(team_id, ()) if i in sl["full"] or i in sl["partial"])) if team_id else n0
+                        if team_id:
+                            per_team = {team_id: n}
                         sl["groups"] += n
                         left = n
                         for t, q in per_team.items():
@@ -486,7 +490,8 @@ def build(db, deps: dict):
                     orphans = sum(1 for (dd, ff, pid), x in asg.items() if dd == d["date"] and ff == s["id"] and x["team_id"] == t["id"]
                                   and (pid not in pmap or t["id"] not in pmap[pid]["team_ids"]))
                     n = needs.get((d["date"], s["id"], t["id"])) or None
-                    gl = [{"nome": g["nome"], "n": gq(g, d["date"], s["id"], t["id"])} for g in groups]
+                    done = {x["id"] for x in ppl if x["assigned"]}  # nominativi già assegnati al Team in questa fascia: scalano dalla quantità collettiva
+                    gl = [{"nome": g["nome"], "n": gq(g, d["date"], s["id"], t["id"], None, len(done & set((g.get("nominativi_team") or {}).get(t["id"], ()))))} for g in groups]
                     gl = [x for x in gl if x["n"]]
                     g_as = sum(x["n"] for x in gl)
                     nas = sum(x["assigned"] for x in ppl) + g_as

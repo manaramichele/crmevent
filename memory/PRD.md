@@ -1360,3 +1360,10 @@ Richiesta utente: nuovo modello commerciale a 3 abbonamenti (BRONZE €19/€182
 - Frontend: `components/groups/GroupCollective.jsx`, `MyGroupCard.jsx`, modifiche a GroupsTab, VolunteerSummary, widgets StaffW, CoverageTab, VolunteerEvent.
 - Test: `tests/groups_seed.py` 29/29; regressioni hosp 61, access 30, incarichi 23, final 24, disp 9, gantt 56, area 20; testing agent iteration_229 senza bug.
 - Limiti noti: le quantità dei gruppi compaiono nel grafico orario solo per fasce con orari configurati (altrimenti indicate come «senza orario»); le assegnazioni a quantità non distinguono i nominativi già assegnati singolarmente a un Team; non è prevista l'eliminazione della scheda collettiva (si azzera).
+
+## 2026-12-09 — Correzione conteggio volontari collettivi nei Team (solo sviluppo)
+- Causa: elenco/scheda Team contavano solo i link nominativi (`teamCounts` frontend, `_team_coverage` backend); i riepiloghi sommavano la quantità collettiva senza scalare i nominativi del Team.
+- Logica condivisa in `vol_groups.py`: `team_asg` (quantità per Team = massimo tra le fasce), `team_qty` (senza nominativo = quantità − nominativi del gruppo assegnati a QUEL Team), `team_detail` (staff, volontari nominativi, senza nominativo, gruppi, richiesti/mancanti/esubero/percent non limitata). Esposta in `/api/staff/vol-groups/summary` (`team`, `team_detail`).
+- Usata da: elenco Team e scheda Team (`components/groups/TeamAssigned.jsx`: useTeamDetail, CoverageBadge, TeamAssignedDialog), riepilogo Volontari, Dashboard, `_team_coverage`/I miei Team, Copertura oraria e per fasce, Excel (foglio «Team»), PDF Elenco Team.
+- «Tutto l'evento» compare nella copertura oraria solo nelle fasce dichiarate disponibili dal gruppo. Evento `crm-groups` per l'aggiornamento immediato dopo il salvataggio.
+- Test: `tests/teamcount_seed.py` 22/22 (caso Lucca Marathon: 15 richiesti · 20 assegnati · 5 in esubero), regressioni tutte passate, testing agent iteration_230 senza bug. Nota: `groups_seed.py test` va eseguito senza i dati di teamcount (asserzioni sui totali isolate).
