@@ -1345,3 +1345,10 @@ Richiesta utente: nuovo modello commerciale a 3 abbonamenti (BRONZE €19/€182
 - Collegamento account↔anagrafica: stessa email, solo nelle organizzazioni con membership attiva, mai per nome, escluse anagrafiche con accesso disabilitato (`_portal_links` in server.py). Nuovo GET `/api/me/area`.
 - Selettore nel menu profilo solo su smartphone/PWA (`area-switch`), visibile solo con almeno un'assegnazione; «Torna al gestionale» in intestazione e barra in basso; modalità predefinita gestionale (sessionStorage `crm_area`, `frontend/src/lib/area.js`).
 - Test: `tests/area_seed.py` 17/17, testing agent iteration_227 senza bug. Nota: l'account di test Amministratore (hosptest.limitato) è stato verificato solo via API perché l'interfaccia lo ferma su /completa-profilo (telefono mancante, comportamento preesistente).
+
+## 2026-12-09 — Intestazione mobile: una sola campana + selettore sotto l'intestazione (solo sviluppo)
+- Campana unica (`notifications-button`): contatore = notifiche attività + Novità non lette; nel menu la riga «Novità CRMEvent» apre /novita.
+- Selettore «Gestionale / Area personale» (`components/AreaSwitch.jsx`) direttamente sotto l'intestazione su smartphone/PWA/tablet, visibile in entrambe le modalità; rimosso dal menu profilo.
+- Esteso al Super Admin: solo per l'organizzazione attiva (header X-Org-Id → `area_org` in get_current_user, validato in `_portal_links`).
+- Causa della mancata visualizzazione precedente: selettore dentro il menu profilo, Super Admin escluso, e nessuna anagrafica con l'email del Super Admin assegnata a un evento nel DB di sviluppo (creata solo nell'org di test dal seed `area_seed.py`).
+- Test: area_seed 20/20, testing agent iteration_228 senza bug.
