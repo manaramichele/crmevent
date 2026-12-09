@@ -1,3 +1,4 @@
+import { useArea, setArea } from "@/lib/area";
 import "@/App.css";
 import { useEffect } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from "react-router-dom";
@@ -98,8 +99,14 @@ const isVol = (u) => u && (u.role === "staff" || u.role === "volunteer");
 const isEventUser = (u) => u && u.role === "event_user";
 const isSuper = (u) => u && u.role === "superadmin";
 
+const PERSONAL_PATH = /^\/(app|evento\/[^/]+(\/briefing)?)\/?$/;
+
 function Protected({ children }) {
   const { user, loading } = useAuth();
+  const { pathname } = useLocation();
+  const { personal } = useArea(user || null);
+  const personalMode = personal && PERSONAL_PATH.test(pathname);
+  useEffect(() => { if (personal && !PERSONAL_PATH.test(pathname)) setArea(false); }, [personal, pathname]);
   if (loading || user === null) return <div className="min-h-screen flex items-center justify-center text-slate-400">Caricamento...</div>;
   if (!user) {
     const p = window.location.pathname + window.location.search;
@@ -108,6 +115,7 @@ function Protected({ children }) {
   if (isEventUser(user)) return <Navigate to="/miei-eventi" replace />;
   if (!isSuper(user) && user.needs_org) return <Navigate to="/completa-organizzazione" replace />;
   if (!isSuper(user) && !user.needs_org && user.needs_phone) return <Navigate to="/completa-profilo" replace />;
+  if (personalMode && !isVol(user) && !isSuper(user) && !user.support) return <VolunteerLayout management>{children}</VolunteerLayout>;
   if (isVol(user)) return <VolunteerLayout>{user.support && <div className="sticky top-0 z-40 -mx-4 -mt-4 mb-3 sm:mx-0 sm:mt-0"><SupportBanner /></div>}{children}</VolunteerLayout>;
   return <Layout>{children}</Layout>;
 }
@@ -171,7 +179,8 @@ function CronoRedirect() {
 
 function HomeRoute() {
   const { user } = useAuth();
-  return isVol(user) ? <VolunteerDashboard /> : can(user, "dashboard") ? <Dashboard /> : <NoAccess />;
+  const { personal } = useArea(user);
+  return isVol(user) || (personal && !isSuper(user)) ? <VolunteerDashboard /> : can(user, "dashboard") ? <Dashboard /> : <NoAccess />;
 }
 
 function Shell() {
