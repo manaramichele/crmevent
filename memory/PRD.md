@@ -1352,3 +1352,11 @@ Richiesta utente: nuovo modello commerciale a 3 abbonamenti (BRONZE €19/€182
 - Esteso al Super Admin: solo per l'organizzazione attiva (header X-Org-Id → `area_org` in get_current_user, validato in `_portal_links`).
 - Causa della mancata visualizzazione precedente: selettore dentro il menu profilo, Super Admin escluso, e nessuna anagrafica con l'email del Super Admin assegnata a un evento nel DB di sviluppo (creata solo nell'org di test dal seed `area_seed.py`).
 - Test: area_seed 20/20, testing agent iteration_228 senza bug.
+
+## 2026-12-09 — Gestione collettiva dei gruppi di volontari (solo sviluppo)
+- Estensione dei Gruppi di appartenenza esistenti: scheda collettiva per evento in `volunteer_groups` (org_id, evento_id, nome) — capogruppo dall'anagrafica, compreso/aggiuntivo, disponibili, confermati, disponibilità per giorno/fascia, assegnazioni a quantità (Team e/o postazione), note interne, istruzioni. Nessuna anagrafica fittizia.
+- Backend `backend/vol_groups.py`: GET/PUT `/api/staff/vol-groups`, `/summary`, `/export` (xlsx), `/{gid}/email-preview`, `/{gid}/send`. Regole: i nominativi (persone del gruppo assegnate come Volontari + capogruppo se assegnato) scalano dalla quantità; Team = massimo tra le fasce; avviso se assegnazioni > disponibilità della fascia.
+- Integrazioni: Copertura oraria (grafico, matrice, fasce per Team, PDF, Excel), Dashboard (widget Staff e volontari + card Volontari), riepilogo Volontari/Team, PDF gruppi, area personale del capogruppo (`gruppi` in `/api/me/events/{id}`, scheda con «Condividi»), Briefing autorizzabile al capogruppo, mail al capogruppo con logo evento.
+- Frontend: `components/groups/GroupCollective.jsx`, `MyGroupCard.jsx`, modifiche a GroupsTab, VolunteerSummary, widgets StaffW, CoverageTab, VolunteerEvent.
+- Test: `tests/groups_seed.py` 29/29; regressioni hosp 61, access 30, incarichi 23, final 24, disp 9, gantt 56, area 20; testing agent iteration_229 senza bug.
+- Limiti noti: le quantità dei gruppi compaiono nel grafico orario solo per fasce con orari configurati (altrimenti indicate come «senza orario»); le assegnazioni a quantità non distinguono i nominativi già assegnati singolarmente a un Team; non è prevista l'eliminazione della scheda collettiva (si azzera).

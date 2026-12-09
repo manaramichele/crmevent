@@ -253,6 +253,42 @@ def build(db, deps: dict):
             res.append({"start": _fmt(s), "end": _fmt(s + step) if s + step < 1440 else "24:00", "s": s, "full": full, "partial": part, "teams": tc})
         return res
 
+    async def _groups(org, evento_id, gruppo=None, cat="all"):
+        """Gruppi con quantità collettive (volontari senza nominativo); esclusi con il filtro Solo Staff."""
+        if cat == "staff" or "groups" not in deps:
+            return []
+        return [g for g in await deps["groups"]["compute"](org, [evento_id]) if not gruppo or g["nome"] == gruppo]
+
+    def _add_groups(ev, day_iso, slots, groups, step, team_id=None, mansione=None, tname=None):
+        """Aggiunge a ogni intervallo i volontari dei gruppi disponibili nella fascia (o assegnati al Team/qualifica filtrati). Ritorna quelli senza orario."""
+        qty, tname, tbc = deps["groups"]["slot_qty"] if groups else None, tname or {}, 0
+        fasce = next((d.get("fasce") or [] for d in avail_days(ev) if d["date"] == day_iso), [])
+        for sl in slots:
+            sl["groups"] = 0
+        for g in groups:
+            for fz in fasce:
+                a, b = _hm(fz.get("start")), _hm(fz.get("end"))
+                n = qty(g, day_iso, fz["id"], team_id, mansione)
+                if not n:
+                    continue
+                if a is None or b is None:
+                    tbc += n
+                    continue
+                b = b if b > a else 1440
+                per_team = {t: qty(g, day_iso, fz["id"], t) for t in tname} if not (team_id or mansione) else {team_id: n} if team_id else {}
+                for sl in slots:
+                    if a < sl["s"] + step and b > sl["s"]:
+                        sl["groups"] += n
+                        left = n
+                        for t, q in per_team.items():
+                            q = min(q, left)
+                            if q and t in tname:
+                                sl["teams"][tname[t]] = sl["teams"].get(tname[t], 0) + q
+                                left -= q
+                        if left and not team_id:
+                            sl["teams"]["Senza team"] = sl["teams"].get("Senza team", 0) + left
+        return tbc
+
     async def _needs(org, evento_id, mansione=None):
         q = {"org_id": org, "evento_id": evento_id}
         if mansione:
@@ -270,7 +306,7 @@ def build(db, deps: dict):
                 b = 1440 if b == 0 else b
                 if a is not None and b is not None and a < sl["s"] + step and b > sl["s"]:
                     n += int(nd["needed"])
-            avail = len(sl["full"]) + len(sl["partial"])
+            avail = len(sl["full"]) + len(sl["partial"]) + sl.get("groups", 0)
             sl["available"] = avail
             sl["assigned"] = len([i for i in sl["full"] + sl["partial"] if i in assigned])
             sl["needed"] = n or None
@@ -288,8 +324,19 @@ def build(db, deps: dict):
         if not day:
             raise HTTPException(status_code=400, detail="Data non valida")
         ev, people = await _load(org, evento_id, mansione, team_id, gruppo, cat, stato)
-        slots = _apply_needs(day_iso, _slots(day, people, step), await _needs(org, evento_id, mansione), people, await _yellow(org), step)
+        groups = await _groups(org, evento_id, gruppo, cat)
+        tname = {t["id"]: t.get("nome") for t in await db.teams.find({"org_id": org, "evento_id": evento_id}, {"_id": 0, "id": 1, "nome": 1}).to_list(2000)}
+        slots = _slots(day, people, step)
         d0 = _abs(day, 0)
+        gp = [x for fz in next((d.get("fasce") or [] for d in avail_days(ev) if d["date"] == day_iso), []) if any(deps["groups"]["slot_qty"](g, day_iso, fz["id"], team_id, mansione) for g in groups)
+              for x in (_hm(fz.get("start")), _hm(fz.get("end"))) if x is not None]
+        if gp:  # le fasce dei gruppi allargano la griglia oraria
+            lo, hi = min(gp) // 60 * 60, min(1440, math.ceil((max(gp) if max(gp) > min(gp) else 1440) / 60) * 60)
+            if any(a < d0 + 1440 and b > d0 for p in people for a, b in p["iv"]):
+                lo, hi = min(lo, slots[0]["s"]), max(hi, slots[-1]["s"] + step)
+            slots = _slots(day, people, step, lo, hi)
+        g_tbc = _add_groups(ev, day_iso, slots, groups, step, team_id, mansione, tname)
+        slots = _apply_needs(day_iso, slots, await _needs(org, evento_id, mansione), people, await _yellow(org), step)
         today = [p for p in people if any(a < d0 + 1440 and b > d0 for a, b in p["iv"])]
         tbc = [p for p in people if day_iso in p["tbc"] and p not in today]
         counts = [s["available"] for s in slots]
@@ -303,7 +350,7 @@ def build(db, deps: dict):
             pmap[p["id"]]["legacy"] = day_iso in p["days"] and not p["days"][day_iso].get("fasce")
         return ev, {"evento": {"id": ev["id"], "nome": ev.get("nome")}, "date": day_iso, "step": step, "slots": slots, "people": pmap,
                     "tbc": [p["id"] for p in tbc],
-                    "kpis": {"day_people": len(today), "max": max(counts) if counts else 0, "min": min(counts) if counts else 0,
+                    "kpis": {"day_people": len(today), "day_groups": max((x["groups"] for x in slots), default=0), "groups_tbc": g_tbc, "max": max(counts) if counts else 0, "min": min(counts) if counts else 0,
                              "best": f"{best['start']}–{best['end']}" if best else None, "worst": f"{worst['start']}–{worst['end']}" if worst else None,
                              "tbc": len(tbc)}}
 
@@ -340,13 +387,20 @@ def build(db, deps: dict):
         ev, people = await _load(org, evento_id, mansione or None, team_id or None, gruppo or None, cat, stato)
         days = _event_days(ev, people)
         per = {d: _slots(_d(d), people, step) for d in days}
-        lo = min((s[0]["s"] for s in per.values() if s), default=480)
-        hi = max((s[-1]["s"] + step for s in per.values() if s), default=1200)
+        groups = await _groups(org, evento_id, gruppo or None, cat)
+        for d in avail_days(ev) if groups else []:  # le fasce dei gruppi allargano la griglia
+            pts = [x for fz in d.get("fasce") or [] for x in (_hm(fz.get("start")), _hm(fz.get("end"))) if x is not None]
+            if pts and d["date"] in per and any(deps["groups"]["slot_qty"](g, d["date"], fz["id"], team_id or None, mansione or None) for g in groups for fz in d["fasce"]):
+                per[d["date"]] = (per[d["date"]] or []) + [{"s": min(pts) // 60 * 60}, {"s": max(pts) - step if max(pts) % 60 == 0 else max(pts) // 60 * 60}]
+        lo = min((min(x["s"] for x in s) for s in per.values() if s), default=480)
+        hi = max((max(x["s"] for x in s) + step for s in per.values() if s), default=1200)
         rows = []
         cols = {d: _slots(_d(d), people, step, lo, hi) for d in days}
+        for d in days:
+            _add_groups(ev, d, cols[d], groups, step, team_id or None, mansione or None)
         for i, s in enumerate(range(lo, hi, step)):
             rows.append({"start": _fmt(s), "end": _fmt(s + step) if s + step < 1440 else "24:00",
-                         "cells": [len(cols[d][i]["full"]) + len(cols[d][i]["partial"]) for d in days]})
+                         "cells": [len(cols[d][i]["full"]) + len(cols[d][i]["partial"]) + cols[d][i].get("groups", 0) for d in days]})
         return {"days": days, "rows": rows, "tbc": {d: sum(1 for p in people if d in p["tbc"]) for d in days}}
 
     def _classify(p, iso, fid, a, b):
@@ -410,6 +464,8 @@ def build(db, deps: dict):
         needs = {(n["date"], n["fascia"], n["team_id"]): int(n["needed"]) for n in await db.coverage_team_needs.find({"org_id": org, "evento_id": evento_id}, {"_id": 0}).to_list(20000)}
         asg = {(x["date"], x["fascia"], x["persona_id"]): x for x in await db.coverage_assignments.find({"org_id": org, "evento_id": evento_id}, {"_id": 0}).to_list(50000)}
         pmap = {p["id"]: p for p in allconf}
+        groups = await _groups(org, evento_id, gruppo, cat)
+        gq = deps["groups"]["slot_qty"] if groups else None
         rows = []
         for d in avail_days(ev):
             for s in d.get("fasce") or []:
@@ -430,12 +486,16 @@ def build(db, deps: dict):
                     orphans = sum(1 for (dd, ff, pid), x in asg.items() if dd == d["date"] and ff == s["id"] and x["team_id"] == t["id"]
                                   and (pid not in pmap or t["id"] not in pmap[pid]["team_ids"]))
                     n = needs.get((d["date"], s["id"], t["id"])) or None
-                    nas = sum(x["assigned"] for x in ppl)
+                    gl = [{"nome": g["nome"], "n": gq(g, d["date"], s["id"], t["id"])} for g in groups]
+                    gl = [x for x in gl if x["n"]]
+                    g_as = sum(x["n"] for x in gl)
+                    nas = sum(x["assigned"] for x in ppl) + g_as
                     rows.append({"date": d["date"], "fascia": s["id"], "label": FX_LABEL[s["id"]], "start": s.get("start"), "end": s.get("end"),
                                  "team_id": t["id"], "team": t.get("nome") or "", "available": sum(x["cov"] == "complete" for x in ppl),
                                  "partial": sum(x["cov"] == "partial" for x in ppl), "tbc": sum(x["cov"] == "tbc" for x in ppl), "assigned": nas,
                                  "needed": n, "missing": max(0, n - nas) if n else None, "status": ("green" if nas >= n else "red") if n else None,
-                                 "orphans": orphans, "changed": sum(x["changed"] for x in ppl),
+                                 "orphans": orphans, "changed": sum(x["changed"] for x in ppl), "group_assigned": g_as, "groups": gl,
+                                 "group_available": sum(gq(g, d["date"], s["id"]) for g in groups),
                                  "people": sorted(ppl, key=lambda x: (_fold(x["cognome"]), _fold(x["nome"])))})
         return ev, rows, all_teams
 
@@ -555,7 +615,7 @@ def build(db, deps: dict):
         o = await db.organizations.find_one({"id": org}, {"_id": 0, "nome": 1}) or {}
         if kind == "xlsx":
             ev, people = await _load(org, evento_id, mansione or None, team_id or None, gruppo or None, cat, stato)
-            data = _xlsx(ev, people)
+            data = _xlsx(ev, people, await deps["groups"]["sheets_for"](org, evento_id) if "groups" in deps and cat != "staff" else None)
             return Response(content=data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                             headers={"Content-Disposition": f'attachment; filename="CRMEvent_Disponibilita_{_slug(ev.get("nome"))}.xlsx"'})
         if mode in ("fasce", "fasce_names"):
@@ -724,12 +784,12 @@ def _pdf_fasce(ev, org_name, rows, names=False):
 
     story = [Paragraph("Copertura per fasce" + (" · elenco nominativo" if names else ""), ss["Title"].clone("fh1", alignment=0, fontSize=16, leading=20)),
              Paragraph(f"<b>{escape(ev.get('nome') or '')}</b>" + (f" · {escape(org_name)}" if org_name else ""), ss["BodyText"]),
-             Paragraph("Per Team: Disponibili = confermati del Team che coprono l'intera fascia; Assegnati = persone assegnate al Team nella fascia; Mancanti = Necessari - Assegnati.", sub), Spacer(1, 6)]
+             Paragraph("Per Team: Disponibili = confermati del Team che coprono l'intera fascia; Assegnati = persone assegnate al Team nella fascia, compresi i volontari dei gruppi assegnati a quantità; Mancanti = Necessari - Assegnati.", sub), Spacer(1, 6)]
     data = [[Paragraph(h, hcell) for h in ("Giorno", "Fascia", "Orario", "Team", "Disponibili", "Assegnati", "Necessari", "Mancanti")]]
     st = []
     for j, x in enumerate(rows, 1):
         data.append([dl(x["date"]), x["label"], f"{x['start'] or '?'}–{x['end'] or '?'}", Paragraph(escape(x["team"]), cell), str(x["available"]),
-                     str(x["assigned"]), str(x["needed"] or "—"), str(x["missing"]) if x["missing"] is not None else "—"])
+                     str(x["assigned"]) + (f" (di cui {x['group_assigned']} dei gruppi)" if x.get("group_assigned") else ""), str(x["needed"] or "—"), str(x["missing"]) if x["missing"] is not None else "—"])
         if x["status"]:
             st.append(("BACKGROUND", (7, j), (7, j), colors.HexColor(STATUS[x["status"]][1])))
     story.append(tbl(data, [W * w for w in (0.12, 0.11, 0.12, 0.21, 0.11, 0.11, 0.11, 0.11)], st))
@@ -751,7 +811,7 @@ def _pdf_fasce(ev, org_name, rows, names=False):
     return buf.getvalue()
 
 
-def _xlsx(ev, people):
+def _xlsx(ev, people, extra=None):
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
     wb = Workbook()
@@ -790,6 +850,8 @@ def _xlsx(ev, people):
     wi.append(["Numero di incarichi", n_inc])
     for col, w in zip("ABCDEFGHI", (18, 16, 15, 13, 22, 24, 12, 8, 8)):
         wi.column_dimensions[col].width = w
+    if extra:
+        extra(wb)
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -836,7 +898,7 @@ def _pdf(ev, org_name, day_iso, sections, names=False):
         k = d["kpis"]
         story.append(Paragraph(f"Mansione: {escape(label)}", gh))
         story.append(Paragraph(f"Persone disponibili nel giorno: <b>{k['day_people']}</b> · Max contemporanei: <b>{k['max']}</b> · Min: <b>{k['min']}</b> · "
-                               f"Orario da confermare: <b>{k['tbc']}</b>", sub))
+                               f"Orario da confermare: <b>{k['tbc']}</b>" + (f" · Volontari dei gruppi (senza nominativo): <b>{k['day_groups']}</b>" if k.get("day_groups") else ""), sub))
         if names:
             for sl in d["slots"]:
                 ids = sl["full"] + sl["partial"]
@@ -854,7 +916,7 @@ def _pdf(ev, org_name, day_iso, sections, names=False):
         st = []
         for j, sl in enumerate(d["slots"], 1):
             lab, bg = STATUS.get(sl["status"], ("—", None))
-            data.append([Paragraph(f"{sl['start']}–{sl['end']}", cell), str(sl["available"]), str(len(sl["partial"])), str(sl["assigned"]),
+            data.append([Paragraph(f"{sl['start']}–{sl['end']}", cell), str(sl["available"]) + (f" (di cui {sl['groups']} dei gruppi)" if sl.get("groups") else ""), str(len(sl["partial"])), str(sl["assigned"]),
                          str(sl["needed"] or "—"), lab])
             if bg:
                 st.append(("BACKGROUND", (5, j), (5, j), colors.HexColor(bg)))

@@ -1,11 +1,14 @@
+import { useEffect, useState } from "react";
+import api from "@/lib/api";
 import { teamCounts } from "@/components/TeamMembersDialog";
+import { GroupTotals } from "@/components/groups/GroupCollective";
 import { Users, UserCheck, UserX } from "lucide-react";
 
 // Stessa regola del backend (_team_coverage): mancanti per team = MAX(0, richiesti - assegnati).
-export function volunteerSummary(teams, staffLinks, eventIds) {
+export function volunteerSummary(teams, staffLinks, eventIds, groupQty = {}) {
   const out = { req: 0, assigned: 0, assignedReq: 0, missing: 0, noReq: 0 };
   (teams || []).filter((t) => eventIds.has(t.evento_id)).forEach((t) => {
-    const n = teamCounts(t, staffLinks).vol.size;
+    const n = teamCounts(t, staffLinks).vol.size + (groupQty[t.id] || 0);
     out.assigned += n;
     if (t.volontari_richiesti == null) { out.noReq += 1; return; }
     out.req += t.volontari_richiesti;
@@ -26,7 +29,12 @@ function Box({ icon: Icon, label, value, tone, testid }) {
 
 export default function VolunteerSummary({ teams, staffLinks, events, evFilter }) {
   const ids = new Set(evFilter === "all" ? (events || []).map((e) => e.id) : [evFilter]);
-  const s = volunteerSummary(teams, staffLinks, ids);
+  const [gt, setGt] = useState(null);
+  useEffect(() => {
+    api.get("/staff/vol-groups/summary", { params: evFilter === "all" ? {} : { evento_id: evFilter } }).then(({ data }) => setGt(data)).catch(() => setGt(null));
+  }, [evFilter, staffLinks]);
+  const s = volunteerSummary(teams, staffLinks, ids, gt?.team || {});
+  const fromGroups = Object.values(gt?.team || {}).reduce((a, b) => a + b, 0);
   const pct = s.req > 0 ? Math.round((s.assignedReq / s.req) * 100) : null;
   const done = s.req > 0 && s.missing === 0;
   return (
@@ -36,6 +44,8 @@ export default function VolunteerSummary({ teams, staffLinks, events, evFilter }
         <Box icon={UserCheck} label="Assegnati" value={s.assigned} testid="vol-sum-assigned" />
         <Box icon={UserX} label="Mancanti" value={s.missing} tone={s.req === 0 ? "text-slate-400" : s.missing > 0 ? "text-red-600" : "text-emerald-600"} testid="vol-sum-missing" />
       </div>
+      {fromGroups > 0 && <p className="text-[11px] text-slate-500" data-testid="vol-sum-groups">Assegnati: di cui <b>{fromGroups}</b> volontari dei gruppi assegnati a quantità (senza nominativo).</p>}
+      {gt && gt.gruppi > 0 && <GroupTotals t={gt} />}
       <div data-testid="vol-sum-coverage">
         <div className="flex justify-between text-xs text-slate-500 mb-1">
           <span>Copertura volontari</span>

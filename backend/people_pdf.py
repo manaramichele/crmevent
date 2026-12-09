@@ -162,10 +162,29 @@ def build(db, deps: dict):
                 sizes[k] = sizes.get(k, 0) + 1
             sz = sorted(sizes.items(), key=lambda kv: (kv[0] == "Non indicata", order.index(kv[0]) if kv[0] in order else 999, kv[0]))
             sections.append((g, rows, sz))
+        coll = {}
+        if ev and "groups" in deps:  # gestione collettiva: quantità senza nominativo, distinte dalle persone registrate
+            VG = deps["groups"]
+            tn = {t["id"]: t.get("nome") or "" for t in await db.teams.find({"org_id": org, "evento_id": ev["id"]}, {"_id": 0, "id": 1, "nome": 1}).to_list(2000)}
+            for g in await VG["compute"](org, [ev["id"]], body.gruppo or None):
+                c = g.get("capogruppo")
+                lines = [f"<b>Gestione collettiva</b> · volontari disponibili: <b>{g['disponibili']}</b> · confermati: <b>{g['confermati']}</b> · con nominativo: <b>{g['nominativi']}</b> · "
+                         f"senza nominativo: <b>{g['senza_nominativo']}</b>" + (f" · disponibili non confermati: <b>{g['in_attesa']}</b>" if g["in_attesa"] else "")]
+                if c:
+                    lines.append(f"Capogruppo: <b>{c['cognome']} {c['nome']}</b> ({'compreso nel numero' if g.get('capogruppo_incluso', True) else 'persona aggiuntiva'})")
+                if g.get("disponibilita"):
+                    lines.append("Disponibilità: " + " · ".join(f"{VG['day'](x['date'])} {x['fascia'].capitalize()}: <b>{x['n']}</b>" for x in g["disponibilita"]))
+                for a in g.get("assegnazioni") or []:
+                    lines.append(f"Assegnazione: {' · '.join(v for v in (tn.get(a.get('team_id')), a.get('ruolo')) if v)} — <b>{a['n']}</b> persone"
+                                 + (f" · {VG['day'](a['date'])} {a['fascia'].capitalize()}" if a.get("date") else " · tutto l'evento"))
+                coll[g["nome"]] = (lines, g["senza_nominativo"])
+                if g["nome"] not in groups:
+                    sections.append((g["nome"], [], []))
+            sections.sort(key=lambda x: _fold(x[0]))
         o = await db.organizations.find_one({"id": org}, {"_id": 0, "nome": 1}) or {}
         logo = await _logo(ev, org) if ev else await _logo({}, org)
         total = sum(len(s[1]) for s in sections)
-        pdf = _render_groups(body.gruppo, ev, o.get("nome") or "", logo, sections, total)
+        pdf = _render_groups(body.gruppo, ev, o.get("nome") or "", logo, sections, total, coll)
         name = re.sub(r"[^A-Za-z0-9]+", "", body.gruppo or "TuttiIGruppi")[:40] or "Gruppo"
         fname = f"CRMEvent_Gruppo_{name}_{datetime.now(ROME).strftime('%Y-%m-%d')}.pdf"
         return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{fname}"', "X-Export-Count": str(total)})
@@ -173,7 +192,9 @@ def build(db, deps: dict):
     return {"router": r}
 
 
-def _render_groups(single, ev, org_name, logo, sections, total):
+def _render_groups(single, ev, org_name, logo, sections, total, coll=None):
+    coll = coll or {}
+    anon = sum(v[1] for v in coll.values())
     from xml.sax.saxutils import escape
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
@@ -216,7 +237,7 @@ def _render_groups(single, ev, org_name, logo, sections, total):
         return Paragraph(f"<b>Riepilogo taglie</b> ({n} {'persona' if n == 1 else 'persone'}): {txt}", sub)
 
     info = [Paragraph(escape(title), h1), Paragraph(f"<b>{escape(ev_name)}</b>" + (f" · {escape(org_name)}" if org_name else ""), ss["BodyText"]),
-            Paragraph(f"Generato il {gen} · <b>Persone: {total}</b>" + ("" if single else f" · Gruppi: {len(sections)}"), sub),
+            Paragraph(f"Generato il {gen} · <b>Persone con nominativo: {total}</b>" + (f" · <b>Volontari dei gruppi senza nominativo: {anon}</b> · <b>Totale: {total + anon}</b>" if coll else "") + ("" if single else f" · Gruppi: {len(sections)}"), sub),
             Paragraph("<i>In corsivo: attività preferita indicata, quando non è ancora assegnata una mansione.</i>", sub)]
     story = []
     if logo:
@@ -235,7 +256,11 @@ def _render_groups(single, ev, org_name, logo, sections, total):
             story.append(PageBreak())
         if not single:
             story.append(Paragraph(f"{escape(g)} <font size=10 color='#64748B'>· {len(rows)} {'persona' if len(rows) == 1 else 'persone'}</font>", gh))
-        story += [table(rows), Spacer(1, 6), sizes_para(sz, len(rows))]
+        for ln in (coll.get(g) or ([], 0))[0]:
+            story.append(Paragraph(ln, sub))
+        if g in coll:
+            story.append(Spacer(1, 5))
+        story += [table(rows), Spacer(1, 6), sizes_para(sz, len(rows))] if rows else [Paragraph("Nessun nominativo registrato per questo gruppo.", sub)]
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=14 * mm, rightMargin=14 * mm, topMargin=12 * mm, bottomMargin=16 * mm, title=title, author="CRMEvent")
     doc.build(story, onFirstPage=footer, onLaterPages=footer)

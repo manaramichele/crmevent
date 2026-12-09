@@ -1,0 +1,26 @@
+{
+  "summary": "Verified increment 'Gestione collettiva dei gruppi di volontari' end-to-end. Backend: python3 /app/backend/tests/groups_seed.py test -> 29/29 PASS (totals coherent, no fake person records, scaling of named members, over-assignment warnings, days not summed in team coverage, cross-tenant 404, role 403, email preview/send, personal area for capogruppo, exports xlsx/pdf). Frontend desktop @1920x1080 as hosptest.admin@example.com: /staff-volontari?evento=ev_hosptest -> tab Gruppi shows group-totals with gt-staff=8, gt-vol-ind=7, gt-vol-gruppi=22, gt-vol-tot=29, gt-persone=37, gt-attesa=6 (coherent with API totals; named members scale individuali=5+2=7 and gruppi=24-2=22, total stays 29). Cards group-card-'Associazione Alfa' with group-coll-Associazione Alfa text '24 confermati su 30 disponibili / Senza nominativo: 22 · con nominativo: 2 / Capogruppo: Gruppo Carlo', and group-card-'Gruppo Beta' empty. Switching groups-event-filter to 'Tutti gli eventi' hides group-manage-* buttons (0 found) and shows groups-pick-event hint. group-manage-'Gruppo Beta' opens group-dialog with group-capo-button, group-disponibili, group-confermati, group-fill-all, group-asg-add, group-comm, group-save, group-capo-incluso. group-warnings not initially rendered (expected, shows only when assignments exceed availability). People table in Gruppi tab unchanged (only existing persons with 'Associazione Alfa' appear: Mara Gruppo, Milo Gruppo). Dashboard /app?evento=ev_hosptest: widget-staff present with staff-groups block including staff-vol_gruppi=22, staff-tot_vol=29, staff-tot_persone=37, staff-gruppi_attesa=6; sum-volontari=29 (individual+group); team rows mention 'dai gruppi' (e.g. 'Team Percorso ... 15 dai gruppi'). Mobile @390x844 as hosptest.capo@example.com: /app lists Maratona di Pisa; event page shows vol-group-'Associazione Alfa' with vol-group-confermati=24, vol-group-disp listing both slots (Dom 20/12 Mattina 30, Pomeriggio 20), vol-group-asg with 3 assignments including Team Percorso 15 persone, vol-group-istruzioni 'Ritrovo generale ore 5:30 al gazebo', vol-group-share present. Internal 'Nota interna riservata' NOT leaked. No horizontal overflow (scrollWidth-clientWidth=0). Backend-level 29/29 covers permissions (403/404 cross-tenant), exports, email preview/send, named-members scaling and no double counting, hourly coverage per team/day without summing.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/groups_seed.py"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "vol_groups.py totals correctly split volontari_individuali vs volontari_gruppi and keep in_attesa separated; capogruppo counted once via _portal_presence fallback (verified seed case 27).",
+    "coverage._add_groups correctly subtracts named members from collective availability to avoid double counting (verified case 'nominativi scalano anche dalla disponibilità collettiva 30-3').",
+    "GroupCollective dialog uses modal with proper testids; warnings block is conditional on assignments > availability in same fascia (not rendered when empty) — acceptable.",
+    "MyGroupCard excludes internal notes (verified no 'Nota interna riservata' in rendered DOM) and exposes only vol-group-* testids; capogruppo has no admin access path, /staff-volontari not reachable."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (29/29 groups_seed)", "frontend": "100% on all covered flows"},
+  "test_credentials": "HospTest2026! for hosptest.{admin,capo,gb,ga,gc,admin2,verdi}@example.com",
+  "seed_data_creation": "No new seeds. groups_seed.py test was run which resets gruppi data per the briefing (Alfa 30/24, capogruppo gp_capo, 2 slots, 3 assignments, 2 named; Beta empty).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All group-collective testids are correctly wired: on /staff-volontari Gruppi tab -> group-totals + gt-staff/gt-vol-ind/gt-vol-gruppi/gt-vol-tot/gt-persone/gt-attesa, groups-event-filter, groups-pick-event hint (all events), groups-export-xlsx, group-card-<name>, group-coll-<name>, group-manage-<name>; dialog -> group-dialog, group-capo-button, group-capo-cell, group-capo-email, group-disponibili, group-confermati, group-slot-on/n-*, group-fill-all, group-asg-add/team/ruolo/slot/n/note/del, group-capo-incluso, group-warnings (conditional), group-comm/mail/mail-preview/mail-msg/mail-send/last-comm, group-save, group-count-note. Dashboard widget-staff has staff-groups child with staff-vol_gruppi/tot_vol/tot_persone/gruppi_attesa. Capogruppo personal area: vol-group-<name>/confermati/disp/asg/istruzioni/share. Login via /login with [data-testid=submit-auth-button]; cookie banner button 'Reject non-essential'."
+}

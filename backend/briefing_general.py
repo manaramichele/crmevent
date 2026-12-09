@@ -292,6 +292,9 @@ def build(db, deps: dict):
                     e["team_ids"].append(i["team_id"]); e["teams"].append(tn.get(i["team_id"]) or "")
                 if i["ruolo"] and i["ruolo"] not in e["mansioni"]:
                     e["mansioni"].append(i["ruolo"])
+        capi = [g["capogruppo_id"] for g in await db.volunteer_groups.find({"org_id": org_id, "evento_id": eid, "capogruppo_id": {"$nin": [None, ""]}}, {"_id": 0, "capogruppo_id": 1}).to_list(500) if g["capogruppo_id"] not in out]
+        for p in await db.persons.find({"org_id": org_id, "id": {"$in": capi}}, {"_id": 0, "id": 1, "nome": 1, "cognome": 1}).to_list(500):
+            out[p["id"]] = {"id": p["id"], "nome": p.get("nome") or "", "cognome": p.get("cognome") or "", "categorie": ["volontario"], "team_ids": [], "teams": [], "mansioni": ["Capogruppo"]}
         return sorted(out.values(), key=lambda p: (p["cognome"].lower(), p["nome"].lower()))
 
     def _authorized(st: dict, people: list) -> list:

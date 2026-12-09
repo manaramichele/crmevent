@@ -4323,7 +4323,7 @@ async def _portal_links(user: dict) -> list:
 async def my_area(user: dict = Depends(get_current_user)):
     """Area personale disponibile solo con almeno un'assegnazione operativa (Staff/Volontario)."""
     for oid, pid in await _portal_links(user):
-        if await db.staff.find_one({"persona_id": pid, "org_id": oid}, {"_id": 1}):
+        if await db.staff.find_one({"persona_id": pid, "org_id": oid}, {"_id": 1}) or await VG["led_by"](oid, pid):
             return {"personale": True}
     return {"personale": False}
 
@@ -4333,7 +4333,15 @@ async def _portal_presence(user: dict, event_id: str):
         pr = await db.staff.find_one({"persona_id": pid, "evento_id": event_id, "org_id": oid}, {"_id": 0})
         if pr:
             return pr, oid, pid
+    for oid, pid in await _portal_links(user):  # capogruppo senza incarico individuale: vede la scheda del proprio gruppo
+        gs = await VG["led_by"](oid, pid, event_id)
+        if gs:
+            return _capo_presence(oid, pid, gs[0]), oid, pid
     raise HTTPException(status_code=404, detail="Evento non trovato")  # object check
+
+
+def _capo_presence(oid: str, pid: str, g: dict) -> dict:
+    return {"id": f"grp_{g['id']}", "org_id": oid, "evento_id": g["evento_id"], "persona_id": pid, "categoria": "volontario", "stato": "confermato", "ruolo": "Capogruppo", "orari": [], "capogruppo": True}
 
 
 @api.get("/me/events")
@@ -4344,6 +4352,12 @@ async def my_events(user: dict = Depends(get_current_user)):
             ev = await db.events.find_one({"id": pr["evento_id"], "org_id": oid}, {"_id": 0})
             if ev:
                 out.append({"event": ev, "presence": pr})
+        seen = {x["event"]["id"] for x in out}
+        for g in await VG["led_by"](oid, pid):
+            ev = await db.events.find_one({"id": g["evento_id"], "org_id": oid}, {"_id": 0}) if g["evento_id"] not in seen else None
+            if ev:
+                seen.add(ev["id"])
+                out.append({"event": ev, "presence": _capo_presence(oid, pid, g)})
     out.sort(key=lambda x: x["event"].get("data_inizio") or "9999")
     return {"events": out}
 
@@ -4484,7 +4498,7 @@ async def my_event_detail(event_id: str, user: dict = Depends(get_current_user))
     my_meals.sort(key=lambda m: ((m.get("data") or ""), (m.get("orario") or "")))
     return {"event": event, "presence": presence, "incarichi": incs, "disponibilita": await _disponibilita_view(event, presence, incs, sempre=True), "briefing_visibile": await BRIEF["can_view"](oid, event_id, pid), "team": team,
             "team_leader": leader, "colleagues": colleagues, "maps": prio + others,
-            "lodgings": my_lodgings, "meals": my_meals}
+            "lodgings": my_lodgings, "meals": my_meals, "gruppi": await VG["personal"](oid, pid, event_id)}
 
 
 @api.post("/me/events/{event_id}/calendar-sync")
@@ -14838,8 +14852,42 @@ import gantt  # noqa: E402
 GANTT = gantt.build({"db": db, "adm": require_admin, "now_iso": now_iso, "new_id": new_id, "email_utils": email_utils, "app_url": APP_URL,
                      "audit": record_audit, "logger": logger, "tz": ZoneInfo("Europe/Rome"), "event_logo": lambda e: _event_logo_url(e)})
 app.include_router(GANTT["router"])
+import vol_groups  # noqa: E402
+
+
+async def _vg_mail_logo(org_id: str, ev: dict) -> Optional[str]:
+    if ev.get("logo_url") and await _event_logo_png(ev):
+        return _event_logo_url(ev)
+    o = await db.organizations.find_one({"id": org_id}, {"_id": 0, "logo_url": 1}) or {}
+    return o["logo_url"] if str(o.get("logo_url") or "").startswith("https://") else None
+
+
+async def _vg_portal_account(admin: dict, person_id: str) -> str:
+    """Accesso all'Area personale per il capogruppo: account esistente invariato; nuovo account Volontario da attivare."""
+    person = await db.persons.find_one(oq(admin, id=person_id), {"_id": 0})
+    email = (person.get("email") or "").lower()
+    existing = await db.users.find_one({"email": email}, {"_id": 0})
+    if existing and existing.get("password_hash") and existing.get("active", True):
+        return ACCESS_URL
+    if existing and (existing.get("role") not in ("staff", "volunteer") or await db.memberships.find_one({"user_id": existing["user_id"]}, {"_id": 1})):
+        return ACCESS_URL  # account gestionale: usa il proprio accesso
+    token = secrets.token_urlsafe(32)
+    exp = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
+    if existing:
+        await db.users.update_one({"email": email}, {"$set": {"activation_token": token, "activation_expires": exp, "active": True}})
+    else:
+        await db.users.insert_one({"user_id": f"user_{uuid.uuid4().hex[:12]}", "email": email, "name": f"{person['nome']} {person.get('cognome', '')}".strip(), "role": "volunteer",
+                                   "auth_provider": "password", "person_id": person_id, "org_id": admin["org_id"], "active": True, "picture": person.get("foto_url", ""), "cellulare": person.get("cellulare") or person.get("telefono") or "",
+                                   "activation_token": token, "activation_expires": exp, "created_at": now_iso()})
+    await db.persons.update_one(oq(admin, id=person_id), {"$set": {"invite_status": "invito_inviato", "user_role": "volunteer", "last_invite_at": now_iso(), "last_invite_by": admin.get("name") or admin.get("email")}})
+    return f"{APP_URL}/attiva?token={token}"
+
+
+VG = vol_groups.build(db, {"require_admin": require_admin, "avail_days": _avail_days, "audit": record_audit, "mail_logo": _vg_mail_logo, "access_url": ACCESS_URL,
+                           "can_invite": _assert_can_invite, "portal_account": _vg_portal_account, "logger": logger})
+app.include_router(VG["router"])
 import dashboard as dashboard_widgets  # noqa: E402
-app.include_router(dashboard_widgets.build({"db": db, "adm": require_admin, "now_iso": now_iso, "gantt": GANTT, "tz": ZoneInfo("Europe/Rome"), "logger": logger})["router"])
+app.include_router(dashboard_widgets.build({"db": db, "adm": require_admin, "now_iso": now_iso, "gantt": GANTT, "tz": ZoneInfo("Europe/Rome"), "logger": logger, "groups": VG})["router"])
 
 
 @api.post("/cron/gantt-reminders")
@@ -14883,8 +14931,8 @@ ANA = anagrafica.build(db, {"require_admin": require_admin, "pref_label": avail_
 app.include_router(ANA["router"])
 OPT = option_lists.build(db, {"require_admin": require_admin, "get_settings": _org_settings, "allows": P.allows, "default_settings": default_settings})
 app.include_router(OPT["router"])
-app.include_router(people_pdf.build(db, {"require_admin": require_admin, "resolve_attachment": _resolve_attachment, "read_file_rec": _read_file_rec, "fallback_logo": _LOGO_PATH})["router"])
-app.include_router(coverage.build(db, {"require_admin": require_admin, "avail_days": _avail_days, "record_audit": record_audit})["router"])
+app.include_router(people_pdf.build(db, {"require_admin": require_admin, "resolve_attachment": _resolve_attachment, "read_file_rec": _read_file_rec, "fallback_logo": _LOGO_PATH, "groups": VG})["router"])
+app.include_router(coverage.build(db, {"require_admin": require_admin, "avail_days": _avail_days, "record_audit": record_audit, "groups": VG})["router"])
 app.include_router(collab_access.build(db, {"require_admin": require_admin, "require_superadmin": require_base_superadmin, "record_audit": record_audit,
                                             "now_iso": now_iso, "new_id": new_id, "create_invite": _create_invite, "send_invite_email": _send_invite_email,
                                             "invite_status": _invite_status, "org_or_404": _org_or_404, "guard_last_admin": _guard_last_admin,
