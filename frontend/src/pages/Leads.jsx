@@ -105,7 +105,7 @@ export default function Leads({ embedded = false, initialOrigine = "" }) {
         ))}
       </div>
       <div className="hidden md:block bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="overflow-x-auto"><table className="w-full text-sm">
+        <div className="overflow-x-auto table-scroll"><table className="w-full text-sm">
           <thead><tr className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider">
             <th className="text-left px-4 py-2.5">Nome</th><th className="text-left px-4 py-2.5">Organizzazione</th><th className="text-left px-4 py-2.5">Email</th><th className="text-left px-4 py-2.5">Origine</th><th className="text-left px-4 py-2.5">Data</th><th className="text-left px-4 py-2.5">Stato</th>
           </tr></thead>

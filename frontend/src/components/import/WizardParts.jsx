@@ -29,7 +29,7 @@ export function MappingTable({ read, fields, mapping, setMapping }) {
   return (
     <div className="space-y-2">
       {missing.length > 0 && <p className="text-xs text-red-600" data-testid="import-missing-required">Da abbinare: {missing.map((f) => f.label).join(", ")}</p>}
-      <div className="overflow-x-auto rounded-lg border border-slate-200">
+      <div className="overflow-x-auto rounded-lg border border-slate-200 table-scroll">
         <table className="w-full text-sm" data-testid="import-mapping-table">
           <thead className="bg-slate-50"><tr className="text-left text-xs text-slate-500">{["Colonna del file", "Campo CRMEvent", "Esempio", "Stato"].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr></thead>
           <tbody>{read.columns.map((c, i) => {
@@ -144,7 +144,7 @@ export function PreviewPanel({ prev, ctx }) {
           <div><b>Responsabili collegati:</b> {p.responsabili_collegati}{p.responsabili_non_trovati.length > 0 && <span className="text-amber-700"> · non trovati: {p.responsabili_non_trovati.join(", ")}</span>}</div>
           {p.eventi_senza_pipeline_attiva.length > 0 && <div className="text-amber-700">Pipeline non attiva su: {p.eventi_senza_pipeline_attiva.join(", ")}. I dati saranno visibili all'organizzazione solo dopo l'attivazione.</div>}
         </div>)}
-      <div className="overflow-x-auto max-h-[380px] rounded-lg border border-slate-200">
+      <div className="overflow-x-auto max-h-[380px] rounded-lg border border-slate-200 table-scroll">
         <table className="w-full text-sm"><thead className="bg-slate-50 sticky top-0"><tr className="text-left text-xs text-slate-500">{["Riga", "Dati", "Stato", "Azione", "Note"].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr></thead>
           <tbody>{prev.items.map((x, i) => (
             <tr key={i} className="border-t border-slate-100" data-testid={`import-preview-row-${i}`}>

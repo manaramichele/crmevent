@@ -8,7 +8,7 @@ export function TaskList({ tasks, states, onOpen, showEvent, eventName }) {
   const [sort, setSort] = useState(["scadenza", 1]);
   const rows = [...tasks].sort((a, b) => String(a[sort[0]] || "~").localeCompare(String(b[sort[0]] || "~")) * sort[1]);
   return (
-    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white" data-testid="gantt-list">
+    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white table-scroll" data-testid="gantt-list">
       <table className="w-full text-sm">
         <thead><tr className="bg-slate-50 text-xs uppercase text-slate-500">
           {showEvent && <th className="px-3 py-2 text-left">Evento</th>}

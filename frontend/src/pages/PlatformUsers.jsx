@@ -134,7 +134,7 @@ export default function PlatformUsers({ embedded = false, onChanged }) {
         ))}
         {rows.length === 0 && <div className="py-10 text-center text-slate-400 text-sm">Nessun utente trovato.</div>}
       </div>
-      <div className="hidden md:block bg-white border border-slate-200 rounded-xl shadow-sm overflow-x-auto">
+      <div className="hidden md:block bg-white border border-slate-200 rounded-xl shadow-sm overflow-x-auto table-scroll">
         <table className="w-full text-sm" data-testid="users-table">
           <thead><tr className="border-b border-slate-200 bg-slate-50/70 text-left text-slate-600">
             {["Cognome e Nome", "Email", "Tipologia", "Organizzazione", "Ruolo", "Eventi autorizzati", "Stato accesso", "Ultimo accesso"].map((h) => <th key={h} className="px-4 py-3 font-semibold whitespace-nowrap">{h}</th>)}

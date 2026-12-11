@@ -34,7 +34,7 @@ export function MarketplaceInterests() {
         <Button variant="outline" disabled={!rows?.length} onClick={csv} data-testid="mkt-admin-interests-all-csv"><Download className="w-4 h-4 mr-1" />Esporta CSV</Button>
         <span className="text-sm text-slate-600" data-testid="mkt-admin-interests-summary">{rows ? `${rows.length} richieste · ${orgs} organizzazioni` : ""}</span>
       </div>
-      <div className="rounded-xl border border-slate-200 overflow-x-auto">
+      <div className="rounded-xl border border-slate-200 overflow-x-auto table-scroll">
         <table className="w-full min-w-[900px] text-sm" data-testid="mkt-admin-interests-all-table">
           <thead className="bg-slate-50 text-xs text-slate-500"><tr>{["Servizio", "Organizzazione", "Nome", "Cognome", "Email", "Data richiesta", "Brevo"].map((h) => <th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead>
           <tbody>{!rows ? <tr><td colSpan={7} className="p-4 text-slate-400">Caricamento...</td></tr> : !rows.length ? <tr><td colSpan={7} className="p-6 text-center text-slate-500">Nessuna richiesta.</td></tr> : rows.map((r) => (

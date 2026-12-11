@@ -84,7 +84,7 @@ export function OrganizersPanel() {
         <Button size="sm" onClick={() => setOpen(null)} className="ml-auto bg-[#0ABAB5] hover:bg-[#09A8A3] text-slate-900" data-testid="cal-org-new"><Plus className="w-4 h-4 mr-1" />Nuovo organizzatore</Button>
       </div>
       <div className="text-xs text-slate-500">{d.total} organizzatori</div>
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white"><table className="w-full min-w-[820px] text-sm" data-testid="cal-org-table">
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white table-scroll"><table className="w-full min-w-[820px] text-sm" data-testid="cal-org-table">
         <thead className="bg-slate-50 text-xs text-slate-500"><tr>{["", "Organizzatore", "Località", "Email", "Eventi", "Privacy", "Stato commerciale", ""].map((h, i) => <th key={i} className="px-3 py-2 text-left">{h}</th>)}</tr></thead>
         <tbody>{d.rows.map((o) => (
           <tr key={o.id} className="border-t border-slate-100" data-testid={`cal-org-row-${o.id}`}>

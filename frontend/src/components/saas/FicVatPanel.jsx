@@ -33,7 +33,7 @@ export function FicVatPanel() {
           </div>
           {d.error && <div className="text-red-600" data-testid="fic-vat-error">Errore API: {d.error}</div>}
           {zero.length > 0 && (
-            <div className="overflow-x-auto"><table className="min-w-[560px] w-full" data-testid="fic-vat-table">
+            <div className="overflow-x-auto table-scroll"><table className="min-w-[560px] w-full" data-testid="fic-vat-table">
               <thead><tr className="text-slate-400"><th className="text-left py-1">ID</th><th className="text-left">Descrizione</th><th className="text-left">IVA</th><th className="text-left">Natura</th><th className="text-left">Descr. e-fattura</th><th></th></tr></thead>
               <tbody>{zero.map((r) => <tr key={r.id} className="border-t border-slate-100"><td className="py-1">{r.id}</td><td>{r.description}{r.is_disabled ? " (disattivata)" : ""}</td><td>{r.value}%</td><td>{r.ei_type || "—"}</td><td>{r.ei_description || "—"}</td>
                 <td>{d.match?.id !== r.id && <button type="button" className="text-[#088F8A] font-semibold" onClick={() => save(r.id)} data-testid={`fic-vat-use-${r.id}`}>Usa</button>}</td></tr>)}</tbody>

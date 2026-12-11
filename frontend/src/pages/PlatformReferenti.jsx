@@ -9,7 +9,7 @@ const COLS = [["org", "Organizzazione"], ["aziende", "Aziende"], ["referenti", "
 function Report({ rows }) {
   const [open, setOpen] = useState(null);
   return (
-    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white table-scroll">
       <table className="w-full text-sm" data-testid="referenti-report">
         <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr>{COLS.map(([k, l]) => <th key={k} className="px-3 py-2">{l}</th>)}</tr></thead>
         <tbody>{rows.map((r) => (<Fragment key={r.org_id}>

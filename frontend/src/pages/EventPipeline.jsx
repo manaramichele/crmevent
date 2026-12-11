@@ -396,7 +396,7 @@ export default function EventPipeline() {
               <Select value={filters.stato} onValueChange={(v) => setFilters((f) => ({ ...f, stato: v }))}><SelectTrigger className="w-36" data-testid="filter-stato"><SelectValue placeholder="Stato" /></SelectTrigger><SelectContent><SelectItem value="all">Tutti gli stati</SelectItem>{Object.entries(STATI).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent></Select>
               <Select value={filters.priorita} onValueChange={(v) => setFilters((f) => ({ ...f, priorita: v }))}><SelectTrigger className="w-36" data-testid="filter-priorita"><SelectValue placeholder="Priorità" /></SelectTrigger><SelectContent><SelectItem value="all">Tutte le priorità</SelectItem>{Object.entries(PRIO).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent></Select>
             </div>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto table-scroll">
               <table className="w-full text-sm" data-testid="pipeline-tasks-table">
                 <thead><tr className="text-left text-xs text-slate-400 uppercase tracking-wide border-b border-slate-100">
                   {[["titolo", "Attività"], ["categoria", "Categoria"], ["responsabile", "Responsabile"], ["scadenza", "Scadenza"], ["stato", "Stato"], ["priorita", "Priorità"]].map(([key, label], i) => (

@@ -112,7 +112,7 @@ function ProjectBom({ proj, refresh }) {
     <div className="space-y-3" data-testid="bom-project">
       <div className="flex flex-wrap items-center gap-2"><Filters rows={d.rows} f={f} setF={setF} statuses={d.statuses} /><div className="ml-auto"><Exports base={base} name={`distinta-${proj.nome}`} /></div></div>
       {type && <CompEditor key={type.key} type={type} items={d.components[type.key] || []} onClose={() => setComp(null)} onSave={(items) => { call(api.put(`${base}/components/${encodeURIComponent(type.key)}`, { items })); setComp(null); }} />}
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white table-scroll">
         <table className="w-full min-w-[1100px] text-left">
           <thead className="bg-slate-50 text-[11px] uppercase text-slate-500"><tr>{["Categoria", "Codice materiale", "Descrizione", "Unità", "Q.tà da mappa", "Rettifica", "Q.tà totale", "Fornitore", "Note", "Stato", ""].map((h) => <th key={h} className="p-2 font-semibold">{h}</th>)}</tr></thead>
           <tbody>{rows.map((r) => <Row key={r.key} r={r} statuses={d.statuses} ro={d.read_only} save={(k, p) => call(api.put(`${base}/rows/${encodeURIComponent(k)}`, p))} onComps={setComp} onDelete={(mid) => call(api.delete(`${base}/manual/${mid}`))} />)}</tbody>
@@ -134,7 +134,7 @@ function EventBom({ eid, evName }) {
   return (
     <div className="space-y-3" data-testid="bom-event">
       <div className="flex flex-wrap items-center gap-2"><Filters rows={d.rows} f={f} setF={setF} /><div className="ml-auto"><Exports base={`/planner/events/${eid}/bom`} name={`riepilogo-materiali-${evName}`} /></div></div>
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white table-scroll">
         <table className="w-full min-w-[700px] text-left text-xs">
           <thead className="bg-slate-50 text-[11px] uppercase text-slate-500"><tr><th className="p-2">Categoria</th><th className="p-2">Codice</th><th className="p-2">Descrizione</th><th className="p-2">Unità</th>
             {d.projects.map((p) => <th key={p.id} className="p-2 text-right">{p.nome}</th>)}<th className="p-2 text-right">Totale evento</th></tr></thead>

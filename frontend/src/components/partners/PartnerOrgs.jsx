@@ -38,7 +38,7 @@ export default function PartnerOrgs() {
   return (
     <div className="space-y-5">
       <Card title={`Organizzazioni attribuite (${rows?.length ?? "…"})`} testid="partner-orgs">
-        <div className="overflow-x-auto"><table className="w-full text-sm"><thead className="text-xs text-slate-500 bg-slate-50"><tr>{["Organizzazione", "Partner", "Campagna", "Registrata", "Piano", "Stato abbonamento", "Pagamenti", "Rinnovi", "Commissioni fino al", "Origine"].map((h) => <th key={h} className="text-left p-2 first:pl-4">{h}</th>)}</tr></thead>
+        <div className="overflow-x-auto table-scroll"><table className="w-full text-sm"><thead className="text-xs text-slate-500 bg-slate-50"><tr>{["Organizzazione", "Partner", "Campagna", "Registrata", "Piano", "Stato abbonamento", "Pagamenti", "Rinnovi", "Commissioni fino al", "Origine"].map((h) => <th key={h} className="text-left p-2 first:pl-4">{h}</th>)}</tr></thead>
           <tbody>{(rows || []).map((r) => (
             <tr key={r.id} className="border-t border-slate-100" data-testid={`partner-org-${r.org_id}`}>
               <td className="p-2 pl-4 font-medium">{r.org_name}</td><td className="p-2">{r.partner_name}</td><td className="p-2">{r.campaign || "principale"}</td><td className="p-2">{dt(r.created_at)}</td>

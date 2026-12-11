@@ -36,7 +36,7 @@ import GroupsTab from "@/components/GroupsTab";
 import CoverageTab from "@/components/coverage/CoverageTab";
 import { DeleteRequestButton, DeletedRequestsButton } from "@/components/DaClassificareActions";
 import { sortIt } from "@/lib/sortOptions";
-import { CONF, confOf, AccessCell, ConfSummary, AccessEmailDialog } from "@/components/AccessEmails";
+import { CONF, confOf, AccessCell, mailState, ConfSummary, AccessEmailDialog } from "@/components/AccessEmails";
 
 const CAT = { referente: "Referente", staff: "Staff", collaboratore: "Collaboratore", volontario: "Volontario", team: "Team" };
 const STATO = { da_contattare: "Da contattare", disponibilita_richiesta: "Disponibilità richiesta", disponibile: "Disponibile", da_riconfermare: "Da riconfermare", confermato: "Confermato", non_disponibile: "Non disponibile", rinunciato: "Rinunciato" };
@@ -55,6 +55,7 @@ function PeopleTable({ rows, loading, tab, events = [], teams = [], staffLinks =
   const [mansFilter, setMansFilter] = useState("all");
   const [provFilter, setProvFilter] = useState("all");
   const [confFilter, setConfFilter] = useState("all");
+  const [mailFilter, setMailFilter] = useState("all");
   const [catFilter, setCatFilter] = useState("all");
   const [mailReq, setMailReq] = useState(null);
   const ALL_CATS = { all: ["staff", "collaboratore", "volontario"], staff: ["staff", "collaboratore"], volontari: ["volontario"] };
@@ -104,7 +105,9 @@ function PeopleTable({ rows, loading, tab, events = [], teams = [], staffLinks =
     return true;
   });
   const confRow = (r) => confOf(asg(r));
-  const filtered = summaryTab && confFilter !== "all" ? baseFiltered.filter((r) => confRow(r) === confFilter) : baseFiltered;
+  const mailOk = (r) => { const st = mailState(r); return mailFilter === "all" || (mailFilter === "mancante" ? st === "mancante" || st === "non_valida" : st === mailFilter); };
+  const filtered = (summaryTab && confFilter !== "all" ? baseFiltered.filter((r) => confRow(r) === confFilter) : baseFiltered).filter((r) => !summaryTab || mailOk(r));
+  const sendMail = (r) => (["mancante", "non_valida"].includes(mailState(r)) ? toast.error("Indirizzo email mancante o non valido: correggilo nell'anagrafica prima dell'invio") : setMailReq({ ids: [r.id], single: true }));
   const dispOf = (r) => (r.disponibilita || []).filter((d) => evFilter === "all" || d.evento_id === evFilter);
   const dispText = (r) => dispOf(r).map((d) => (evFilter === "all" && dispOf(r).length > 1 ? `${evName(d.evento_id)}: ${d.testo}` : d.testo)).join(" | ");
   const dispCell = (r) => { const t = dispText(r); return t ? <span className="block max-w-[220px] text-slate-700 text-xs leading-snug" title={t} data-testid={`disp-${r.id}`}>{t}</span> : <span className="text-slate-400" data-testid={`disp-${r.id}`}>—</span>; };
@@ -206,7 +209,7 @@ function PeopleTable({ rows, loading, tab, events = [], teams = [], staffLinks =
   const actionsCell = (r) => (
     <div className="flex items-center justify-end gap-0.5">
       {tab === "da_classificare" && <DeleteRequestButton person={r} events={events} onDone={onReload} eventIds={dcEvents(r)} />}
-      {onInvite && summaryTab && <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-500 hover:text-tiffany-active" title={r.last_invite_at ? "Reinvia email di accesso" : "Invia email di accesso"} onClick={() => setMailReq({ ids: [r.id], single: true })} data-testid={`access-email-${r.id}`}><Mail className="w-4 h-4" /></Button>}
+      {onInvite && summaryTab && <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-500 hover:text-tiffany-active" title={r.last_invite_at ? "Reinvia email di accesso" : "Invia email di accesso"} onClick={() => sendMail(r)} data-testid={`access-email-${r.id}`}><Mail className="w-4 h-4" /></Button>}
       {onInvite && <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-500 hover:text-tiffany-active" title="Gestisci accesso" onClick={() => onInvite(r)} data-testid={`invite-${r.id}`}><UserPlus className="w-4 h-4" /></Button>}
       <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-500 hover:text-tiffany-active" title="Modifica" onClick={() => onEdit(r)} data-testid={`edit-person-${r.id}`}><Pencil className="w-4 h-4" /></Button>
       {canDelete && delDialog(r, <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-500 hover:text-red-500" title="Elimina" data-testid={`delete-person-${r.id}`}><Trash2 className="w-4 h-4" /></Button>, `confirm-delete-person-${r.id}`)}
@@ -256,6 +259,7 @@ function PeopleTable({ rows, loading, tab, events = [], teams = [], staffLinks =
         {isStaffTab && <select className="h-10 w-full sm:w-36 rounded-md border border-slate-200 bg-white px-2 text-sm" value={tagliaFilter} onChange={(e) => setTagliaFilter(e.target.value)} data-testid="people-taglia-filter"><option value="all">Tutte le taglie</option><option value="none">Senza taglia</option>{tagliaOpts.map((t) => <option key={t} value={t}>{t}</option>)}</select>}
         {isStaffTab && !groupMode && <select className={fsel} value={gruppoFilter} onChange={(e) => setGruppoFilter(e.target.value)} data-testid="people-gruppo-filter"><option value="all">Tutti i gruppi</option><option value="none">Nessun gruppo</option>{gruppoOpts.map((g) => <option key={g} value={g}>{g}</option>)}</select>}
         {tab === "tutti" && <select className={fsel} value={catFilter} onChange={(e) => setCatFilter(e.target.value)} data-testid="people-cat-filter"><option value="all">Staff e Volontari</option><option value="staff">Solo Staff</option><option value="volontari">Solo Volontari</option></select>}
+        {summaryTab && <select className={fsel} value={mailFilter} onChange={(e) => setMailFilter(e.target.value)} aria-label="Email di accesso" data-testid="people-mail-filter"><option value="all">Email di accesso: tutti</option><option value="inviata">Email di accesso: inviata</option><option value="da_inviare">Email di accesso: da inviare</option><option value="mancante">Indirizzo email mancante</option></select>}
         {isStaffTab && <CopyAccessLink />}
         {summaryTab && onInvite && <Button variant="outline" onClick={() => setMailReq({ all: true })} data-testid="access-email-all-unsent"><Mail className="w-4 h-4 mr-1.5" />Invia accesso ai confermati</Button>}
         {(tab === "staff" || tab === "volontari") && <ExportPdfButton section={tab} eventoId={evFilter !== "all" ? evFilter : null} eventName={evFilter !== "all" ? evName(evFilter) : ""} personIds={displayRows.map((r) => r.id)} scopeLabel={`${displayRows.length} ${displayRows.length === 1 ? "persona" : "persone"} con i filtri attuali`} />}
@@ -283,7 +287,7 @@ function PeopleTable({ rows, loading, tab, events = [], teams = [], staffLinks =
               <div className="mt-2 space-y-1.5 text-sm text-slate-700">
                 {r.cellulare && <a href={`tel:${r.cellulare}`} className="inline-flex items-center gap-1"><Phone className="w-3.5 h-3.5 text-slate-400" />{r.cellulare}</a>}
                 <div className="flex flex-wrap items-center gap-1.5">{roleBadges(r)}{summaryTab && confCell(r)}</div>
-                {summaryTab && <AccessCell person={r} />}
+                {summaryTab && <AccessCell person={r} onFix={onEdit} />}
                 {summaryTab && <div className="flex items-start gap-2"><span className="w-20 shrink-0 text-xs text-slate-400">Qualifica</span><span>{r.ruolo || "—"}</span></div>}
                 {summaryTab && <div className="flex items-start gap-2"><span className="w-20 shrink-0 text-xs text-slate-400">Disponib.</span>{dispCell(r)}</div>}
                 {isStaffTab && <div className="flex items-start gap-2" data-testid={`m-pref-${r.id}`}><span className="w-20 shrink-0 text-xs text-slate-400 pt-1.5">Preferenza</span>{prefCell(r)}</div>}
@@ -301,7 +305,7 @@ function PeopleTable({ rows, loading, tab, events = [], teams = [], staffLinks =
               </div>
               <div className="mt-3 flex flex-wrap gap-2" onClick={(e) => e.stopPropagation()}>
                 {!isStaffTab && <TextAction icon={Eye} onClick={() => onOpen(r)} data-testid={`m-open-person-${r.id}`}>Apri</TextAction>}
-                {onInvite && summaryTab && <TextAction icon={Mail} onClick={() => setMailReq({ ids: [r.id], single: true })} data-testid={`m-access-email-${r.id}`}>{r.last_invite_at ? "Reinvia email" : "Email di accesso"}</TextAction>}
+                {onInvite && summaryTab && <TextAction icon={Mail} onClick={() => sendMail(r)} data-testid={`m-access-email-${r.id}`}>{r.last_invite_at ? "Reinvia email" : "Email di accesso"}</TextAction>}
                 {onInvite && !summaryTab && <TextAction icon={UserPlus} onClick={() => onInvite(r)} data-testid={`m-invite-${r.id}`}>{r.last_invite_at ? "Reinvia" : "Invita"}</TextAction>}
                 <TextAction icon={Pencil} onClick={() => onEdit(r)} data-testid={`m-edit-person-${r.id}`}>Modifica</TextAction>
                 {canDelete && delDialog(r, <TextAction icon={Trash2} danger data-testid={`m-delete-person-${r.id}`}>Elimina</TextAction>, `m-confirm-delete-person-${r.id}`)}
@@ -311,7 +315,7 @@ function PeopleTable({ rows, loading, tab, events = [], teams = [], staffLinks =
           ))}
       </div>
       <div className="hidden md:block bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto table-scroll">
           <table className="w-full text-sm">
             <thead><tr className="border-b border-slate-200 bg-slate-50/70">
               {(onInvite || isStaffTab) && <th className="pl-4 py-3 w-8"><input type="checkbox" className="accent-tiffany w-4 h-4" checked={allSel} onChange={toggleAll} aria-label="Seleziona tutti" data-testid={`select-invite-all-${tab}`} /></th>}
@@ -356,7 +360,7 @@ function PeopleTable({ rows, loading, tab, events = [], teams = [], staffLinks =
                         <td className="px-4 py-3">{mansCell(r)}</td>
                         <td className="px-4 py-3">{dispCell(r)}</td>
                         {summaryTab && <td className="px-4 py-3">{confCell(r)}</td>}
-                        {summaryTab && <td className="px-4 py-3"><AccessCell person={r} /></td>}
+                        {summaryTab && <td className="px-4 py-3"><AccessCell person={r} onFix={onEdit} /></td>}
                         <td className="px-4 py-3 text-slate-700 whitespace-nowrap">{r.cellulare || "—"}</td>
                         {groupMode && <td className="px-4 py-3 text-slate-700" data-testid={`email-${r.id}`}>{r.email || "—"}</td>}
                         <td className="px-4 py-3">{prefCell(r)}</td>
@@ -483,6 +487,7 @@ export default function Persons({ mode = "anagrafiche" }) {
   // Volontari del Team = nominativi + senza nominativo dei gruppi (conteggio condiviso con il backend)
   const teamDetail = useTeamDetail("all", staffLinks);
   const [teamDet, setTeamDet] = useState(null);
+  const [missOnly, setMissOnly] = useState(false);
   const volN = (r) => teamCounts(r, staffLinks).vol.size + (teamDetail[r.id]?.senza_nominativo || 0);
   const teamCols = [
     { key: "nome", label: "Team", render: (r) => <span className="font-medium text-slate-800" data-testid={`team-name-${r.id}`}>{r.nome}</span> },
@@ -560,11 +565,15 @@ export default function Persons({ mode = "anagrafiche" }) {
           <TabsContent value="team">
             <EntityManager key={`team-${effEv}`} initialFilters={effEv !== "all" ? { evento_id: effEv } : undefined} title="Team" subtitle="Squadre operative per evento con Team Leader" endpoint="/teams"
               fields={teamFields} columns={teamCols} entityLabel="team" testid="team" section="teams" searchKeys={["nome", "area"]} onMutate={invalidateTeams} filters={[{ name: "evento_id", label: "Evento", options: eventOpts }]}
+              rowFilter={missOnly ? (r) => r.volontari_richiesti != null && volN(r) < r.volontari_richiesti : null}
               extraActions={(r, { update }) => <TeamNoteButton team={r} canEdit={canEditStaff} onSave={saveNote(update, r.id)} />}
               mobileCard={teamMobileCard}
               belowFilters={(fv) => (<>
                 <div className="mb-3 flex justify-end"><ExportPdfButton section="team" eventoId={fv.evento_id && fv.evento_id !== "all" ? fv.evento_id : null} eventName={events.find((e) => e.id === fv.evento_id)?.nome || ""} scopeLabel="tutti i Team dell'evento" /></div>
-                <VolunteerSummary teams={teams} staffLinks={staffLinks} events={events} evFilter={fv.evento_id || "all"} />
+                <VolunteerSummary teams={teams} staffLinks={staffLinks} events={events} evFilter={fv.evento_id || "all"} onMissing={() => setMissOnly((v) => !v)} missingActive={missOnly} />
+                {missOnly && <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" data-testid="team-missing-filter-active">
+                  <span className="font-semibold">Filtro attivo: solo Team con persone mancanti</span>
+                  <button type="button" onClick={() => setMissOnly(false)} className="ml-auto inline-flex h-8 items-center rounded-md border border-red-300 bg-white px-3 text-xs font-semibold text-red-700 hover:bg-red-100" data-testid="team-missing-filter-clear">Rimuovi filtro</button></div>}
                 <TeamAssignedDialog team={teamDet} d={teamDet && teamDetail[teamDet.id]} onClose={() => setTeamDet(null)} />
               </>)}
               renderDetail={(team, { close, edit, update }) => (

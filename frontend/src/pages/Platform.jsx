@@ -129,7 +129,7 @@ export default function Platform() {
       <NormalizePreview />
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="px-5 py-3 border-b border-slate-100 font-semibold text-sm text-slate-800">Organizzazioni</div>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto table-scroll">
           <table className="w-full text-sm">
             <thead><tr className="border-b border-slate-200 text-left text-slate-500">
               <th className="py-2.5 px-4 font-semibold">Nome</th><th className="py-2.5 px-4 font-semibold">Tipo</th><th className="py-2.5 px-4 font-semibold">Stato</th>
@@ -159,7 +159,7 @@ export default function Platform() {
       {stateFor && <AccountStateDialog user={stateFor} onClose={() => setStateFor(null)} onDone={() => { setStateFor(null); loadUsers(); setPuVer((v) => v + 1); }} />}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden mt-8" data-testid="platform-accounts">
         <div className="px-5 py-3 border-b border-slate-100 font-semibold text-sm text-slate-800 flex items-center gap-2"><Users className="w-4 h-4" />Account utenti <span className="text-slate-400 font-normal">({users.length})</span></div>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto table-scroll">
           <table className="w-full text-sm">
             <thead><tr className="border-b border-slate-200 text-left text-slate-500">
               <th className="py-2.5 px-4 font-semibold">Nome</th><th className="py-2.5 px-4 font-semibold">Email</th>

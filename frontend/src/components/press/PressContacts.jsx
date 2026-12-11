@@ -75,7 +75,7 @@ export function PressContacts({ canEdit }) {
         {canEdit && <Button variant="outline" onClick={() => setImp(true)} data-testid="press-contact-import"><Upload className="w-4 h-4 mr-1" />Importa CSV</Button>}
         <Button variant="outline" onClick={exp} data-testid="press-contact-export"><Download className="w-4 h-4 mr-1" />Esporta CSV</Button>
       </div>
-      <div className="rounded-2xl border border-slate-200 bg-white overflow-x-auto">
+      <div className="rounded-2xl border border-slate-200 bg-white overflow-x-auto table-scroll">
         <table className="w-full min-w-[900px] text-sm" data-testid="press-contacts-table">
           <thead className="bg-slate-50 text-xs text-slate-500"><tr>{["Nome", "Email", "Testata", "Tipologia", "Territorio", "Stato", "Brevo", "Inserito", ""].map((h) => <th key={h} className="px-3 py-2.5 text-left font-semibold">{h}</th>)}</tr></thead>
           <tbody>{!rows ? <tr><td colSpan={9} className="p-6 text-slate-400">Caricamento...</td></tr> : !rows.length ? <tr><td colSpan={9} className="p-8 text-center text-slate-500" data-testid="press-contacts-empty">Nessun contatto in rubrica.</td></tr> : rows.map((c) => (

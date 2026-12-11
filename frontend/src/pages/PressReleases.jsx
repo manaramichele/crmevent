@@ -40,7 +40,7 @@ function Dashboard({ d, canEdit, onNew, onOpen, onReport }) {
     <div className="space-y-5">
       <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">{C.map(([l, v]) => <div key={l} className="rounded-2xl border border-slate-200 bg-white p-4" data-testid={`press-kpi-${l}`}><div className="text-xs text-slate-500">{l}</div><div className="mt-1 text-xl font-bold text-slate-900">{v}</div></div>)}</div>
       {d.counts.da_approvare > 0 && <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-800" data-testid="press-to-approve"><Bell className="inline w-4 h-4 mr-1" />{d.counts.da_approvare} comunicato/i da approvare.</div>}
-      <div className="rounded-2xl border border-slate-200 bg-white overflow-x-auto">
+      <div className="rounded-2xl border border-slate-200 bg-white overflow-x-auto table-scroll">
         <table className="w-full min-w-[720px] text-sm" data-testid="press-releases-table">
           <thead className="bg-slate-50 text-xs text-slate-500"><tr>{["Evento", "Titolo", "Tipologia", "Stato", "Data invio", "Azioni"].map((h) => <th key={h} className="px-3 py-2.5 text-left font-semibold">{h}</th>)}</tr></thead>
           <tbody>{!d.releases.length ? <tr><td colSpan={6} className="p-10 text-center text-slate-500" data-testid="press-empty"><Newspaper className="w-8 h-8 mx-auto text-[#0ABAB5] mb-2" />Nessun comunicato.{canEdit && <Button onClick={onNew} variant="link">Crea il primo</Button>}</td></tr> : d.releases.map((r) => (

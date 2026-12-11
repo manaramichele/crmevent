@@ -28,7 +28,7 @@ export function CommsPanel() {
         <select className={SEL} value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} data-testid="cal-comms-status"><option value="">Tutti gli esiti</option>{Object.entries(SL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
         <Input value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} placeholder="Cerca organizzatore, evento, email" className="h-9 max-w-xs" data-testid="cal-comms-search" />
       </div>
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white"><table className="w-full min-w-[760px] text-sm" data-testid="cal-comms-table">
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white table-scroll"><table className="w-full min-w-[760px] text-sm" data-testid="cal-comms-table">
         <thead className="bg-slate-50 text-xs text-slate-500"><tr>{["Data", "Organizzatore", "Evento", "Template", "Esito"].map((h) => <th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead>
         <tbody>{d.rows.map((c) => <tr key={c.id} className="border-t border-slate-100" data-testid={`cal-comm-${c.id}`}>
           <td className="px-3 py-2 text-xs">{fmtDT(c.at)}</td><td className="px-3 py-2">{c.organizzatore}<div className="text-[11px] text-slate-400">{c.email}</div></td>

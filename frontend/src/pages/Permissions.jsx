@@ -45,7 +45,7 @@ function MatrixEditor({ meta, value, onChange }) {
     onChange({ ...value, sections: { ...value.sections, [sec]: [...cur] } });
   };
   return (
-    <div className="overflow-x-auto rounded-lg border border-slate-200">
+    <div className="overflow-x-auto rounded-lg border border-slate-200 table-scroll">
       <table className="w-full text-sm" data-testid="perm-matrix">
         <thead><tr className="bg-slate-50 text-xs uppercase text-slate-500">
           <th className="text-left px-3 py-2">Sezione</th>

@@ -65,7 +65,7 @@ export function LegacySubscriptions({ subs }) {
         Storico abbonamenti (vecchio modello) · {rows.length}<ChevronDown className={`w-4 h-4 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (rows.length === 0 ? <p className="px-5 pb-4 text-sm text-slate-500">Nessun abbonamento Stripe registrato.</p> : (
-        <div className="overflow-x-auto border-t border-slate-100"><table className="w-full text-xs">
+        <div className="overflow-x-auto border-t border-slate-100 table-scroll"><table className="w-full text-xs">
           <thead><tr className="text-left text-slate-500"><th className="py-2 px-4">Organizzazione</th><th className="py-2 px-4">Stato</th><th className="py-2 px-4">Ciclo</th><th className="py-2 px-4">Stripe Customer</th><th className="py-2 px-4">Stripe Subscription</th></tr></thead>
           <tbody>{rows.map((s) => <tr key={s.id} className="border-t border-slate-100"><td className="py-2 px-4">{s.nome}</td><td className="py-2 px-4">{s.status}</td><td className="py-2 px-4">{s.billing_cycle || "—"}</td><td className="py-2 px-4 font-mono">{s.stripe_customer_id || "—"}</td><td className="py-2 px-4 font-mono">{s.stripe_subscription_id || "—"}</td></tr>)}</tbody>
         </table></div>
@@ -96,7 +96,7 @@ export default function PaymentsCredits() {
       {rows === null ? <p className="p-5 text-sm text-slate-400">Caricamento...</p> : (
         <>
           <div className="md:hidden" data-testid="payments-mobile">{rows.map((o) => <Card key={o.id} o={o} onRefresh={refresh} busy={busy} />)}</div>
-          <div className="hidden md:block overflow-x-auto">
+          <div className="hidden md:block overflow-x-auto table-scroll">
             <table className="w-full text-sm" data-testid="payments-table">
               <thead><tr className="border-b border-slate-200 text-left text-slate-500">
                 {["Organizzazione", "Tipo"].map((h) => <th key={h} className="py-2.5 px-4 font-semibold">{h}</th>)}

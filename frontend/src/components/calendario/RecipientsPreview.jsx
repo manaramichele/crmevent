@@ -15,7 +15,7 @@ const Row = ({ x, why }) => (
 );
 
 const Table = ({ rows, why, testid }) => (
-  <div className="overflow-x-auto max-h-72 overflow-y-auto border border-slate-200 rounded-lg"><table className="w-full min-w-[560px] text-xs" data-testid={testid}>
+  <div className="overflow-x-auto max-h-72 overflow-y-auto border border-slate-200 rounded-lg table-scroll"><table className="w-full min-w-[560px] text-xs" data-testid={testid}>
     <thead className="bg-slate-50 text-slate-500 sticky top-0"><tr><th className="px-2 py-1 text-left">Organizzatore</th><th className="px-2 py-1 text-left">Evento</th><th className="px-2 py-1 text-left">Data comunicazione</th>{why && <th className="px-2 py-1 text-left">Motivo</th>}</tr></thead>
     <tbody>{rows.map((x) => <Row key={`${x.event_id}`} x={x} why={why} />)}</tbody>
   </table></div>

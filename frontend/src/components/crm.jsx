@@ -431,7 +431,7 @@ export function TextAction({ icon: Icon, children, danger, className = "", ...pr
   );
 }
 
-export function EntityManager({ title, subtitle, endpoint, fields, columns, options = {}, entityLabel = "elemento", testid = "entity", searchKeys = ["nome"], filters = [], rowActions, extraActions, mobileCard, guardCreate, fullActions = false, onSaved, onMutate, entityCreators, section, renderDetail, defaultSort, belowFilters, initialFilters }) {
+export function EntityManager({ title, subtitle, endpoint, fields, columns, options = {}, entityLabel = "elemento", testid = "entity", searchKeys = ["nome"], filters = [], rowActions, extraActions, mobileCard, guardCreate, fullActions = false, onSaved, onMutate, entityCreators, section, renderDetail, defaultSort, belowFilters, rowFilter, initialFilters }) {
   const [detailRow, setDetailRow] = useState(null);
   const { user } = useAuth();
   const allow = (a) => !section || can(user, section, a);
@@ -459,7 +459,8 @@ export function EntityManager({ title, subtitle, endpoint, fields, columns, opti
 
   const filtered = items.filter((i) =>
     (!query || searchKeys.some((k) => String(i[k] || "").toLowerCase().includes(query.toLowerCase()))) &&
-    filters.every((f) => !filterVals[f.name] || filterVals[f.name] === "all" || i[f.name] === filterVals[f.name])
+    filters.every((f) => !filterVals[f.name] || filterVals[f.name] === "all" || i[f.name] === filterVals[f.name]) &&
+    (!rowFilter || rowFilter(i))
   );
   // Regola CRMEvent: elenchi in ordine alfabetico (prima colonna) salvo ordinamento funzionale esplicito (defaultSort)
   const { sort, toggle } = useSort(defaultSort || { key: columns[0]?.key || null, dir: "asc" });
@@ -517,7 +518,7 @@ export function EntityManager({ title, subtitle, endpoint, fields, columns, opti
           ))}
       </div>
       <div className="hidden md:block bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto table-scroll">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/70">

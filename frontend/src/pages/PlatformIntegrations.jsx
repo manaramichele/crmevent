@@ -44,7 +44,7 @@ function FicCard() {
 function SendersTable({ senders }) {
   if (!senders.length) return <div className="text-xs text-slate-500">Nessun mittente trovato. Configura e verifica un mittente <span className="font-medium">CRMEvent</span> con casella <span className="font-medium">@crmevent.it</span> nel pannello Brevo (Mittenti, domini e IP dedicati).</div>;
   return (
-    <div className="overflow-x-auto"><table className="w-full text-sm" data-testid="brevo-senders-table">
+    <div className="overflow-x-auto table-scroll"><table className="w-full text-sm" data-testid="brevo-senders-table">
       <thead><tr className="border-b border-slate-200 text-left text-slate-500"><th className="py-2 px-3 font-semibold">Nome</th><th className="py-2 px-3 font-semibold">Email</th><th className="py-2 px-3 font-semibold">Dominio</th><th className="py-2 px-3 font-semibold">Stato</th></tr></thead>
       <tbody>{senders.map((s) => (
         <tr key={s.id} className="border-b border-slate-100" data-testid={`brevo-sender-row-${s.id}`}>

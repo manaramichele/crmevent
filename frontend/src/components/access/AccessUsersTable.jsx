@@ -54,7 +54,7 @@ export function AccessUsersTable({ users, onOpen }) {
   return (
     <div className="space-y-3">
       <Filters f={f} setF={setF} orgs={orgs} />
-      <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
+      <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto table-scroll">
         <table className="w-full text-sm" data-testid="access-users-table">
           <thead><tr className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider">
             {COLS.map(([k, l]) => (

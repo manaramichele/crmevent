@@ -14,7 +14,7 @@ export default function CoverageMatrix({ params, version, onPick }) {
   if (!m.days.length) return <p className="text-sm text-slate-400" data-testid="cov-matrix-empty">Nessun giorno con disponibilità per questo evento.</p>;
   const max = Math.max(1, ...m.rows.flatMap((r) => r.cells));
   return (
-    <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto" data-testid="cov-matrix">
+    <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto table-scroll" data-testid="cov-matrix">
       <table className="text-sm min-w-full">
         <thead><tr className="bg-slate-50 text-xs text-slate-500"><th className="px-3 py-2 text-left sticky left-0 bg-slate-50">Fascia</th>
           {m.days.map((d) => <th key={d} className="px-3 py-2 whitespace-nowrap">{fmtDay(d)}{m.tbc[d] > 0 && <div className="text-[10px] text-amber-600 font-normal">{m.tbc[d]} da confermare</div>}</th>)}</tr></thead>

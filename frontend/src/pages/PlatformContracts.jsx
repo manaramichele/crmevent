@@ -86,7 +86,7 @@ function DocAdmin({ doc, settings, saveSettings }) {
         <div className={card} data-testid="contracts-acceptances">
           <h3 className="font-semibold text-slate-900 mb-1">Accettazioni · versione {pub.version}</h3>
           <p className="text-sm text-slate-500 mb-3">Accettati {acc.counts.accettato || 0} · Da accettare {acc.counts.da_accettare || 0} · Bozza {acc.counts.bozza || 0} · Archiviati {acc.counts.archiviato || 0}</p>
-          <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-left text-xs uppercase text-slate-400"><th className="py-2 pr-3">Organizzazione</th><th className="pr-3">Stato</th><th className="pr-3">Identificativo</th><th className="pr-3">Accettazione</th><th>Utente</th></tr></thead>
+          <div className="overflow-x-auto table-scroll"><table className="w-full text-sm"><thead><tr className="text-left text-xs uppercase text-slate-400"><th className="py-2 pr-3">Organizzazione</th><th className="pr-3">Stato</th><th className="pr-3">Identificativo</th><th className="pr-3">Accettazione</th><th>Utente</th></tr></thead>
             <tbody>{acc.rows.map((x) => (
               <tr key={x.org_id} className="border-t border-slate-100" data-testid={`contracts-acc-${x.org_id}`}>
                 <td className="py-2 pr-3"><Link to={`/piattaforma/org/${x.org_id}`} className="font-medium text-slate-800 hover:underline">{x.org_name}</Link></td>

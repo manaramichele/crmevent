@@ -17,7 +17,7 @@ export function PressAdminPanel() {
     <div className="space-y-3" data-testid="press-admin">
       <p className="text-sm text-slate-600">Attivazione gratuita per singola organizzazione (listino e Stripe non attivi). Il Super Admin non invia comunicati per conto delle organizzazioni.</p>
       <Input placeholder="Cerca organizzazione" value={q} onChange={(e) => setQ(e.target.value)} className="max-w-xs" data-testid="press-admin-search" />
-      <div className="rounded-2xl border border-slate-200 bg-white overflow-x-auto">
+      <div className="rounded-2xl border border-slate-200 bg-white overflow-x-auto table-scroll">
         <table className="w-full min-w-[860px] text-sm">
           <thead className="bg-slate-50 text-xs text-slate-500"><tr>{["Organizzazione", "Attivo", "Comunicati", "Inviati", "Errori", "Contatti", "Lista Brevo", "Sync"].map((h) => <th key={h} className="px-3 py-2.5 text-left font-semibold">{h}</th>)}</tr></thead>
           <tbody>{!rows ? <tr><td colSpan={8} className="p-6 text-slate-400">Caricamento...</td></tr> : list.map((o) => (
