@@ -10,7 +10,7 @@ export function AccessEmailLog() {
     api.get("/platform/access/reminders").then(({ data }) => setItems(data)).catch((e) => { setItems([]); toast.error(formatApiError(e.response?.data?.detail)); });
   }, []);
   return (
-    <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
+    <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto table-scroll">
       <table className="w-full text-sm" data-testid="access-email-log">
         <thead><tr className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider text-left">
           {["Utente", "Organizzazione", "Tipologia", "Giorni", "Invio", "Template", "Stato Brevo", "Errore", "Login successivo"].map((h) => <th key={h} className="font-semibold px-3 py-3 whitespace-nowrap">{h}</th>)}

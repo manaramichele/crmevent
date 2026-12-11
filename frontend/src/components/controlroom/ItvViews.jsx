@@ -43,7 +43,7 @@ export function ItvList({ d, open }) {
             <div className="mt-1 text-[11px] text-slate-500">{team(i) || <span className="font-semibold text-orange-600">Senza squadra</span>}{i.attesa_conferma && <span className="ml-1 font-semibold text-red-600">· NON CONFERMATA</span>}</div>
           </button>))}</div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white table-scroll">
           <table className="w-full min-w-[640px] text-left text-xs"><thead className="bg-slate-50 text-slate-500"><tr>{["Codice", "Ora", "Tipologia", "Priorità", "Stato", "Squadre", "Posizione"].map((h) => <th key={h} className="px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
             <tbody>{rows.map((i) => (
               <tr key={i.id} onClick={() => open(i.id)} className={`cursor-pointer border-t border-slate-100 hover:bg-[#0ABAB5]/5 ${i.priorita === "critica" && !CLOSED.includes(i.stato) ? "bg-red-50" : ""}`} data-testid={`cr-itv-row-${i.codice}`}>
@@ -123,7 +123,7 @@ export function Diary({ d, base, open }) {
         <Button size="sm" variant="outline" onClick={() => load()} data-testid="cr-diary-refresh">Aggiorna</Button>
         {d.perms.role === "responsabile" && <Button size="sm" variant="outline" onClick={exp} data-testid="cr-diary-export"><Download className="mr-1 h-4 w-4" />Esporta CSV</Button>}
       </div>
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white table-scroll">
         <table className="w-full min-w-[560px] text-left text-xs"><thead className="bg-slate-50 text-slate-500"><tr>{["Data e ora", "Tipo", "Intervento", "Utente", "Registrazione"].map((h) => <th key={h} className="px-3 py-2">{h}</th>)}</tr></thead>
           <tbody>{(rows || []).map((x) => <tr key={x.id} className="border-t border-slate-100" data-testid="cr-diary-row"><td className="whitespace-nowrap px-3 py-1.5 font-mono">{fmtDT(x.at)}:{new Date(x.at).getSeconds().toString().padStart(2, "0")}</td><td className="px-3 py-1.5">{x.type.replace("_", " ")}</td>
             <td className="px-3 py-1.5">{x.codice ? <button type="button" className="font-semibold text-[#088F8A] underline" onClick={() => open(x.intervention_id)}>{x.codice}</button> : "—"}</td><td className="px-3 py-1.5">{x.by_name}</td><td className="px-3 py-1.5">{x.text}</td></tr>)}</tbody></table>

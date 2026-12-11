@@ -247,7 +247,7 @@ export default function TeamMembersDialog({ team, open, onOpenChange, persons = 
         {list.length === 0 ? <p className="text-sm text-slate-400 text-center py-3" data-testid={`m-team-members-empty-${key}`}>{key === "staff" ? "Nessuno Staff assegnato." : "Nessun volontario assegnato."}</p>
           : list.map((m) => <MemberCard key={m.id} m={m} canEdit={canEdit} busy={busy} onOpenPerson={onOpenPerson} onRemove={removeMember} />)}
       </div>
-      <div className="hidden md:block overflow-x-auto -mx-4 -mb-4">
+      <div className="hidden md:block overflow-x-auto -mx-4 -mb-4 table-scroll">
         <table className="w-full text-sm" data-testid={`team-members-table-${key}`}>
           <thead>
             <tr className="border-b border-slate-200 bg-slate-50">

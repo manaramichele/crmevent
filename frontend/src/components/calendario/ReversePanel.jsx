@@ -149,7 +149,7 @@ export function ReversePanel() {
           <Input value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} placeholder="Cerca email o organizzatore" className="h-9 max-w-xs" data-testid="rv-filter-q" />
           <span className="text-xs text-slate-500 self-center">{rows?.total ?? 0} contatti</span>
         </div>
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white"><table className="w-full min-w-[860px] text-sm" data-testid="rv-contacts-table">
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white table-scroll"><table className="w-full min-w-[860px] text-sm" data-testid="rv-contacts-table">
           <thead className="bg-slate-50 text-xs text-slate-500"><tr>{["Email", "Organizzatore", "Eventi associati", "Date", "Stato ricerca"].map((h) => <th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead>
           <tbody>{(rows?.rows || []).map((c) => <ContactRow key={c.id} c={c} />)}</tbody>
         </table>{!rows?.rows?.length && <p className="p-4 text-xs text-slate-500">Nessun contatto importato.</p>}</div>

@@ -19,7 +19,7 @@ export default function CoverageSlotDialog({ slot, data, eventName, onClose, onO
           <DialogDescription>{eventName} · {data.date}{!slot.tbc && ` · ${slot.available} disponibili (${slot.partial.length} parziali) · ${slot.assigned} assegnati · ${slot.needed ?? "—"} necessari`}</DialogDescription>
         </DialogHeader>
         <Input placeholder="Cerca…" value={q} onChange={(e) => setQ(e.target.value)} data-testid="cov-slot-search" />
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto table-scroll">
           <table className="w-full text-sm" data-testid="cov-slot-table">
             <thead><tr className="text-xs text-slate-500 text-left">{["Cognome e nome", "Cellulare", "Mansione", "Gruppo", "Team", "Taglia", "Orario", "Assegnazione"].map((h) => <th key={h} className="py-2 pr-3 whitespace-nowrap">{h}</th>)}</tr></thead>
             <tbody>

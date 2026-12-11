@@ -33,7 +33,7 @@ function Filters({ f, setF, meta }) {
 
 function Table({ rows, open }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white"><table className="w-full min-w-[980px] text-sm" data-testid="cal-table">
+    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white table-scroll"><table className="w-full min-w-[980px] text-sm" data-testid="cal-table">
       <thead className="bg-slate-50 text-xs text-slate-500"><tr>{["Evento", "Data", "Località", "Disciplina", "Organizzatore", "Email", "Stato", "Data invio Brevo", ""].map((h) => <th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead>
       <tbody>{rows.map((e) => (
         <tr key={e.id} className="border-t border-slate-100" data-testid={`cal-row-${e.id}`}>

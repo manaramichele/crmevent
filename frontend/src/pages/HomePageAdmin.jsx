@@ -49,7 +49,7 @@ function LogoTable({ rows, onSet }) {
         <select value={st} onChange={(e) => setSt(e.target.value)} className="h-10 rounded-md border border-slate-200 bg-white px-3 text-sm" data-testid="logos-filter-status"><option value="">Tutti gli stati</option>{Object.entries(ST).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select>
         <span className="self-center text-xs text-slate-500" data-testid="logos-count">{list.length} eventi con logo</span>
       </div>
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white table-scroll">
         <table className="w-full min-w-[720px] text-sm" data-testid="logos-table">
           <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr><th className="px-3 py-2">Logo</th><th className="px-3 py-2">Evento</th><th className="px-3 py-2">Organizzazione</th><th className="px-3 py-2">Stato</th><th className="px-3 py-2">Ultimo aggiornamento</th><th className="px-3 py-2" /></tr></thead>
           <tbody>{list.map((r) => (

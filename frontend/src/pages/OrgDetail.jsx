@@ -205,7 +205,7 @@ export default function OrgDetail() {
 
           <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-100 font-semibold text-sm text-slate-800">Utenti registrati con accesso ({members.length})</div>
-            <div className="overflow-x-auto"><table className="w-full text-sm" data-testid="members-table">
+            <div className="overflow-x-auto table-scroll"><table className="w-full text-sm" data-testid="members-table">
               <thead><tr className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider">
                 <th className="text-left px-4 py-2.5">Nome</th><th className="text-left px-4 py-2.5">Email</th><th className="text-left px-4 py-2.5">Ruolo</th><th className="text-left px-4 py-2.5">Stato account</th><th className="text-left px-4 py-2.5">Accesso org</th><th className="text-left px-4 py-2.5">Metodo</th><th className="text-left px-4 py-2.5">Registrazione</th><th className="text-left px-4 py-2.5">Ultimo accesso</th><th className="text-right px-4 py-2.5">Azioni</th>
               </tr></thead>
@@ -260,7 +260,7 @@ export default function OrgDetail() {
               <span>Inviti ({invites.length})</span>
               <Button variant="outline" size="sm" onClick={cleanInvites} disabled={cleaning} data-testid="invites-cleanup-btn"><RefreshCw className="w-4 h-4 mr-1.5" />{cleaning ? "Pulizia…" : "Pulisci duplicati"}</Button>
             </div>
-            <div className="overflow-x-auto"><table className="w-full text-sm" data-testid="invites-table">
+            <div className="overflow-x-auto table-scroll"><table className="w-full text-sm" data-testid="invites-table">
               <thead><tr className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider">
                 <th className="text-left px-4 py-2.5">Email</th><th className="text-left px-4 py-2.5">Ruolo</th><th className="text-left px-4 py-2.5">Data invito</th><th className="text-left px-4 py-2.5">Scadenza</th><th className="text-left px-4 py-2.5">Stato</th><th className="text-right px-4 py-2.5">Azioni</th>
               </tr></thead>
@@ -301,7 +301,7 @@ export default function OrgDetail() {
 
       {tab === "eventi" && (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden" data-testid="org-eventi-tab">
-          <div className="overflow-x-auto"><table className="w-full text-sm">
+          <div className="overflow-x-auto table-scroll"><table className="w-full text-sm">
             <thead><tr className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider">
               <th className="text-left px-4 py-2.5">Evento</th>
               <th className="text-left px-4 py-2.5">Data</th>
@@ -340,7 +340,7 @@ export default function OrgDetail() {
 
       {tab === "audit" && (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden" data-testid="org-audit-tab">
-          <div className="overflow-x-auto"><table className="w-full text-sm">
+          <div className="overflow-x-auto table-scroll"><table className="w-full text-sm">
             <thead><tr className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider"><th className="text-left px-4 py-2.5">Data/Ora</th><th className="text-left px-4 py-2.5">Autore</th><th className="text-left px-4 py-2.5">Azione</th><th className="text-left px-4 py-2.5">Dettaglio</th></tr></thead>
             <tbody>
               {audit.length === 0 ? <tr><td colSpan={4} className="px-4 py-8 text-center text-slate-400">Nessuna voce.</td></tr> :

@@ -100,7 +100,7 @@ export default function OrgUsers({ orgId, allowProfileEdit = false }) {
           );
         })}
       </div>
-      <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200">
+      <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200 table-scroll">
         <table className="w-full min-w-[920px] text-sm" data-testid="org-users-table">
           <thead><tr className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider">
             <th className="text-left px-3 py-2.5">Utente</th><th className="text-left px-3 py-2.5">Email</th><th className="text-left px-3 py-2.5">Ruolo</th><th className="text-left px-3 py-2.5">Accesso Team</th><th className="text-left px-3 py-2.5">Permessi</th><th className="text-left px-3 py-2.5">Stato</th><th className="text-right px-3 py-2.5">Azioni</th>

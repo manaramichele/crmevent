@@ -104,7 +104,7 @@ function OrgsTab() {
           catch (e) { toast.dismiss(t); err(e); }
         }} />
     {edit && <SubscriptionEditDialog row={edit} onClose={() => setEdit(null)} onSaved={load} />}
-    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white" data-testid="saas-orgs-table">
+    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white table-scroll" data-testid="saas-orgs-table">
       <table className="w-full min-w-[1220px] text-sm">
         <thead className="bg-slate-50 text-xs text-slate-500"><tr>{["Organizzazione", "Tipo", "Formula", "Stato", "Condizione", "Periodicità", "Importo", "Pagamento", "Data inizio", "Data scadenza", "Prossimo rinnovo", "Staff e Volontari", "Eventi", "Pagamenti", "Fattura", "Videochiamate", "Azioni"].map((h) => <th key={h} className="px-3 py-2 text-left font-semibold">{h}</th>)}</tr></thead>
         <tbody>{shown.map((r) => (
@@ -156,7 +156,7 @@ function MigrationTab() {
           <div key={l} className="rounded-lg border border-slate-200 bg-white p-3"><div className="text-xs text-slate-500">{l}</div><div className="text-lg font-bold">{v}</div></div>
         ))}
       </div>
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white"><table className="w-full min-w-[800px] text-sm">
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white table-scroll"><table className="w-full min-w-[800px] text-sm">
         <thead className="bg-slate-50 text-xs text-slate-500"><tr>{["Organizzazione", "Modello", "Saldo", "Acquistati", "Promozionali", "Eventi", "Attivi", "Rinnovi", "IA", "Fatture"].map((h) => <th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead>
         <tbody>{r.orgs.map((o) => <tr key={o.id} className="border-t border-slate-100"><td className="px-3 py-2">{o.nome}</td><td className="px-3 py-2">{o.model}</td><td className="px-3 py-2">{o.balance}</td><td className="px-3 py-2">{o.purchased_credits}</td><td className="px-3 py-2">{o.promo_credits}</td><td className="px-3 py-2">{o.events_total}</td><td className="px-3 py-2">{o.events_active}</td><td className="px-3 py-2">{o.renewals_scheduled}</td><td className="px-3 py-2">{o.ai_uses}</td><td className="px-3 py-2">{o.invoices}</td></tr>)}</tbody>
       </table></div>

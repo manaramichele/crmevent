@@ -141,7 +141,7 @@ export function AvailabilityEmailPanel() {
           </div>
         ))}
       </div>
-      <div className="mt-4 hidden md:block overflow-x-auto">
+      <div className="mt-4 hidden md:block overflow-x-auto table-scroll">
         <table className="w-full text-sm" data-testid="availability-templates-table">
           <thead>
             <tr className="border-b border-slate-200 text-left text-slate-500">

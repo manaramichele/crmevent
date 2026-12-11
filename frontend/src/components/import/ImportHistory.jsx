@@ -19,7 +19,7 @@ export function ImportHistory({ reloadKey }) {
   if (!rows) return <p className="text-sm text-slate-500">Caricamento…</p>;
   if (!rows.length) return <p className="text-sm text-slate-500" data-testid="import-history-empty">Nessuna importazione eseguita.</p>;
   return (
-    <div className="overflow-x-auto" data-testid="import-history">
+    <div className="overflow-x-auto table-scroll" data-testid="import-history">
       <table className="w-full text-sm">
         <thead><tr className="text-left text-xs text-slate-500 border-b">{["Data", "Utente", "Modulo", "File", "Configurazione", "Creati", "Aggiornati", "Ignorati", "Errori", ""].map((h) => <th key={h} className="py-2 pr-3 font-medium">{h}</th>)}</tr></thead>
         <tbody>{rows.map((j) => { const r = j.result || {}; const p = r.pipeline; return (

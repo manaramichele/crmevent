@@ -115,7 +115,7 @@ export default function PlatformMessages() {
         <Button onClick={openNew} className="bg-tiffany hover:bg-tiffany-hover text-slate-900 font-semibold" data-testid="msg-new-btn"><Plus className="w-4 h-4 mr-1" />Nuovo messaggio</Button>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white table-scroll">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-slate-500 text-xs uppercase"><tr>
             <th className="p-3 text-left">Titolo</th><th className="p-3">Tipologia</th><th className="p-3">Destinatari</th>
@@ -213,7 +213,7 @@ export default function PlatformMessages() {
               <div className="text-sm font-semibold text-slate-700" data-testid="msg-stats-summary">
                 {stats.recipients} destinatari · <span className="text-emerald-600">{stats.read} letti</span> · <span className="text-amber-600">{stats.unread} non letto</span>
               </div>
-              <div className="overflow-x-auto rounded-lg border border-slate-200">
+              <div className="overflow-x-auto rounded-lg border border-slate-200 table-scroll">
                 <table className="w-full text-sm">
                   <thead className="bg-slate-50 text-slate-500 text-xs uppercase"><tr>
                     <th className="p-2 text-left">Utente</th><th className="p-2 text-left">Organizzazione</th>

@@ -20,16 +20,17 @@ export function volunteerSummary(teams, staffLinks, eventIds, groupQty = {}) {
   return out;
 }
 
-function Box({ icon: Icon, label, value, tone, testid }) {
+function Box({ icon: Icon, label, value, tone, testid, onClick, active }) {
+  const Tag = onClick ? "button" : "div";
   return (
-    <div className="rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 sm:px-4 sm:py-3 min-w-0" data-testid={testid}>
+    <Tag type={onClick ? "button" : undefined} onClick={onClick} aria-pressed={onClick ? !!active : undefined} title={onClick ? "Mostra solo i Team con persone mancanti" : undefined} className={`rounded-xl border px-3 py-2.5 sm:px-4 sm:py-3 min-w-0 text-left ${active ? "border-red-400 bg-red-50 ring-2 ring-red-200" : "border-slate-200 bg-slate-50/60"} ${onClick ? "cursor-pointer hover:border-red-300 transition-colors" : ""}`} data-testid={testid}>
       <div className="flex items-center gap-1.5 text-[11px] sm:text-xs uppercase tracking-wide text-slate-500"><Icon className="w-3.5 h-3.5 shrink-0" /><span className="truncate">{label}</span></div>
       <div className={`font-display text-xl sm:text-2xl font-bold mt-0.5 ${tone || "text-slate-900"}`} data-testid={`${testid}-value`}>{value}</div>
-    </div>
+    </Tag>
   );
 }
 
-export default function VolunteerSummary({ teams, staffLinks, events, evFilter }) {
+export default function VolunteerSummary({ teams, staffLinks, events, evFilter, onMissing, missingActive }) {
   const ids = new Set(evFilter === "all" ? (events || []).map((e) => e.id) : [evFilter]);
   const [gt, setGt] = useState(null);
   const tick = useGroupsTick();
@@ -45,7 +46,7 @@ export default function VolunteerSummary({ teams, staffLinks, events, evFilter }
       <div className="grid grid-cols-3 gap-2 sm:gap-3">
         <Box icon={Users} label="Necessari" value={s.req} testid="vol-sum-needed" />
         <Box icon={UserCheck} label="Assegnati" value={s.assigned} testid="vol-sum-assigned" />
-        <Box icon={UserX} label="Mancanti" value={s.missing} tone={s.req === 0 ? "text-slate-400" : s.missing > 0 ? "text-red-600" : "text-emerald-600"} testid="vol-sum-missing" />
+        <Box icon={UserX} label="Mancanti" value={s.missing} tone={s.req === 0 ? "text-slate-400" : s.missing > 0 ? "text-red-600" : "text-emerald-600"} testid="vol-sum-missing" onClick={onMissing} active={missingActive} />
       </div>
       {fromGroups > 0 && <p className="text-[11px] text-slate-500" data-testid="vol-sum-groups">Assegnati: di cui <b>{fromGroups}</b> volontari dei gruppi assegnati a quantità (senza nominativo).</p>}
       {gt && gt.gruppi > 0 && <GroupTotals t={gt} />}

@@ -25,7 +25,7 @@ export function AccessSimulation() {
             {Object.entries(res.counts).map(([k, n]) => <span key={k} className="rounded-full bg-slate-100 px-3 py-1">{STEP_LABELS[k]}: <b>{n}</b></span>)}
             <span className="rounded-full bg-amber-50 text-amber-800 px-3 py-1">Esclusi: <b>{res.excluded}</b></span>
           </div>
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto table-scroll">
             <table className="w-full text-sm" data-testid="access-sim-table">
               <thead><tr className="text-xs text-slate-500 text-left"><th className="py-2">Utente</th><th>Organizzazione</th><th>Promemoria</th><th>Giorni</th><th>Template</th><th>Esito</th></tr></thead>
               <tbody>{res.items.length === 0 ? <tr><td colSpan={6} className="py-6 text-center text-slate-400" data-testid="access-sim-empty">Nessun utente da contattare oggi.</td></tr> : res.items.map((i) => (

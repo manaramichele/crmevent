@@ -20,7 +20,7 @@ export function AiTrafficPanel() {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             {COLS.map(([k, l]) => <div key={k} className="rounded-xl border border-slate-200 bg-white p-4"><div className="text-xs font-semibold uppercase text-slate-400">{l} da AI</div><div className="mt-1 text-2xl font-bold" data-testid={`ai-total-${k}`}>{d.total_ai[k] ?? 0}</div></div>)}
           </div>
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white table-scroll">
             <table className="w-full text-sm" data-testid="ai-traffic-table">
               <thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="px-4 py-2">Assistente</th>{COLS.map(([k, l]) => <th key={k} className="px-4 py-2 text-right">{l}</th>)}</tr></thead>
               <tbody>

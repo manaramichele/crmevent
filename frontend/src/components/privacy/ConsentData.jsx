@@ -60,7 +60,7 @@ export function ConsentRegistry() {
       </form>
       {d && (
         <>
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto table-scroll">
             <table className="w-full min-w-[980px] text-sm" data-testid="privacy-registry-table">
               <thead><tr className="text-left text-xs text-slate-500 border-b"><th className="py-2 pr-3">Data</th><th className="pr-3">ID consenso</th><th className="pr-3">Utente</th><th className="pr-3">Scelta</th><th className="pr-3">Analitici</th><th className="pr-3">Marketing</th><th className="pr-3">Evento</th><th className="pr-3">Origine</th><th>Versioni P/C/B</th></tr></thead>
               <tbody>

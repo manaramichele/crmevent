@@ -114,7 +114,7 @@ export default function Iscritti() {
             {meta.can_edit && <span className="ml-auto flex gap-2"><Button size="sm" variant="outline" onClick={() => exportFile("xlsx")} data-testid="iscritti-export-xlsx"><Download className="w-4 h-4 mr-1" />Excel</Button><Button size="sm" variant="outline" onClick={() => exportFile("csv")} data-testid="iscritti-export-csv">CSV</Button>
               <Button size="sm" variant="outline" onClick={segment} disabled={!(f.event_id || f.anno || f.edizione_id)} title="Crea una lista Brevo con gli iscritti con consenso della selezione" data-testid="iscritti-segment"><ListPlus className="w-4 h-4 mr-1" />Lista Brevo selezione</Button></span>}
           </div>
-          <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
+          <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto table-scroll">
             <table className="w-full min-w-[760px] text-sm" data-testid="iscritti-table">
               <thead><tr className="text-left text-xs text-slate-500 border-b">{COLS.filter(([k]) => cols.includes(k)).map(([k, l]) => <th key={k} className="p-3 cursor-pointer select-none" onClick={() => sortBy(k)}>{l}{f.sort === k ? (f.dir > 0 ? " ▲" : " ▼") : ""}</th>)}</tr></thead>
               <tbody>

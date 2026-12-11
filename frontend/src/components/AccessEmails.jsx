@@ -12,13 +12,24 @@ export const confOf = (links) => {
   const g = new Set((links || []).map((l) => confGroup(l.stato)));
   return g.has("confermato") ? "confermato" : g.has("da_confermare") || !g.size ? "da_confermare" : "non_confermato";
 };
-export const ACCESS = { email_da_inviare: ["Email da inviare", "gray"], email_inviata: ["Email inviata", "blue"], accesso_effettuato: ["Accesso effettuato", "green"] };
+export const ACCESS = { email_da_inviare: ["Da inviare", "gray"], email_inviata: ["Inviata", "green"], accesso_effettuato: ["Accesso effettuato", "green"] };
 
-export function AccessCell({ person }) {
-  const [label, color] = ACCESS[person.access_status] || ACCESS.email_da_inviare;
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
+// Stato effettivo dell'email di accesso: inviata | da_inviare | mancante | non_valida
+export const mailState = (p) => {
+  if (p.access_status && p.access_status !== "email_da_inviare") return "inviata";
+  const e = (p.email || "").trim();
+  return !e ? "mancante" : EMAIL_RE.test(e) ? "da_inviare" : "non_valida";
+};
+
+export function AccessCell({ person, onFix }) {
+  const st = mailState(person);
+  const [label, color] = st === "mancante" ? ["Email mancante", "red"] : st === "non_valida" ? ["Email non valida", "red"] : ACCESS[person.access_status] || ACCESS.email_da_inviare;
+  const bad = st === "mancante" || st === "non_valida";
   return (
     <div data-testid={`access-status-${person.id}`}>
-      <StatusBadge color={color}>{label}</StatusBadge>
+      {bad && onFix ? <button type="button" title="Apri l'anagrafica per inserire o correggere l'email" onClick={(e) => { e.stopPropagation(); onFix(person); }} className="rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 hover:opacity-80" data-testid={`access-fix-${person.id}`}><StatusBadge color={color}>{label}</StatusBadge></button>
+        : <StatusBadge color={color}>{label}</StatusBadge>}
       {person.last_invite_at && <div className="mt-1 text-xs text-slate-500 whitespace-nowrap" data-testid={`access-last-sent-${person.id}`}>Ultimo invio: {fmtInvite(person.last_invite_at)}</div>}
     </div>
   );

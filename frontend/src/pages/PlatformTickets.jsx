@@ -126,7 +126,7 @@ export default function PlatformTickets() {
         <Input type="date" value={f.from} onChange={set("from")} className="w-auto" aria-label="Dal" data-testid="sa-tickets-filter-from" />
         <Input type="date" value={f.to} onChange={set("to")} className="w-auto" aria-label="Al" data-testid="sa-tickets-filter-to" />
       </div>
-      <div className="rounded-2xl border border-slate-200 bg-white overflow-x-auto">
+      <div className="rounded-2xl border border-slate-200 bg-white overflow-x-auto table-scroll">
         <table className="w-full min-w-[980px] text-sm" data-testid="sa-tickets-table">
           <thead className="bg-slate-50 text-xs text-slate-500"><tr>{["ID", "Data e ora", "Organizzazione", "Utente", "Categoria", "Oggetto", "Stato", "Ultimo aggiornamento", "Azioni"].map((h) => <th key={h} className="px-3 py-2.5 text-left font-semibold">{h}</th>)}</tr></thead>
           <tbody>

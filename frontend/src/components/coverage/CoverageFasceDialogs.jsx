@@ -57,7 +57,7 @@ export function TeamSlotDialog({ row, eventoId, onClose, onOpenPerson, onChanged
           {[["all", "Tutti i membri"], ["avail", "Disponibili"], ["assigned", "Assegnati"], ["legacy", "Da aggiornare"]].map(([k, l]) => (
             <button key={k} type="button" onClick={() => setFlt(k)} className={`px-3 py-1 rounded-full border ${flt === k ? "bg-slate-900 text-white border-slate-900" : "border-slate-200 text-slate-600"}`} data-testid={`fx-filter-${k}`}>{l}</button>))}
         </div>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto table-scroll">
           <table className="w-full text-sm min-w-[640px]">
             <thead className="text-xs text-slate-500"><tr>{["Cognome e nome", "Gruppo", "Disponibilità", "Assegnazione"].map((h) => <th key={h} className="text-left font-medium px-2 py-1">{h}</th>)}</tr></thead>
             <tbody>{row && ppl.map((p) => <PersonRow key={p.id} p={p} row={row} eventoId={eventoId} onOpen={onOpenPerson} onChanged={onChanged} />)}</tbody>

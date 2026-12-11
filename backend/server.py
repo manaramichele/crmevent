@@ -2750,6 +2750,8 @@ async def _access_targets(admin: dict, body: AccessEmailIn) -> list:
             reason = "Partecipazione non confermata"
         elif not p.get("email"):
             reason = "Senza indirizzo email"
+        elif not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]{2,}", p["email"].strip()):
+            reason = "Indirizzo email non valido"
         elif p.get("invite_status") == "accesso_disabilitato":
             reason = "Accesso disabilitato"
         elif acc == "accesso_effettuato" and not body.resend:

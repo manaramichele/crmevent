@@ -330,7 +330,7 @@ export default function LeadFinder() {
               <Button size="sm" variant="outline" onClick={() => { setShowImport(true); setImportPrev(null); setImportFile(null); }} data-testid="lf-import-btn"><Upload className="w-4 h-4 mr-1" />Importa email</Button>
             </div>
           )}
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white table-scroll">
             <table className="w-full text-sm">
               <thead className="bg-slate-50 text-slate-500 text-xs uppercase"><tr>
                 {tab === "organizers" && <th className="p-2 text-center"><input ref={selectAllRef} type="checkbox" checked={allSelected} onChange={toggleSelectAll} title="Seleziona tutti i contatti non sincronizzati del filtro corrente" data-testid="lf-select-all" /></th>}
@@ -370,7 +370,7 @@ export default function LeadFinder() {
       {tab === "leads" && <Leads embedded initialOrigine={leadOrigine} />}
 
       {tab === "events" && (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white" data-testid="lf-events">
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white table-scroll" data-testid="lf-events">
           <table className="w-full text-sm"><thead className="bg-slate-50 text-slate-500 text-xs uppercase"><tr><th className="p-2 text-left">Evento</th><th className="p-2">Sport</th><th className="p-2">Data</th><th className="p-2">Città</th><th className="p-2">Regione</th><th className="p-2">Organizzatore</th><th className="p-2">Fonte ENDU</th></tr></thead>
             <tbody>{events.map((e) => (<tr key={e.id} className="border-t border-slate-100"><td className="p-2 font-medium text-slate-800">{e.name}</td><td className="p-2 text-center">{e.sport}</td><td className="p-2 text-center">{e.date}</td><td className="p-2 text-center">{e.city} {e.province ? `(${e.province})` : ""}</td><td className="p-2 text-center">{e.region}</td><td className="p-2 text-center">{e.organizer_name || "—"}</td><td className="p-2 text-center">{e.endu_url ? <a href={e.endu_url} target="_blank" rel="noreferrer" className="text-tiffany-fg hover:underline"><ExternalLink className="w-4 h-4 inline" /></a> : "—"}</td></tr>))}</tbody>
           </table>
@@ -443,7 +443,7 @@ export default function LeadFinder() {
           )}
 
           {scan && (scan.rows || []).length > 0 && (
-            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white" data-testid="lf-scan-table">
+            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white table-scroll" data-testid="lf-scan-table">
               <table className="w-full text-xs">
                 <thead className="bg-slate-50 text-slate-500 uppercase"><tr>
                   <th className="p-2 text-left">Evento</th><th className="p-2 text-left">Organizzatore</th><th className="p-2">Sito evento</th><th className="p-2">Sito org.</th><th className="p-2">Email</th><th className="p-2">IG</th><th className="p-2">FB</th><th className="p-2">LinkedIn</th><th className="p-2">Stato</th><th className="p-2 text-left">Note</th>

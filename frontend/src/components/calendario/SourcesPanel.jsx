@@ -99,7 +99,7 @@ export function SourcesPanel() {
         <div className="ml-auto flex gap-2"><Button size="sm" variant="outline" onClick={() => setDlg({ t: "new" })} data-testid="cal-source-add">Aggiungi fonte autorizzata</Button>
           <Button size="sm" onClick={syncAll} className="bg-[#0ABAB5] hover:bg-[#09A8A3] text-slate-900" data-testid="cal-sync-all">Sincronizza ora</Button></div>
       </div>
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white"><table className="w-full min-w-[860px] text-sm" data-testid="cal-sources-table">
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white table-scroll"><table className="w-full min-w-[860px] text-sm" data-testid="cal-sources-table">
         <thead className="bg-slate-50 text-xs text-slate-500"><tr>{["Fonte", "Esito verifica", "Stato", "Eventi", "Ultima sincronizzazione", "Azioni"].map((h) => <th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead>
         <tbody>{d.sources.map((s) => <SourceRow key={s.id} s={s} onVerifica={(x) => setDlg({ t: "ver", s: x })} onConn={(x) => setDlg({ t: "conn", s: x })} onSync={sync} onDelete={del} />)}</tbody>
       </table></div>

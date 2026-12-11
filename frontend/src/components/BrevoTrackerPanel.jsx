@@ -32,7 +32,7 @@ export function BrevoTrackerPanel() {
           );
         })}
       </div>
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto table-scroll">
         <table className="w-full text-sm" data-testid="brevo-tracker-log">
           <thead><tr className="text-left text-xs text-slate-500 border-b"><th className="py-2 pr-3">Data</th><th className="pr-3">Evento</th><th className="pr-3">Email</th><th>Stato</th></tr></thead>
           <tbody>

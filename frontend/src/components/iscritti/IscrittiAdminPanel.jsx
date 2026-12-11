@@ -24,7 +24,7 @@ export function IscrittiAdminPanel() {
         <Button disabled={!pick} onClick={() => act(`/platform/iscritti/orgs/${pick}/activate`, { active: true }, "Modulo attivato")} data-testid="iscritti-admin-activate">Attiva</Button>
         <Button variant="outline" onClick={async () => { try { const { data } = await api.post("/platform/iscritti/demo-seed"); toast.success(`Demo popolata: ${data.iscritti} iscritti · ${data.totale_partecipazioni} partecipazioni`); load(); } catch (e) { err(e); } }} data-testid="iscritti-admin-demo-seed">Popola organizzazione Demo</Button>
       </div>
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto table-scroll">
         <table className="w-full min-w-[900px] text-sm" data-testid="iscritti-admin-table">
           <thead><tr className="text-left text-xs text-slate-500 border-b"><th className="py-2 pr-3">Organizzazione</th><th>Attivazione</th><th>Iscritti</th><th>Ultima importazione</th><th>Brevo</th><th>Errori</th><th>Azioni</th></tr></thead>
           <tbody>

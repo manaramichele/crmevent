@@ -78,7 +78,7 @@ export default function PricingAdmin() {
       {/* Listino */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden mb-8">
         <div className="px-4 py-3 border-b border-slate-100 font-semibold text-sm text-slate-800">Listino attuale ({plans.length} prezzi)</div>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto table-scroll">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-slate-500 text-xs">
               <tr>
@@ -127,7 +127,7 @@ export default function PricingAdmin() {
       {/* Storico */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden" data-testid="pricing-history">
         <div className="px-4 py-3 border-b border-slate-100 font-semibold text-sm text-slate-800 flex items-center gap-2"><History className="w-4 h-4 text-slate-400" />Storico variazioni prezzo ({history.length})</div>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto table-scroll">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-slate-500 text-xs">
               <tr>

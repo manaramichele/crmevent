@@ -47,7 +47,7 @@ function History({ rows }) {
   return (
     <div className="bg-white border border-slate-200 rounded-xl overflow-hidden" data-testid="modules-history">
       <div className="px-4 py-3 border-b border-slate-100 font-semibold text-sm text-slate-800">Storico delle modifiche</div>
-      <div className="overflow-x-auto"><table className="w-full text-sm">
+      <div className="overflow-x-auto table-scroll"><table className="w-full text-sm">
         <thead><tr className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider"><th className="text-left px-4 py-2">Data</th><th className="text-left px-4 py-2">Utente</th><th className="text-left px-4 py-2">Operazione</th><th className="text-left px-4 py-2">Dettaglio</th></tr></thead>
         <tbody>{!rows.length ? <tr><td colSpan={4} className="px-4 py-6 text-center text-slate-400">Nessuna modifica registrata.</td></tr> : rows.map((a) => (
           <tr key={a.id} className="border-t border-slate-100"><td className="px-4 py-2 whitespace-nowrap text-slate-600">{new Date(a.created_at).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" })}</td><td className="px-4 py-2 text-slate-600">{a.actor_name || a.actor_email}</td><td className="px-4 py-2">{a.action_label}</td><td className="px-4 py-2 text-slate-500">{a.detail || "—"}</td></tr>))}</tbody>

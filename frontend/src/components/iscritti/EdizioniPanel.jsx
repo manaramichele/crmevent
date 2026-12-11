@@ -45,7 +45,7 @@ export function EdizioniPanel({ data, canEdit, onChanged }) {
 const dt = (s) => (s ? new Date(s).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" }) : "—");
 export function ImportsPanel({ rows }) {
   return (
-    <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto" data-testid="imports-history">
+    <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto table-scroll" data-testid="imports-history">
       <table className="w-full min-w-[720px] text-sm">
         <thead><tr className="text-left text-xs text-slate-500 border-b"><th className="p-3">Data</th><th>File</th><th>Edizione</th><th>Stato</th><th>Risultato</th><th>Utente</th></tr></thead>
         <tbody>

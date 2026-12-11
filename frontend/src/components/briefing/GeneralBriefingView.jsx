@@ -57,7 +57,7 @@ export default function GeneralBriefingView({ d }) {
         <div className="divide-y divide-slate-100">{(pr.giorni || []).map((g) => <div key={g.data} className="flex gap-4 py-2 text-sm"><div className="w-24 shrink-0 font-semibold text-slate-900">{g.data}</div><div className="text-slate-700 whitespace-pre-wrap">{g.testo}</div></div>)}</div>
         <div className="mt-2"><Text>{pr.extra}</Text></div></Sec>}
       {org.length > 0 && <Sec id="organigramma" icon={Users} title="Organigramma">
-        <div className="overflow-x-auto"><table className="w-full text-sm" data-testid="gb-org-table">
+        <div className="overflow-x-auto table-scroll"><table className="w-full text-sm" data-testid="gb-org-table">
           <thead><tr className="bg-slate-50 text-left text-[11px] uppercase tracking-wide text-tiffany-fg"><th className="px-3 py-2">Team</th><th className="px-3 py-2">Team Leader</th>{hasVice && <th className="px-3 py-2">Vice responsabili</th>}{hasTel && <th className="px-3 py-2">Telefono referente</th>}</tr></thead>
           <tbody>{org.map((t) => <tr key={t.id} className="border-b border-slate-100"><td className="px-3 py-2 font-semibold text-slate-900">{t.team}</td><td className="px-3 py-2">{t.leader || <span className="text-slate-400">da definire</span>}</td>
             {hasVice && <td className="px-3 py-2">{t.vice.join(", ")}</td>}{hasTel && <td className="px-3 py-2 whitespace-nowrap"><Tel t={t.telefono} /></td>}</tr>)}</tbody>

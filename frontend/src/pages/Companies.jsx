@@ -69,7 +69,7 @@ export default function Companies() {
           ))}
       </div>
       <div className="hidden md:block bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto table-scroll">
           <table className="w-full text-sm">
             <thead><tr className="border-b border-slate-200 bg-slate-50/70">
               {COLS.map((c) => (

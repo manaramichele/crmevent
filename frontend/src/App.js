@@ -3,6 +3,7 @@ import "@/App.css";
 import { useEffect } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from "react-router-dom";
 import { Toaster } from "sonner";
+import { TableScrollProxy } from "@/components/TableScrollProxy";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import Layout from "@/components/Layout";
 import VolunteerLayout from "@/components/VolunteerLayout";
@@ -321,6 +322,7 @@ export default function App() {
     <AuthProvider>
       <BrowserRouter>
         <Toaster position="top-right" richColors />
+        <TableScrollProxy />
         <Shell />
       </BrowserRouter>
     </AuthProvider>

@@ -99,7 +99,7 @@ function PurchasesHistory() {
         <ChevronDown className={`w-4 h-4 transition-transform ${show ? "rotate-180" : ""}`} />
       </button>
       {show && (
-        <div className="overflow-x-auto mt-2"><table className="w-full text-sm" data-testid="purchases-table">
+        <div className="overflow-x-auto mt-2 table-scroll"><table className="w-full text-sm" data-testid="purchases-table">
           <thead><tr className="text-left text-xs uppercase tracking-wider text-slate-400 border-b border-slate-100">
             <th className="py-2 pr-3">Data</th><th className="py-2 pr-3">Crediti</th><th className="py-2 pr-3 text-right">Imponibile</th>
             <th className="py-2 pr-3 text-right">IVA</th><th className="py-2 pr-3 text-right">Totale</th><th className="py-2 pr-3">Stato</th><th className="py-2">Documento</th></tr></thead>
@@ -213,7 +213,7 @@ export default function CreditsSection() {
         {ledger.length === 0 ? (
           <p className="text-sm text-slate-400" data-testid="ledger-empty">Nessun movimento.</p>
         ) : (
-          <div className="overflow-x-auto"><table className="w-full text-sm" data-testid="credits-ledger">
+          <div className="overflow-x-auto table-scroll"><table className="w-full text-sm" data-testid="credits-ledger">
             <thead><tr className="text-left text-xs uppercase tracking-wider text-slate-400 border-b border-slate-100">
               <th className="py-2 pr-3">Data</th><th className="py-2 pr-3">Causale / Servizio</th><th className="py-2 pr-3">Evento</th>
               <th className="py-2 pr-3 text-right">Crediti</th><th className="py-2 text-right">Saldo</th></tr></thead>

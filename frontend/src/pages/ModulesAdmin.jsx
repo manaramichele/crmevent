@@ -38,7 +38,7 @@ function OrgTable({ rows, onOpen }) {
         </select>
         <span className="text-xs text-slate-500 self-center" data-testid="modules-admin-count">{list.length} organizzazioni</span>
       </div>
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white table-scroll">
         <table className="w-full text-sm min-w-[760px]" data-testid="modules-admin-table">
           <thead className="bg-slate-50 text-xs text-slate-500 text-left"><tr><th className="px-3 py-2">Organizzazione</th><th className="px-3 py-2">Piano</th>{MODS.map(([k, l]) => <th key={k} className="px-3 py-2">{l}</th>)}<th /></tr></thead>
           <tbody>{list.map((r) => (

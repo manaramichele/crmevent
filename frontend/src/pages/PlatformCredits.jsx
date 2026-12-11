@@ -85,7 +85,7 @@ function PackagesTab() {
     catch (e) { toast.error(formatApiError(e.response?.data?.detail)); }
   };
   return (
-    <div className="overflow-x-auto"><table className="w-full text-sm" data-testid="pkg-table">
+    <div className="overflow-x-auto table-scroll"><table className="w-full text-sm" data-testid="pkg-table">
       <thead><tr className="text-left text-xs uppercase text-slate-400 border-b border-slate-100">
         <th className="py-2 pr-3">Prezzo €</th><th className="py-2 pr-3">Crediti base</th><th className="py-2 pr-3">Bonus</th><th className="py-2 pr-3">Bonus %</th><th className="py-2 pr-3">Totale</th><th className="py-2 pr-3">Ordine</th><th className="py-2 pr-3">Badge</th><th className="py-2 pr-3">Attivo</th><th className="py-2"></th></tr></thead>
       <tbody>
@@ -239,7 +239,7 @@ function OrgsTab() {
                 </select>
               </div>
             </div>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto table-scroll">
               <table className="w-full text-sm" data-testid="ledger-table">
                 <thead><tr className="text-left text-xs uppercase text-slate-400 border-b border-slate-100"><th className="py-2 pr-3">Data</th><th className="py-2 pr-3">Movimento</th><th className="py-2 pr-3 text-right">Crediti</th><th className="py-2 text-right">Saldo</th></tr></thead>
                 <tbody>
@@ -256,7 +256,7 @@ function OrgsTab() {
 
       <div className="mt-6">
         <div className="flex items-center gap-2 mb-2 text-sm font-semibold text-slate-700"><Users2 className="w-4 h-4 text-tiffany-active" />Tutte le organizzazioni ({tableRows.length})</div>
-        <div className="overflow-x-auto rounded-xl border border-slate-200">
+        <div className="overflow-x-auto rounded-xl border border-slate-200 table-scroll">
           <table className="w-full text-sm" data-testid="orgs-table">
             <thead><tr className="text-left text-xs uppercase text-slate-400 border-b border-slate-100 bg-slate-50/60">
               <th className="py-2.5 px-3">Organizzazione</th><th className="py-2.5 px-3">Admin</th><th className="py-2.5 px-3">Email</th><th className="py-2.5 px-3 text-right">Crediti</th><th className="py-2.5 px-3 text-right">Utilizzati</th><th className="py-2.5 px-3"></th></tr></thead>
@@ -333,7 +333,7 @@ function MigrationTab() {
   useEffect(() => { load(); }, [load]);
 
   const Table = ({ rows, testid }) => (
-    <div className="overflow-x-auto mt-2"><table className="w-full text-sm" data-testid={testid}>
+    <div className="overflow-x-auto mt-2 table-scroll"><table className="w-full text-sm" data-testid={testid}>
       <thead><tr className="text-left text-xs uppercase text-slate-400 border-b border-slate-100">
         <th className="py-2 pr-3">Organizzazione</th><th className="py-2 pr-3">Tipo</th><th className="py-2 pr-3 text-right">Saldo attuale</th><th className="py-2 pr-3 text-right">Saldo simulato</th></tr></thead>
       <tbody>{rows.map((r) => (
@@ -503,7 +503,7 @@ function InvoicesTab() {
         <div className="text-sm font-semibold text-slate-700">Ricariche crediti</div>
         <Button size="sm" variant="outline" onClick={genTest} disabled={genBusy} data-testid="gen-test-recharge">{genBusy ? "Creo…" : "Genera transazione TEST"}</Button>
       </div>
-      <div className="overflow-x-auto rounded-xl border border-slate-200">
+      <div className="overflow-x-auto rounded-xl border border-slate-200 table-scroll">
         <table className="w-full text-sm min-w-[820px]" data-testid="credit-invoices-table">
           <thead><tr className="bg-slate-50 text-slate-500 text-xs uppercase">
             <th className="text-left px-3 py-2.5">Organizzazione</th><th className="text-left px-3 py-2.5">Importo</th><th className="text-left px-3 py-2.5">Pagamento</th><th className="text-left px-3 py-2.5">Crediti</th><th className="text-left px-3 py-2.5">Fattura</th><th className="text-right px-3 py-2.5">Azioni</th>

@@ -752,7 +752,7 @@ export default function Hospitality() {
                     </button>
                   ))}
               </div>
-              <div className="hidden md:block bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden overflow-x-auto">
+              <div className="hidden md:block bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden overflow-x-auto table-scroll">
                 <table className="w-full text-sm">
                   <thead><tr className="border-b border-slate-200 bg-slate-50/70">{["Persona", "Ruolo", "Pernott.", "Col.", "Pranzi", "Cene", "Esigenze", "Stato"].map((h) => <th key={h} className="text-left font-semibold text-slate-600 px-4 py-3 whitespace-nowrap">{h}</th>)}</tr></thead>
                   <tbody>
