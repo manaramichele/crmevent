@@ -8,7 +8,7 @@ const OPTS = [["off", "Non attivo"], ["both", "CRMEvent + Race"], ["race", "Solo
 const val = (o) => (!o.active ? "off" : o.race_only ? "race" : "both");
 const dt = (s) => (s ? new Date(s).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
 const KIND = { iscrizione: "Iscrizione", api: "Errore API", pubblicazione: "Pubblicazione" };
-const OPS = { race_service_activated: "Modulo attivato", race_service_deactivated: "Modulo disattivato", race_event_created: "Evento creato", race_event_duplicated: "Evento duplicato", race_event_pubblicato: "Iscrizioni pubblicate", race_event_chiuso: "Iscrizioni chiuse", race_event_bozza: "Evento riportato in bozza", race_registration_cancelled: "Iscrizione annullata", race_discover_trial: "Prova CRMEvent attivata" };
+const OPS = { race_service_activated: "Modulo attivato", race_service_deactivated: "Modulo disattivato", race_event_created: "Evento creato", race_event_duplicated: "Evento duplicato", race_event_pubblicato: "Iscrizioni pubblicate", race_event_chiuso: "Iscrizioni chiuse", race_event_bozza: "Evento riportato in bozza", race_registration_cancelled: "Iscrizione annullata", race_discover_trial: "Prova CRMEvent attivata", race_bibs_genera: "Pettorali generati", race_bibs_mancanti: "Pettorali mancanti assegnati", race_bibs_rigenera: "Pettorali rigenerati", race_bibs_pubblicati: "Pettorali pubblicati", race_bibs_nascosti: "Pubblicazione pettorali ritirata" };
 
 const Stat = ({ label, value, sub, testid, warn }) => (
   <div className="rounded-xl border border-slate-200 bg-white p-4" data-testid={testid}>

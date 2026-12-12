@@ -8,6 +8,7 @@ import { Btn, Card, Pill, Meter, SaveState, DemoTag, Toggle } from "@/components
 import { EventInfo, EnrollSettings, CoursesEditor, PricesEditor } from "@/components/race/Editors";
 import { FormBuilder } from "@/components/race/FormBuilder";
 import { PaymentsInfo, PublishPanel, RegistrationsTable } from "@/components/race/Panels";
+import { BibsPanel } from "@/components/race/Bibs";
 
 const STEPS = ["Evento", "Iscrizioni", "Modulo", "Pagamenti", "Pubblica"];
 
@@ -88,7 +89,7 @@ export function RaceWizard() {
   );
 }
 
-const TABS = [["panoramica", "Panoramica"], ["iscrizioni", "Iscrizioni"], ["percorsi", "Percorsi e categorie"], ["prezzi", "Prezzi e promozioni"], ["modulo", "Modulo di iscrizione"], ["configurazione", "Configurazione"]];
+const TABS = [["panoramica", "Panoramica"], ["iscrizioni", "Iscrizioni"], ["pettorali", "Pettorali"], ["percorsi", "Percorsi e categorie"], ["prezzi", "Prezzi e promozioni"], ["modulo", "Modulo di iscrizione"], ["configurazione", "Configurazione"]];
 
 export default function RaceEvent() {
   const { id } = useParams();
@@ -132,6 +133,7 @@ export default function RaceEvent() {
           <PublishPanel race={race} setRace={ctx.setRace} flush={ctx.flush} />
         </>}
         {tab === "iscrizioni" && <RegistrationsTable key={sp.get("stato") || "all"} raceId={id} percorsi={race.percorsi} initialStato={sp.get("stato") || ""} />}
+        {tab === "pettorali" && <BibsPanel race={race} />}
         {tab === "percorsi" && <><CoursesEditor race={race} patch={patch} /><EnrollSettings race={race} patch={patch} /></>}
         {tab === "prezzi" && <><PricesEditor race={race} patch={patch} /><Card testid="race-promo-soon"><p className="flex items-center gap-2 text-sm text-slate-500"><SlidersHorizontal className="h-4 w-4" />I codici sconto e le promozioni saranno disponibili con il prossimo aggiornamento.</p></Card></>}
         {tab === "modulo" && <FormBuilder race={race} patch={patch} />}
