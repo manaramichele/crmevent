@@ -53,9 +53,9 @@ function Frame({ accent, children, page }) {
 const PBtn = ({ className = "", children, ...p }) => <button type="button" {...p} className={`inline-flex h-12 items-center justify-center gap-2 rounded-xl px-6 text-base font-bold text-white shadow-sm transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-black/10 ${className}`} style={{ background: "var(--acc)" }}>{children}</button>;
 const Banner = ({ children, testid }) => <div className="bg-amber-400 px-4 py-2 text-center text-xs font-bold text-amber-950" data-testid={testid}>{children}</div>;
 
-export default function PublicRace({ host }) {
+export default function PublicRace({ host, slugProp, sitePath }) {
   const { slug: pslug } = useParams();
-  const slug = pslug || host;
+  const slug = slugProp || pslug || host;
   const navigate = useNavigate();
   const key = `race_draft_${slug}`;
   const saved = useMemo(() => { try { return JSON.parse(sessionStorage.getItem(key)) || {}; } catch { return {}; } }, [key]);
@@ -76,7 +76,7 @@ export default function PublicRace({ host }) {
   const [busy, setBusy] = useState(false);
   const [submitErr, setSubmitErr] = useState(null);
 
-  useEffect(() => { api.get(host ? `/public/race/host/${host}` : `/public/race/${slug}`).then(({ data: d }) => { setData(d); document.title = `Iscrizioni – ${d.evento?.nome || ""}`; }).catch((e) => setErr(e.response?.status === 404 ? "Questa pagina di iscrizione non esiste o non è più disponibile." : "Non riusciamo a caricare la pagina. Controlla la connessione e riprova.")); }, [slug]);
+  useEffect(() => { api.get(host ? `/public/race/host/${host}` : `/public/race/${slug}`).then(({ data: d }) => { if (d.canonical_path && !sitePath && !host) { navigate(`${d.canonical_path}/iscrizioni`, { replace: true }); return; } setData({ ...d, colore: d.sito?.colore || d.colore }); document.title = `Iscrizioni – ${d.evento?.nome || ""}`; }).catch((e) => setErr(e.response?.status === 404 ? "Questa pagina di iscrizione non esiste o non è più disponibile." : "Non riusciamo a caricare la pagina. Controlla la connessione e riprova.")); }, [slug]);
   useEffect(() => { sessionStorage.setItem(key, JSON.stringify({ step, qty, cats, people, buyer, self, gruppo, cart, incl })); }, [key, step, qty, cats, people, buyer, self, gruppo, cart, incl]);
 
   const quote = data?.quote || [];
@@ -158,6 +158,7 @@ export default function PublicRace({ host }) {
     <Frame accent={data.colore} page="public-race">
       {data.demo && <Banner testid="public-demo-banner">EVENTO DIMOSTRATIVO · dati e iscrizioni non reali</Banner>}
       {!data.demo && data.prova && <Banner testid="public-prova-banner">MODALITÀ PROVA · i pagamenti non sono reali, nessun addebito</Banner>}
+      {sitePath && <Link to={sitePath} className="block bg-white px-4 py-2 text-sm font-semibold text-slate-600 hover:text-slate-900" data-testid="public-back-site">← Torna al sito di {data.sito?.titolo || data.evento?.nome}</Link>}
       <header className="relative bg-slate-900 text-white">
         {data.cover_url && <img src={fileUrl(data.cover_url)} alt="" className="absolute inset-0 h-full w-full object-cover opacity-50" />}
         <div className="relative mx-auto flex max-w-3xl items-end gap-4 px-4 pb-6 pt-10 sm:pt-16">

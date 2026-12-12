@@ -18,6 +18,7 @@ from pymongo import ReturnDocument, UpdateOne
 from pymongo.errors import DuplicateKeyError
 
 import race_shop
+import race_site
 
 BIB_MAX = 9999999
 RESERVED_SUBDOMAINS = set("www app api admin mail smtp imap pop pop3 ftp webmail staging stage dev test demo beta race crm crmevent support help blog status cdn static assets ns1 ns2 mx autodiscover autoconfig cpanel login secure pay payments billing shop docs news press partner partners iscrizioni piattaforma preview".split())
@@ -307,6 +308,7 @@ def build(db, deps: dict):
         await db.race_registrations.create_index([("race_id", 1), ("pettorale", 1)], unique=True, partialFilterExpression={"pettorale": {"$type": "number"}})
         await db.race_bib_log.create_index([("race_id", 1), ("at", -1)])
         await shop["ensure_indexes"]()
+        await site["ensure_indexes"]()
 
     def _pkey(d: dict, fallback: str) -> str:
         n = lambda v: re.sub(r"\s+", " ", unicodedata.normalize("NFKD", str(v or "")).encode("ascii", "ignore").decode().lower().strip())
@@ -354,6 +356,8 @@ def build(db, deps: dict):
 
     shop = race_shop.build(db, {"editor": editor, "sa": sa, "race": _race, "reserve": _reserve, "release": _release, "audit": audit, "pay": PAY})
     r.include_router(shop["router"])
+    site = race_site.build(db, {"editor": editor, "sa": sa, "race": _race, "event": _event, "audit": audit, "svc": svc, "app_url": app_url, "public": lambda x: _public(x, False)})
+    r.include_router(site["router"])
 
     def _paid(x: dict) -> bool:
         return any(float(f.get("prezzo") or 0) > 0 for q in x.get("quote") or [] if q.get("attiva", True) for f in q.get("fasce") or [])
@@ -480,7 +484,7 @@ def build(db, deps: dict):
         return await _full(x)
 
     @r.post("/race/events/{rid}/duplicate")
-    async def duplicate_event(rid: str, prodotti: bool = False, user: dict = Depends(editor)):
+    async def duplicate_event(rid: str, prodotti: bool = False, sponsor: bool = False, user: dict = Depends(editor)):
         src = await _race(user, rid)
         old = await _event(user["org_id"], src["event_id"])
         ev = {**{k: old.get(k) for k in EVENT_FIELDS if old.get(k) is not None}, "id": uuid.uuid4().hex, "org_id": user["org_id"],
@@ -494,6 +498,13 @@ def build(db, deps: dict):
         x = {**{k: v for k, v in src.items() if k not in ("demo", "pubblicato_at")}, "id": _id(), "event_id": ev["id"], "slug": slug, "stato": "bozza",
              "created_at": _iso(), "updated_at": _iso(), "created_by": user.get("email")}
         x.pop("pettorali", None)
+        x.pop("site_slug", None)
+        if (x.get("sito") or {}).get("bozza"):  # nuova edizione: stessi contenuti e grafica, sito in bozza; sponsor copiati solo su richiesta e da verificare
+            c = {**x["sito"]["bozza"]}
+            c["sponsor"] = [{**p, "visibile": False} for p in c.get("sponsor") or []] if sponsor else []
+            x["sito"] = {"stato": "bozza", "bozza": c, "updated_at": _iso()}
+        else:
+            x.pop("sito", None)
         ids = await shop["copy_catalog"](rid, x) if prodotti else {}
         x["quote"] = [{**q, "inclusi": [ids[i] for i in q.get("inclusi") or [] if i in ids]} for q in x.get("quote") or []]
         await db.race_events.insert_one({**x})
@@ -978,14 +989,14 @@ def build(db, deps: dict):
             raise HTTPException(status_code=404, detail="Pagina di iscrizione non trovata")
         return x
 
-    async def _public(x: dict) -> dict:
+    async def _public(x: dict, brand: bool = True) -> dict:
         await sweep(x["id"])
         ev, used = await _event(x["org_id"], x["event_id"]), await _used(x["id"])
         org = await db.organizations.find_one({"id": x["org_id"]}, {"_id": 0, "nome": 1}) or {}
         ok, why = _open_state(x, used)
         av = _avail(x, used)
         sh = await shop["public"](x)
-        return {"prodotti": sh["prodotti"], "slug": x["slug"], "aperte": ok, "motivo": why, "prova": PAY == "simulazione" and _paid(x), "pagamenti_online": PAY != "off", "demo": bool(x.get("demo")),
+        return {**(await site["branding"](x) if brand else {}), "prodotti": sh["prodotti"], "slug": x["slug"], "aperte": ok, "motivo": why, "prova": PAY == "simulazione" and _paid(x), "pagamenti_online": PAY != "off", "demo": bool(x.get("demo")),
                 "evento": {**{k: ev.get(k) for k in EVENT_FIELDS if k != "logo_url"}, "logo_url": await deps["logo_url"](x["org_id"], ev) if ev.get("logo_url") else None},
                 "cover_url": x.get("cover_url"), "colore": x.get("colore"), "descrizione": x.get("descrizione"), "regolamento_url": x.get("regolamento_url"),
                 "organizzatore": {"nome": (x.get("contatti") or {}).get("nome") or org.get("nome"), "email": (x.get("contatti") or {}).get("email"), "telefono": (x.get("contatti") or {}).get("telefono")},
