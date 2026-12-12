@@ -1,12 +1,42 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
-import { CalendarDays, MapPin, Minus, Plus, ArrowLeft, ArrowRight, Check, Users, TrendingUp, Loader2, CircleCheck, CircleAlert, Clock, Printer, Flag, Mail, Phone } from "lucide-react";
+import { CalendarDays, MapPin, Minus, Plus, ArrowLeft, ArrowRight, Check, Users, TrendingUp, Loader2, CircleCheck, CircleAlert, Clock, Printer, Flag, Mail, Phone, ShoppingBag, Trash2 } from "lucide-react";
 import api, { formatApiError } from "@/lib/api";
 import { fileUrl } from "@/components/crm";
 import { eur, itDate, longDate } from "@/lib/race";
 import { RaceField, fieldVisible } from "@/components/race/FormBuilder";
 import { inputCls } from "@/components/race/ui";
 import { raceHost } from "@/lib/raceHost";
+import QRCode from "qrcode";
+
+const selP = "h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-[15px]";
+function ProductCard({ p, slots, people, onAdd }) {
+  const [vid, setVid] = useState("");
+  const [q, setQ] = useState(1);
+  const [who, setWho] = useState("");
+  const v = p.varianti.find((x) => x.id === vid);
+  const price = v ? v.prezzo : p.prezzo;
+  const from = p.varianti.length ? Math.min(...p.varianti.map((x) => x.prezzo)) : p.prezzo;
+  const max = (v ? v.max : p.max) ?? 20;
+  const pick = slots.length > 1 && p.per === "partecipante";
+  const cands = slots.filter((s) => !p.percorsi?.length || p.percorsi.includes(s.q.percorso_id));
+  const ready = !p.esaurito && (!p.varianti.length || (v && !v.esaurito)) && (!pick || who);
+  return (
+    <article className="flex gap-3 rounded-2xl border border-slate-200 bg-white p-3 sm:p-4" data-testid={`shop-card-${p.nome}`}>
+      {p.immagine_url ? <img src={fileUrl(p.immagine_url)} alt={p.nome} className="h-20 w-20 shrink-0 rounded-xl object-cover sm:h-24 sm:w-24" /> : <div className="grid h-20 w-20 shrink-0 place-items-center rounded-xl bg-slate-100 text-slate-400 sm:h-24 sm:w-24"><ShoppingBag className="h-7 w-7" /></div>}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-2"><h3 className="font-display text-base font-bold leading-tight">{p.nome}</h3><span className="shrink-0 font-display text-base font-extrabold" data-testid={`shop-price-${p.nome}`}>{p.varianti.length && !v && p.varianti.some((x) => x.prezzo !== from) ? `da ${eur(from)}` : eur(price)}</span></div>
+        {p.descrizione && <p className="mt-0.5 text-sm text-slate-500">{p.descrizione}</p>}
+        {p.esaurito ? <p className="mt-2 text-sm font-semibold text-slate-400">Esaurito</p> : (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {p.varianti.length > 0 && <select value={vid} onChange={(e) => { setVid(e.target.value); setQ(1); }} aria-label={`Variante di ${p.nome}`} className={`${selP} sm:w-auto`} data-testid={`shop-variant-${p.nome}`}><option value="">Scegli…</option>{p.varianti.map((x) => <option key={x.id} value={x.id} disabled={x.esaurito}>{x.nome}{x.prezzo !== from || p.varianti.some((y) => y.prezzo !== from) ? ` · ${eur(x.prezzo)}` : ""}{x.esaurito ? " (esaurito)" : ""}</option>)}</select>}
+            {pick && <select value={who} onChange={(e) => setWho(e.target.value)} aria-label="Per chi" className={`${selP} sm:w-auto`} data-testid={`shop-who-${p.nome}`}><option value="">Per chi?</option>{cands.map((s) => <option key={s.id} value={s.id}>{`${people[s.id]?.nome || ""} ${people[s.id]?.cognome || ""}`.trim() || "Partecipante"}</option>)}</select>}
+            <div className="inline-flex items-center rounded-lg border border-slate-300"><button type="button" onClick={() => setQ(Math.max(1, q - 1))} aria-label="Diminuisci quantità" className="grid h-11 w-10 place-items-center text-slate-600"><Minus className="h-4 w-4" /></button><span className="w-7 text-center font-bold" data-testid={`shop-qty-${p.nome}`}>{q}</span><button type="button" onClick={() => setQ(Math.min(max, q + 1))} disabled={q >= max} aria-label="Aumenta quantità" className="grid h-11 w-10 place-items-center text-slate-600 disabled:opacity-30" data-testid={`shop-plus-${p.nome}`}><Plus className="h-4 w-4" /></button></div>
+            <button type="button" disabled={!ready} onClick={() => { onAdd({ product_id: p.id, variante_id: vid || null, quantita: q, slot: pick ? who : null }); setQ(1); setWho(""); }} className="h-11 rounded-lg px-4 text-sm font-bold text-white disabled:opacity-40" style={{ background: "var(--acc)" }} data-testid={`shop-add-${p.nome}`}>Aggiungi al carrello</button>
+          </div>)}
+      </div>
+    </article>);
+}
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
 const ageAt = (dn, ref) => { if (!dn) return null; const b = new Date(dn), r = new Date(ref || Date.now()); if (isNaN(b)) return null; let a = r.getFullYear() - b.getFullYear(); if (r.getMonth() < b.getMonth() || (r.getMonth() === b.getMonth() && r.getDate() < b.getDate())) a -= 1; return a; };
@@ -39,19 +69,30 @@ export default function PublicRace({ host }) {
   const [self, setSelf] = useState(saved.self ?? true);
   const [gruppo, setGruppo] = useState(saved.gruppo || "");
   const [cons, setCons] = useState({});
+  const [cart, setCart] = useState(saved.cart || []);
+  const [incl, setIncl] = useState(saved.incl || {});
   const [more, setMore] = useState({});
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [submitErr, setSubmitErr] = useState(null);
 
   useEffect(() => { api.get(host ? `/public/race/host/${host}` : `/public/race/${slug}`).then(({ data: d }) => { setData(d); document.title = `Iscrizioni – ${d.evento?.nome || ""}`; }).catch((e) => setErr(e.response?.status === 404 ? "Questa pagina di iscrizione non esiste o non è più disponibile." : "Non riusciamo a caricare la pagina. Controlla la connessione e riprova.")); }, [slug]);
-  useEffect(() => { sessionStorage.setItem(key, JSON.stringify({ step, qty, cats, people, buyer, self, gruppo })); }, [key, step, qty, cats, people, buyer, self, gruppo]);
+  useEffect(() => { sessionStorage.setItem(key, JSON.stringify({ step, qty, cats, people, buyer, self, gruppo, cart, incl })); }, [key, step, qty, cats, people, buyer, self, gruppo, cart, incl]);
 
   const quote = data?.quote || [];
   const isc = data?.iscrizioni || {};
   // righe scelte -> elenco partecipanti (una voce per persona)
   const slots = useMemo(() => quote.flatMap((q) => Array.from({ length: (qty[q.id] || 0) * q.persone }, (_, i) => ({ id: `${q.id}_${i}`, q, unit: Math.floor(i / q.persone) }))), [quote, qty]);
-  const total = quote.reduce((a, q) => a + (qty[q.id] || 0) * q.prezzo, 0);
+  const quoteTotal = quote.reduce((a, q) => a + (qty[q.id] || 0) * q.prezzo, 0);
+  const shopItems = (data?.prodotti || []).filter((p) => !p.percorsi?.length || slots.some((s) => p.percorsi.includes(s.q.percorso_id)));
+  const hasShop = shopItems.length > 0;
+  const LAST = hasShop ? 3 : 2;
+  const cartLines = cart.map((c, i) => { const p = shopItems.find((x) => x.id === c.product_id); const v = p?.varianti.find((x) => x.id === c.variante_id); const s = c.slot ? slots.find((x) => x.id === c.slot) : null;
+    return p && (!c.slot || s) ? { ...c, i, p, v, prezzo: v ? v.prezzo : p.prezzo, chi: s ? `${people[s.id]?.nome || ""} ${people[s.id]?.cognome || ""}`.trim() : "" } : null; }).filter(Boolean);
+  const inclLines = slots.flatMap((s) => (s.q.inclusi || []).map((p) => ({ nome: p.nome, variante: p.varianti.find((v) => v.id === incl[s.id]?.[p.id])?.nome, chi: `${people[s.id]?.nome || ""} ${people[s.id]?.cognome || ""}`.trim() })));
+  const cartTotal = cartLines.reduce((a, c) => a + c.prezzo * c.quantita, 0);
+  const total = quoteTotal + cartTotal;
+  const addToCart = (c) => setCart((old) => { const k = old.findIndex((x) => x.product_id === c.product_id && x.variante_id === c.variante_id && x.slot === c.slot); return k >= 0 ? old.map((x, j) => (j === k ? { ...x, quantita: x.quantita + c.quantita } : x)) : [...old, c]; });
   const n = slots.length;
   const campi = data?.modulo || [];
   const hasEmail = campi.some((c) => c.key === "email");
@@ -87,10 +128,11 @@ export default function PublicRace({ host }) {
         const a = ageAt(v.data_nascita, ev.data_inizio);
         if (limited && a != null && ((s.q.eta_min != null && a < s.q.eta_min) || (s.q.eta_max != null && a > s.q.eta_max))) e[`${s.id}.data_nascita`] = `La quota «${s.q.nome}» è riservata: ${ageHint(s.q).toLowerCase()}`;
       });
+      slots.forEach((s) => (s.q.inclusi || []).forEach((p) => { if (p.varianti.length && !incl[s.id]?.[p.id]) e[`${s.id}.inc.${p.id}`] = "Scegli un'opzione"; }));
       if (!derived) { if (!buyer.nome) e["b.nome"] = "Campo obbligatorio"; if (!buyer.cognome) e["b.cognome"] = "Campo obbligatorio"; if (!EMAIL.test(buyer.email || "")) e["b.email"] = "Inserisci un'email valida"; }
       else if (!EMAIL.test(first.email || "")) e[`${slots[0].id}.email`] = "Serve un'email valida per inviarti la conferma";
     }
-    if (step === 2) { if (!cons.ok) e.ok = "Per iscriverti devi accettare l'informativa privacy e il regolamento"; if (minors && !cons.minori) e.minori = "Dichiarazione necessaria per i minorenni"; }
+    if (step === LAST) { if (!cons.ok) e.ok = "Per iscriverti devi accettare l'informativa privacy e il regolamento"; if (minors && !cons.minori) e.minori = "Dichiarazione necessaria per i minorenni"; }
     setErrors(e);
     if (Object.keys(e).length) setTimeout(() => document.querySelector("[role=alert]")?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
     return !Object.keys(e).length;
@@ -99,15 +141,16 @@ export default function PublicRace({ host }) {
   const submit = async () => {
     if (!validate()) return;
     setBusy(true); setSubmitErr(null);
-    const items = quote.filter((q) => qty[q.id]).map((q) => ({ quota_id: q.id, categoria_id: q.categoria_id || cats[q.percorso_id] || null, partecipanti: slots.filter((s) => s.q.id === q.id).map((s) => people[s.id] || {}) }));
+    const items = quote.filter((q) => qty[q.id]).map((q) => ({ quota_id: q.id, categoria_id: q.categoria_id || cats[q.percorso_id] || null, partecipanti: slots.filter((s) => s.q.id === q.id).map((s) => people[s.id] || {}), inclusi: slots.filter((s) => s.q.id === q.id).map((s) => incl[s.id] || {}) }));
+    const prodotti = cartLines.map((c) => ({ product_id: c.product_id, variante_id: c.variante_id, quantita: c.quantita, partecipante: c.slot ? slots.findIndex((s) => s.id === c.slot) : null }));
     try {
-      const { data: o } = await api.post(`/public/race/${data.slug}/orders`, { buyer: theBuyer, items, gruppo: gruppo || null, consents: { privacy: true, regolamento: true, marketing: !!cons.marketing, minori: !!cons.minori } });
+      const { data: o } = await api.post(`/public/race/${data.slug}/orders`, { buyer: theBuyer, items, prodotti, gruppo: gruppo || null, consents: { privacy: true, regolamento: true, marketing: !!cons.marketing, minori: !!cons.minori } });
       sessionStorage.removeItem(key);
       navigate(`/iscrizioni/ordine/${o.token}`);
     } catch (e) { setSubmitErr(formatApiError(e.response?.data?.detail) || "Iscrizione non riuscita. Riprova tra poco."); setBusy(false); }
   };
-  const STEPS = ["Scegli", "I tuoi dati", "Conferma"];
-  const cta = step === 2
+  const STEPS = hasShop ? ["Scegli", "I tuoi dati", "Personalizza", "Conferma"] : ["Scegli", "I tuoi dati", "Conferma"];
+  const cta = step >= LAST
     ? <PBtn onClick={submit} disabled={busy} className="w-full sm:w-auto" data-testid="public-submit">{busy ? <Loader2 className="h-5 w-5 animate-spin" /> : null}{total > 0 ? `Vai al pagamento · ${eur(total)}` : "Conferma iscrizione"}</PBtn>
     : <PBtn onClick={next} disabled={step === 0 && !n} className="w-full sm:w-auto" data-testid="public-next">Continua<ArrowRight className="h-5 w-5" /></PBtn>;
 
@@ -129,7 +172,7 @@ export default function PublicRace({ host }) {
         ) : (<>
           <ol className="mb-6 flex items-center gap-2" aria-label="Avanzamento" data-testid="public-steps">{STEPS.map((s, i) => (
             <li key={s} className="flex flex-1 items-center gap-2"><span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-bold ${i <= step ? "text-white" : "bg-slate-200 text-slate-500"}`} style={i <= step ? { background: "var(--acc)" } : undefined} aria-current={i === step ? "step" : undefined}>{i < step ? <Check className="h-4 w-4" /> : i + 1}</span>
-              <span className={`text-sm font-semibold ${i === step ? "text-slate-900" : "text-slate-400"} ${i !== step ? "hidden sm:inline" : ""}`}>{s}</span>{i < 2 && <span className="h-px flex-1 bg-slate-200" />}</li>))}</ol>
+              <span className={`text-sm font-semibold ${i === step ? "text-slate-900" : "text-slate-400"} ${i !== step ? "hidden sm:inline" : ""}`}>{s}</span>{i < LAST && <span className="h-px flex-1 bg-slate-200" />}</li>))}</ol>
 
           {step === 0 && <div className="space-y-6" data-testid="public-step-scegli">
             {data.descrizione && <p className="whitespace-pre-line text-[15px] leading-relaxed text-slate-600" data-testid="public-descrizione">{data.descrizione}</p>}
@@ -169,6 +212,10 @@ export default function PublicRace({ host }) {
                 {i === 0 && hasEmail && n > 0 && <label className="mb-4 flex cursor-pointer items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={self} onChange={(e) => setSelf(e.target.checked)} className="h-5 w-5" style={{ accentColor: "var(--acc)" }} data-testid="public-self" />Sto iscrivendo me stesso (riceverò la conferma a questa email)</label>}
                 <div className="grid gap-4 sm:grid-cols-2">{campi.filter((c) => fieldVisible(c, people[s.id]) && (i === 0 || more[s.id] || !["email", "cellulare"].includes(c.key) || people[s.id]?.[c.key])).map((c) => { const limited = s.q.tipo === "singola" && (s.q.eta_min != null || s.q.eta_max != null); const req = (c.required || (c.key === "data_nascita" && limited) || (c.key === "email" && i === 0 && derived)) && !(["email", "cellulare"].includes(c.key) && i > 0);
                   return <div key={c.key} className={["checkbox", "scelta_multipla", "scelta_singola"].includes(c.type) ? "sm:col-span-2" : ""}><RaceField c={c} idp={`p${i}`} value={people[s.id]?.[c.key]} required={req} error={errors[`${s.id}.${c.key}`]} onChange={(v) => setP(s.id, c.key, v)} accent={data.colore} /></div>; })}</div>
+                {(s.q.inclusi || []).length > 0 && <div className="mt-4 grid gap-4 rounded-xl bg-slate-50 p-3 sm:grid-cols-2" data-testid={`public-incl-${i}`}>{s.q.inclusi.map((p) => (
+                  <div key={p.id}><span className="mb-1.5 block text-sm font-semibold text-slate-700">{p.nome} <span className="font-normal text-slate-500">· incluso nella quota</span></span>
+                    {p.varianti.length > 0 && <><select value={incl[s.id]?.[p.id] || ""} onChange={(e) => { setIncl((o) => ({ ...o, [s.id]: { ...o[s.id], [p.id]: e.target.value } })); setErrors((er) => ({ ...er, [`${s.id}.inc.${p.id}`]: null })); }} aria-label={`Scegli ${p.nome}`} className={selP} data-testid={`public-incl-${i}-${p.nome}`}><option value="">Scegli…</option>{p.varianti.map((v) => <option key={v.id} value={v.id} disabled={v.esaurito}>{v.nome}{v.esaurito ? " (esaurito)" : ""}</option>)}</select>
+                      {errors[`${s.id}.inc.${p.id}`] && <p className="mt-1 text-xs font-medium text-red-600" role="alert">{errors[`${s.id}.inc.${p.id}`]}</p>}</>}</div>))}</div>}
                 {i > 0 && !more[s.id] && campi.some((c) => ["email", "cellulare"].includes(c.key) && !people[s.id]?.[c.key]) && <button type="button" onClick={() => setMore((m) => ({ ...m, [s.id]: true }))} className="mt-3 text-sm font-semibold text-slate-500 underline-offset-2 hover:underline" data-testid={`public-more-${i}`}>+ Aggiungi email e cellulare (facoltativi)</button>}
               </section>))}
             {!derived && (
@@ -180,11 +227,23 @@ export default function PublicRace({ host }) {
             {isc.gruppi && n > 1 && <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5"><label className="mb-1.5 block text-sm font-semibold text-slate-700" htmlFor="gruppo">Nome del gruppo, della società o dell'azienda <span className="font-normal text-slate-400">(facoltativo)</span></label><input id="gruppo" className={inputCls} value={gruppo} onChange={(e) => setGruppo(e.target.value)} data-testid="public-gruppo" /></section>}
           </div>}
 
-          {step === 2 && <div className="space-y-5" data-testid="public-step-conferma">
+          {hasShop && step === 2 && <div className="space-y-4" data-testid="public-step-shop">
+            <div><h2 className="font-display text-xl font-extrabold">Personalizza la tua partecipazione</h2><p className="text-sm text-slate-500">Facoltativo: puoi continuare senza aggiungere nulla.</p></div>
+            {shopItems.map((p) => <ProductCard key={p.id} p={p} slots={slots} people={people} onAdd={addToCart} />)}
+            {cartLines.length > 0 && <section className="rounded-2xl border border-slate-200 bg-white p-4" data-testid="shop-cart"><h3 className="mb-2 flex items-center gap-2 font-display text-base font-bold"><ShoppingBag className="h-4 w-4" />Nel tuo carrello</h3>
+              <ul className="divide-y divide-slate-100">{cartLines.map((c) => <li key={c.i} className="flex items-center justify-between gap-3 py-2 text-sm" data-testid={`shop-cart-line-${c.i}`}><div><p className="font-semibold">{c.quantita} × {c.p.nome}{c.v ? ` · ${c.v.nome}` : ""}</p>{c.chi && <p className="text-slate-500">per {c.chi}</p>}</div><span className="flex items-center gap-2"><span className="font-semibold">{eur(c.prezzo * c.quantita)}</span><button type="button" onClick={() => setCart((old) => old.filter((_, j) => j !== c.i))} aria-label={`Rimuovi ${c.p.nome}`} className="rounded p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" data-testid={`shop-remove-${c.i}`}><Trash2 className="h-4 w-4" /></button></span></li>)}</ul></section>}
+          </div>}
+
+          {step >= LAST && <div className="space-y-5" data-testid="public-step-conferma">
             <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
-              <h2 className="mb-3 font-display text-base font-bold">Riepilogo</h2>
+              <h2 className="mb-1 font-display text-base font-bold">Riepilogo</h2><h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">Quote di iscrizione</h3>
               <ul className="divide-y divide-slate-100">{quote.filter((q) => qty[q.id]).map((q) => (
                 <li key={q.id} className="flex items-start justify-between gap-3 py-2.5 text-sm"><div><p className="font-semibold">{qty[q.id]} × {q.nome}</p><p className="text-slate-500">{slots.filter((s) => s.q.id === q.id).map((s) => `${people[s.id]?.nome || ""} ${people[s.id]?.cognome || ""}`.trim()).join(", ")}</p></div><span className="whitespace-nowrap font-semibold">{eur(qty[q.id] * q.prezzo)}</span></li>))}</ul>
+              {[["Prodotti", "prodotto"], ["Servizi aggiuntivi", "servizio"]].map(([lab, tipo]) => { const ls = cartLines.filter((c) => c.p.tipo === tipo); const inc = tipo === "prodotto" ? inclLines : []; return (ls.length + inc.length) > 0 && (
+                <div key={tipo} className="mt-3 border-t border-slate-200 pt-3" data-testid={`public-summary-${tipo}`}><h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">{lab}</h3>
+                  <ul className="divide-y divide-slate-100">{inc.map((c, j) => <li key={`i${j}`} className="flex justify-between gap-3 py-2 text-sm"><div><p className="font-semibold">1 × {c.nome}{c.variante ? ` · ${c.variante}` : ""}</p>{c.chi && <p className="text-slate-500">per {c.chi}</p>}</div><span className="text-slate-500">incluso</span></li>)}
+                    {ls.map((c) => <li key={c.i} className="flex justify-between gap-3 py-2 text-sm"><div><p className="font-semibold">{c.quantita} × {c.p.nome}{c.v ? ` · ${c.v.nome}` : ""}</p>{c.chi && <p className="text-slate-500">per {c.chi}</p>}</div><span className="whitespace-nowrap font-semibold">{eur(c.prezzo * c.quantita)}</span></li>)}</ul></div>); })}
+              {cartTotal > 0 && <div className="mt-3 space-y-1 border-t border-slate-200 pt-3 text-sm text-slate-600"><div className="flex justify-between"><span>Quote di iscrizione</span><span data-testid="public-subtotal-quote">{eur(quoteTotal)}</span></div><div className="flex justify-between"><span>Prodotti e servizi</span><span data-testid="public-subtotal-shop">{eur(cartTotal)}</span></div></div>}
               <div className="mt-3 flex items-baseline justify-between border-t border-slate-200 pt-3"><span className="text-sm font-semibold text-slate-600">Totale da pagare</span><span className="font-display text-2xl font-extrabold" data-testid="public-total">{eur(total)}</span></div>
               {total > 0 && <p className="mt-1 text-right text-xs text-slate-500">Nessun costo aggiuntivo. Pagamento di prova: non verrà addebitato nulla.</p>}
               {n > 1 && <p className="mt-1 text-xs text-slate-500" data-testid="public-others-note">Iscrivi {n} persone con un unico ordine: confermi di avere il loro consenso a comunicare i dati.</p>}
@@ -202,7 +261,7 @@ export default function PublicRace({ host }) {
           <div className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white/95 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+12px)] backdrop-blur sm:static sm:mt-6 sm:border-0 sm:bg-transparent sm:p-0">
             <div className="mx-auto flex max-w-3xl items-center gap-3">
               {step > 0 && <button type="button" onClick={() => { setStep(step - 1); window.scrollTo(0, 0); }} className="grid h-12 w-12 shrink-0 place-items-center rounded-xl border border-slate-300 bg-white text-slate-700 sm:w-auto sm:px-4" aria-label="Indietro" data-testid="public-back"><ArrowLeft className="h-5 w-5" /><span className="ml-1.5 hidden text-sm font-semibold sm:inline">Indietro</span></button>}
-              {step < 2 && n > 0 && <div className="min-w-0 flex-1 sm:flex-none"><p className="text-xs text-slate-500">{n} {n === 1 ? "partecipante" : "partecipanti"}</p><p className="font-display text-lg font-extrabold leading-tight" data-testid="public-running-total">{eur(total)}</p></div>}
+              {step < LAST && n > 0 && <div className="min-w-0 flex-1 sm:flex-none"><p className="text-xs text-slate-500">{n} {n === 1 ? "partecipante" : "partecipanti"}</p><p className="font-display text-lg font-extrabold leading-tight" data-testid="public-running-total">{eur(total)}</p></div>}
               <div className="ml-auto flex-1 sm:flex-none">{cta}</div>
             </div>
           </div>
@@ -218,6 +277,8 @@ export function PublicOrder() {
   const [o, setO] = useState(null);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [qr, setQr] = useState(null);
+  useEffect(() => { QRCode.toDataURL(window.location.href, { margin: 1, width: 240 }).then(setQr).catch(() => {}); }, [token]);
   useEffect(() => { api.get(`/public/race/orders/${token}`).then(({ data }) => setO(data)).catch(() => setErr("Iscrizione non trovata.")); }, [token]);
   const sim = async (esito) => { setBusy(true); try { const { data } = await api.post(`/public/race/orders/${token}/simulate`, { esito }); setO(data); } catch (e) { setErr(formatApiError(e.response?.data?.detail)); api.get(`/public/race/orders/${token}`).then(({ data }) => { setO(data); setErr(null); }).catch(() => {}); } finally { setBusy(false); } };
   if (err && !o) return <Frame page="public-order-error"><div className="mx-auto max-w-md px-4 pt-24 text-center"><CircleAlert className="mx-auto h-10 w-10 text-slate-400" /><p className="mt-4 text-slate-700">{err}</p></div></Frame>;
@@ -251,6 +312,11 @@ export function PublicOrder() {
           <ul className="mt-3 divide-y divide-slate-100">{o.partecipanti.map((p) => (
             <li key={p.numero} className="flex items-center justify-between gap-3 py-2.5 text-sm" data-testid={`order-person-${p.numero}`}><div><p className="font-semibold">{p.nome} {p.cognome}</p><p className="text-slate-500">{p.percorso}{p.categoria ? ` · ${p.categoria}` : ""} · {p.quota}</p></div><span className="flex shrink-0 flex-col items-end gap-1">{p.pettorale != null && <span className="rounded-lg bg-slate-900 px-2.5 py-1 font-mono text-sm font-bold text-white" data-testid={`order-bib-${p.numero}`}>Pettorale {p.pettorale}</span>}<span className="rounded-lg bg-slate-100 px-2.5 py-1 font-mono text-xs font-bold text-slate-700">Codice {p.numero}</span></span></li>))}</ul>
           {o.pettorali?.pubblicati && o.pettorali.ritiro && <div className="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-700" data-testid="order-bib-pickup"><p className="font-bold">Ritiro del pettorale</p><p className="whitespace-pre-line">{o.pettorali.ritiro}</p></div>}
+          {(o.prodotti || []).length > 0 && <div className="mt-4 border-t border-slate-200 pt-3" data-testid="order-products"><h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">Prodotti e servizi</h3>
+            <ul className="divide-y divide-slate-100">{o.prodotti.map((l, i) => { const act = l.quantita - (l.annullati || 0); return (
+              <li key={i} className={`flex items-start justify-between gap-3 py-2.5 text-sm ${act === 0 ? "text-slate-400 line-through" : ""}`} data-testid={`order-product-${i}`}><div><p className="font-semibold">{l.quantita} × {l.nome}{l.variante ? ` · ${l.variante}` : ""}</p><p className="text-slate-500">{[l.partecipante && `per ${l.partecipante}`, act > 0 && l.consegnati >= act ? "consegnato" : null, l.ritiro].filter(Boolean).join(" · ")}</p></div><span className="whitespace-nowrap font-semibold">{l.incluso ? "incluso" : eur(l.totale)}</span></li>); })}</ul>
+            {(o.totali.prodotti + o.totali.servizi) > 0 && <div className="mt-2 space-y-1 border-t border-slate-100 pt-2 text-sm text-slate-600" data-testid="order-totals"><div className="flex justify-between"><span>Quote di iscrizione</span><span>{eur(o.totali.iscrizioni)}</span></div>{o.totali.prodotti > 0 && <div className="flex justify-between"><span>Prodotti</span><span>{eur(o.totali.prodotti)}</span></div>}{o.totali.servizi > 0 && <div className="flex justify-between"><span>Servizi aggiuntivi</span><span>{eur(o.totali.servizi)}</span></div>}</div>}</div>}
+          {ok && qr && <div className="mt-4 flex items-center gap-3 rounded-xl bg-slate-50 p-3" data-testid="order-qr"><img src={qr} alt="QR Code dell'iscrizione" className="h-24 w-24 rounded-lg bg-white p-1" /><p className="text-sm text-slate-600"><b className="block text-slate-900">QR Code dell'iscrizione</b>Mostralo al ritiro del pettorale e dei prodotti.</p></div>}
           {ok && <button type="button" onClick={() => window.print()} className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:underline print:hidden" data-testid="order-print"><Printer className="h-4 w-4" />Stampa o salva la conferma</button>}
         </div>
       </main>

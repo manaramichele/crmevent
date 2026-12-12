@@ -59,6 +59,24 @@ function Monitor({ m }) {
   );
 }
 
+function Fees() {
+  const [f, setF] = useState(null);
+  useEffect(() => { api.get("/platform/race/fees").then(({ data }) => setF(data)).catch(() => {}); }, []);
+  if (!f) return null;
+  const n = (v) => (v === "" || v == null ? null : Number(v));
+  const set = (k, x, v) => setF((o) => ({ ...o, [k]: { ...o[k], [x]: v } }));
+  const save = async () => { try { const { data } = await api.put("/platform/race/fees", { iscrizioni: { percentuale: n(f.iscrizioni.percentuale), fisso: n(f.iscrizioni.fisso) }, prodotti: { percentuale: n(f.prodotti.percentuale), fisso: n(f.prodotti.fisso) } }); setF(data); toast.success("Commissioni salvate"); } catch (e) { toast.error(formatApiError(e.response?.data?.detail)); } };
+  return (
+    <Box title="Commissioni CRMEvent Race" testid="race-fees">
+      <p className="mb-3 text-sm text-slate-500">Configurazione separata per iscrizioni e per prodotti e servizi. Per ora le commissioni vengono solo calcolate e registrate sugli ordini: saranno applicate con l'attivazione dei pagamenti online.</p>
+      <div className="grid gap-3 sm:grid-cols-2">{[["iscrizioni", "Iscrizioni"], ["prodotti", "Prodotti e servizi"]].map(([k, l]) => (
+        <div key={k} className="rounded-lg border border-slate-200 p-3"><p className="mb-2 text-sm font-semibold text-slate-900">{l}</p><div className="flex gap-2">
+          <label className="flex-1 text-xs text-slate-500">Percentuale (%)<input type="number" min="0" max="100" step="0.1" value={f[k].percentuale ?? ""} onChange={(e) => set(k, "percentuale", e.target.value)} className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-2 text-sm text-slate-900" data-testid={`race-fee-${k}-pct`} /></label>
+          <label className="flex-1 text-xs text-slate-500">Fisso per ordine (€)<input type="number" min="0" step="0.05" value={f[k].fisso ?? ""} onChange={(e) => set(k, "fisso", e.target.value)} className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-2 text-sm text-slate-900" data-testid={`race-fee-${k}-fix`} /></label></div></div>))}</div>
+      <button type="button" onClick={save} className="mt-3 h-9 rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white" data-testid="race-fees-save">Salva commissioni</button>
+    </Box>);
+}
+
 export default function PlatformRace() {
   const [orgs, setOrgs] = useState(null);
   const [mon, setMon] = useState(null);
@@ -80,6 +98,7 @@ export default function PlatformRace() {
       <div><h2 className="font-display text-xl font-bold text-slate-900 flex items-center gap-2"><Flag className="w-5 h-5 text-[#ff5a3c]" />Event Race<span className="rounded-full bg-[#ff5a3c]/10 px-2 py-0.5 text-[11px] font-bold uppercase text-[#ff5a3c]">Beta</span></h2>
         <p className="text-sm text-slate-500 mt-1">Iscrizioni online. Il modulo è disattivato per tutte le organizzazioni finché non lo attivi qui; l'attivazione è indipendente dall'abbonamento CRMEvent.</p></div>
       {mon && <Monitor m={mon} />}
+      <Fees />
       <div className="relative w-full sm:w-72"><Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" /><input className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm" placeholder="Cerca organizzazione…" value={q} onChange={(e) => setQ(e.target.value)} data-testid="platform-race-search" /></div>
       <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
         <div className="overflow-x-auto table-scroll">

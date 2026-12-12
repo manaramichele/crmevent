@@ -180,6 +180,8 @@ export function PricesEditor({ race, patch }) {
                       <Toggle checked={q.attiva !== false} onChange={(v) => set(q.id, "attiva", v)} label="In vendita" testid={`${tid}-attiva`} />
                       {st && <span className="inline-flex items-center gap-1 text-xs text-slate-500" data-testid={`${tid}-vendute`}><UsersIcon className="h-3.5 w-3.5" />{st.vendute} vendute{st.prossima && <> · poi {eur(st.prossima.prezzo)}{st.fino_al ? ` dal ${itDate(st.fino_al)}` : ""}{st.posti_rimasti != null ? `${st.fino_al ? " o" : ""} tra ${st.posti_rimasti} iscrizioni` : ""}</>}</span>}
                     </div>
+                    {(race.prodotti_catalogo || []).length > 0 && <div className="mt-3 flex flex-wrap items-center gap-2" data-testid={`${tid}-inclusi`}><span className="text-sm font-semibold text-slate-700">Prodotti inclusi nella quota:</span>
+                      {race.prodotti_catalogo.map((pr) => { const on = (q.inclusi || []).includes(pr.id); return <button key={pr.id} type="button" aria-pressed={on} onClick={() => set(q.id, "inclusi", on ? q.inclusi.filter((x) => x !== pr.id) : [...(q.inclusi || []), pr.id])} className={`rounded-full border px-3 py-1 text-xs font-semibold ${on ? "border-[#ff5a3c] bg-[#ff5a3c]/10 text-slate-900" : "border-slate-300 bg-white text-slate-500"}`} data-testid={`${tid}-incl-${pr.nome}`}>{on ? "✓ " : ""}{pr.nome}</button>; })}</div>}
                     {(open[q.id] ?? multi) && <Tiers q={q} state={st} onChange={(f) => set(q.id, "fasce", f)} testid={tid} />}
                   </div>
                 );

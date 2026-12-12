@@ -17,6 +17,8 @@ from pydantic import BaseModel, Field
 from pymongo import ReturnDocument, UpdateOne
 from pymongo.errors import DuplicateKeyError
 
+import race_shop
+
 BIB_MAX = 9999999
 RESERVED_SUBDOMAINS = set("www app api admin mail smtp imap pop pop3 ftp webmail staging stage dev test demo beta race crm crmevent support help blog status cdn static assets ns1 ns2 mx autodiscover autoconfig cpanel login secure pay payments billing shop docs news press partner partners iscrizioni piattaforma preview".split())
 SERVICE = "race"
@@ -127,6 +129,7 @@ class QuotaIn(BaseModel):
     eta_min: Optional[int] = Field(default=None, ge=0, le=120)
     eta_max: Optional[int] = Field(default=None, ge=0, le=120)
     attiva: bool = True
+    inclusi: List[str] = Field(default=[], max_length=20)
     fasce: List[FasciaIn] = Field(min_length=1, max_length=12)
 
 
@@ -185,6 +188,7 @@ class ItemIn(BaseModel):
     quota_id: str
     categoria_id: Optional[str] = None
     partecipanti: List[dict] = Field(min_length=1, max_length=100)
+    inclusi: List[dict] = Field(default=[], max_length=100)
 
 
 class OrderIn(BaseModel):
@@ -192,6 +196,7 @@ class OrderIn(BaseModel):
     items: List[ItemIn] = Field(min_length=1, max_length=50)
     gruppo: Optional[str] = Field(default=None, max_length=120)
     consents: dict = {}
+    prodotti: List[dict] = Field(default=[], max_length=100)
 
 
 class BibSerieIn(BaseModel):
@@ -301,6 +306,7 @@ def build(db, deps: dict):
         await db.race_registrations.create_index([("org_id", 1), ("race_id", 1), ("created_at", -1)])
         await db.race_registrations.create_index([("race_id", 1), ("pettorale", 1)], unique=True, partialFilterExpression={"pettorale": {"$type": "number"}})
         await db.race_bib_log.create_index([("race_id", 1), ("at", -1)])
+        await shop["ensure_indexes"]()
 
     def _pkey(d: dict, fallback: str) -> str:
         n = lambda v: re.sub(r"\s+", " ", unicodedata.normalize("NFKD", str(v or "")).encode("ascii", "ignore").decode().lower().strip())
@@ -346,6 +352,9 @@ def build(db, deps: dict):
             raise HTTPException(status_code=404, detail="Evento non trovato")
         return x
 
+    shop = race_shop.build(db, {"editor": editor, "sa": sa, "race": _race, "reserve": _reserve, "release": _release, "audit": audit, "pay": PAY})
+    r.include_router(shop["router"])
+
     def _paid(x: dict) -> bool:
         return any(float(f.get("prezzo") or 0) > 0 for q in x.get("quote") or [] if q.get("attiva", True) for f in q.get("fasce") or [])
 
@@ -390,6 +399,7 @@ def build(db, deps: dict):
         hold = await db.race_registrations.count_documents({"race_id": x["id"], "stato": "in_attesa"})
         return {**x, "evento": {k: ev.get(k) for k in EVENT_FIELDS}, "paid": _paid(x), "advanced_active": _advanced_active(x),
                 "public_url": _pub_url(x), "pagamenti_online": PAY,
+                "prodotti_catalogo": [{"id": p["id"], "nome": p["nome"], "attivo": p["attivo"]} for p in await shop["catalog"](x["id"])],
                 "sottodominio_info": {"dominio": SUBDOM, "attivo": SUB_ON}, "disponibilita": _avail(x, used),
                 "conteggi": {"confermate": conf, "in_attesa": hold},
                 "quote_stato": {q["id"]: {**tier_state(q, used.get(f"price|{q['id']}", 0)), "vendute": used.get(f"price|{q['id']}", 0)} for q in x.get("quote") or []}}
@@ -470,7 +480,7 @@ def build(db, deps: dict):
         return await _full(x)
 
     @r.post("/race/events/{rid}/duplicate")
-    async def duplicate_event(rid: str, user: dict = Depends(editor)):
+    async def duplicate_event(rid: str, prodotti: bool = False, user: dict = Depends(editor)):
         src = await _race(user, rid)
         old = await _event(user["org_id"], src["event_id"])
         ev = {**{k: old.get(k) for k in EVENT_FIELDS if old.get(k) is not None}, "id": uuid.uuid4().hex, "org_id": user["org_id"],
@@ -483,6 +493,9 @@ def build(db, deps: dict):
             slug = f"{base}-{secrets.token_hex(2)}"
         x = {**{k: v for k, v in src.items() if k not in ("demo", "pubblicato_at")}, "id": _id(), "event_id": ev["id"], "slug": slug, "stato": "bozza",
              "created_at": _iso(), "updated_at": _iso(), "created_by": user.get("email")}
+        x.pop("pettorali", None)
+        ids = await shop["copy_catalog"](rid, x) if prodotti else {}
+        x["quote"] = [{**q, "inclusi": [ids[i] for i in q.get("inclusi") or [] if i in ids]} for q in x.get("quote") or []]
         await db.race_events.insert_one({**x})
         await audit(user, "race_event_duplicated", org_id=user["org_id"], detail=ev["nome"])
         return await _full(x)
@@ -549,6 +562,7 @@ def build(db, deps: dict):
         if body.quote is not None or body.percorsi is not None:
             src = [q.model_dump() for q in body.quote] if body.quote is not None else (x.get("quote") or [])
             pids, quote = {p["id"] for p in percorsi}, []
+            valid_prod = {p["id"] for p in await shop["catalog"](rid)}
             for q in src:
                 q = {**q, "id": q.get("id") or _id()}
                 if q["tipo"] not in ("singola", "pacchetto"):
@@ -566,6 +580,7 @@ def build(db, deps: dict):
                 dates = [f["fino_al"] for f in q["fasce"][:-1] if f.get("fino_al")]
                 if dates != sorted(dates):
                     raise HTTPException(status_code=422, detail=f"«{q['nome']}»: le date delle fasce di prezzo devono essere in ordine")
+                q["inclusi"] = [i for i in q.get("inclusi") or [] if i in valid_prod]
                 quote.append(q)
             gone = {q["id"] for q in x.get("quote") or []} - {q["id"] for q in quote}
             if gone and await db.race_registrations.find_one({"race_id": rid, "quota_id": {"$in": list(gone)}}, {"_id": 1}):
@@ -969,7 +984,8 @@ def build(db, deps: dict):
         org = await db.organizations.find_one({"id": x["org_id"]}, {"_id": 0, "nome": 1}) or {}
         ok, why = _open_state(x, used)
         av = _avail(x, used)
-        return {"slug": x["slug"], "aperte": ok, "motivo": why, "prova": PAY == "simulazione" and _paid(x), "pagamenti_online": PAY != "off", "demo": bool(x.get("demo")),
+        sh = await shop["public"](x)
+        return {"prodotti": sh["prodotti"], "slug": x["slug"], "aperte": ok, "motivo": why, "prova": PAY == "simulazione" and _paid(x), "pagamenti_online": PAY != "off", "demo": bool(x.get("demo")),
                 "evento": {**{k: ev.get(k) for k in EVENT_FIELDS if k != "logo_url"}, "logo_url": await deps["logo_url"](x["org_id"], ev) if ev.get("logo_url") else None},
                 "cover_url": x.get("cover_url"), "colore": x.get("colore"), "descrizione": x.get("descrizione"), "regolamento_url": x.get("regolamento_url"),
                 "organizzatore": {"nome": (x.get("contatti") or {}).get("nome") or org.get("nome"), "email": (x.get("contatti") or {}).get("email"), "telefono": (x.get("contatti") or {}).get("telefono")},
@@ -978,7 +994,7 @@ def build(db, deps: dict):
                 "percorsi": [{**{k: p.get(k) for k in ("id", "nome", "distanza_km", "dislivello_m", "partenza", "competitivo", "eta_min", "eta_max", "categorie")},
                               "disponibili": av["percorsi"][p["id"]]["disponibili"]} for p in x.get("percorsi") or [] if p.get("aperto", True)],
                 "quote": [{**{k: q.get(k) for k in ("id", "nome", "descrizione", "percorso_id", "categoria_id", "tipo", "persone", "eta_min", "eta_max")},
-                           **tier_state(q, used.get(f"price|{q['id']}", 0))} for q in x.get("quote") or [] if q.get("attiva", True) and (PAY != "off" or not _q_paid(q))],
+                           **tier_state(q, used.get(f"price|{q['id']}", 0)), "inclusi": sh["inclusi"].get(q["id"]) or []} for q in x.get("quote") or [] if q.get("attiva", True) and (PAY != "off" or not _q_paid(q))],
                 "modulo": [c for c in x.get("modulo") or [] if c.get("enabled")]}
 
     @r.get("/public/race/host/{sub}")
@@ -1043,7 +1059,11 @@ def build(db, deps: dict):
                 + f"<h2 style='margin:8px 0'>Iscrizione confermata</h2><p>Ciao {escape(o['buyer'].get('nome') or '')}, la tua iscrizione a <b>{escape(ev.get('nome') or '')}</b> è confermata.</p>{prova}"
                 f"<p style='font-size:13px;color:#475569'>Ordine {escape(o['numero'])} · Totale {o['totale']:.2f} €</p>"
                 f"<table style='width:100%;border-collapse:collapse;font-size:14px'>{rows}</table>"
-                f"<p style='margin:20px 0'><a href='{app_url}/iscrizioni/ordine/{o['token']}' style='background:#0ea5a4;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none'>Vedi la tua iscrizione</a></p>"
+                + ("<h3 style='margin:18px 0 4px;font-size:15px'>Prodotti e servizi</h3><table style='width:100%;border-collapse:collapse;font-size:14px'>" + "".join(
+                    f"<tr><td style='padding:6px 0;border-bottom:1px solid #eee'>{ln['quantita']} × {escape(ln['nome'])}{' · ' + escape(ln['variante']) if ln.get('variante') else ''}"
+                    f"{' (' + escape(ln['partecipante']) + ')' if ln.get('partecipante') else ''}</td><td style='padding:6px 0;border-bottom:1px solid #eee;text-align:right'>"
+                    + ("incluso" if ln.get("incluso") else f"{ln['totale']:.2f} €") + "</td></tr>" for ln in o["prodotti"]) + "</table>" if o.get("prodotti") else "")
+                + f"<p style='margin:20px 0'><a href='{app_url}/iscrizioni/ordine/{o['token']}' style='background:#0ea5a4;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none'>Vedi la tua iscrizione</a></p>"
                 f"<p style='font-size:12px;color:#94a3b8'>Iscrizioni gestite con CRMEvent Race</p></div>")
         try:
             mid = await send_email(to=to, subject=f"Iscrizione confermata – {ev.get('nome')}", html=html)
@@ -1128,6 +1148,8 @@ def build(db, deps: dict):
             raise HTTPException(status_code=422, detail=f"Puoi iscrivere al massimo {isc.get('max_per_ordine') or 10} persone per volta")
         if minors and not body.consents.get("minori"):
             raise HTTPException(status_code=422, detail="Per i partecipanti minorenni serve la dichiarazione del genitore o tutore")
+        plines, pneed, pcaps, plabels = await shop["cart"](x, body, people)
+        need.update(pneed)
         if PAY != "simulazione" and any(_q_paid(quote[it.quota_id]) for it in body.items):
             raise HTTPException(status_code=409, detail="Le iscrizioni a pagamento non sono ancora disponibili per questo evento")
         keys = [_pkey(pp["dati"], buyer["email"]) for pp in people]
@@ -1147,7 +1169,7 @@ def build(db, deps: dict):
                 raise HTTPException(status_code=409, detail=f"{pp['dati']['nome']} {pp['dati']['cognome']} risulta già iscritto a questo evento"
                                     + (" con un pagamento ancora in corso" if other and other["stato"] == "in_attesa" else ""))
         need["event"] = n
-        caps = {"event": isc.get("max_totale"), **{f"course|{pid}": pp.get("max") for pid, pp in percorsi.items()}}
+        caps = {"event": isc.get("max_totale"), **{f"course|{pid}": pp.get("max") for pid, pp in percorsi.items()}, **pcaps}
         done, got = [], {}
         for key, qty in need.items():
             got[key] = await _reserve(f"{x['id']}|{key}", qty, caps.get(key))
@@ -1155,7 +1177,8 @@ def build(db, deps: dict):
                 for k2, q2 in done:
                     await _release(f"{x['id']}|{k2}", q2)
                 await db.race_locks.delete_many({"order_id": oid})
-                raise HTTPException(status_code=409, detail="Posti esauriti: non ci sono abbastanza posti disponibili per questa iscrizione")
+                raise HTTPException(status_code=409, detail=f"«{plabels[key]}» non è più disponibile nella quantità richiesta: riduci la quantità o scegli un'altra variante" if key in plabels
+                                    else "Posti esauriti: non ci sono abbastanza posti disponibili per questa iscrizione")
             done.append((key, qty))
         # prezzo definitivo: fascia calcolata sul numero progressivo assegnato dalla prenotazione atomica (corretto anche con iscrizioni contemporanee)
         totale = 0.0
@@ -1166,18 +1189,27 @@ def build(db, deps: dict):
             totale += ln["totale"]
         for pp in people:
             pp["importo"] = round(next(ln["prezzo"] for ln in lines if ln["quota_id"] == pp["quota"]["id"]) / pp["quota"]["persone"], 2)
-        totale = round(totale, 2)
+        quote_tot = round(totale, 2)
+        rids = [uuid.uuid4().hex for _ in people]
+        for ln in plines:
+            i = ln.pop("reg_index")
+            ln["reg_id"] = rids[i] if i is not None else None
+            ln["partecipante"] = f"{people[i]['dati']['nome']} {people[i]['dati']['cognome']}" if i is not None else None
+        prod_tot = round(sum(ln["totale"] for ln in plines if ln["tipo"] != "servizio"), 2)
+        serv_tot = round(sum(ln["totale"] for ln in plines if ln["tipo"] == "servizio"), 2)
+        totale = round(quote_tot + prod_tot + serv_tot, 2)
         seq = (await db.race_counters.find_one_and_update({"_id": f"{x['id']}|seq"}, {"$inc": {"used": n}}, upsert=True, return_document=ReturnDocument.AFTER))["used"] - n
         o = {"id": oid, "chiavi": keys, "org_id": x["org_id"], "race_id": x["id"], "numero": f"{x['slug'][:3].upper()}-{secrets.token_hex(3).upper()}", "token": secrets.token_urlsafe(24),
-             "buyer": buyer, "gruppo": (body.gruppo or "").strip() or None if isc.get("gruppi") else None, "righe": lines, "partecipanti": n, "totale": totale, "valuta": "EUR",
+             "buyer": buyer, "gruppo": (body.gruppo or "").strip() or None if isc.get("gruppi") else None, "righe": lines, "prodotti": plines, "partecipanti": n, "totale": totale, "valuta": "EUR",
+             "totali": {"iscrizioni": quote_tot, "prodotti": prod_tot, "servizi": serv_tot, "sconti": 0.0, "commissioni": 0.0, "totale": totale},
              "stato": "in_attesa", "simulato": totale > 0, "riserve": need,
-             "pagamento": {"stato": "in_attesa" if totale > 0 else "non_dovuto", "metodo": None, "provider": None, "provider_ref": None, "commissione": None,
+             "pagamento": {"stato": "in_attesa" if totale > 0 else "non_dovuto", "metodo": None, "provider": None, "provider_ref": None, "commissione": None, "rimborsato": 0.0, "commissioni_previste": await shop["expected_fees"](quote_tot, round(prod_tot + serv_tot, 2)),
                            "commissioni_a_carico": (x.get("pagamenti") or {}).get("commissioni_a_carico")},
              "consensi": {"privacy": True, "regolamento": True, "marketing": bool(body.consents.get("marketing")), "minori": bool(body.consents.get("minori")), "at": _iso()},
              "hold_expires_at": _iso(_now() + timedelta(minutes=isc.get("hold_minuti") or 15)), "storico": [{"at": _iso(), "azione": "Ordine creato"}], "created_at": _iso(), "updated_at": _iso()}
         await db.race_orders.insert_one({**o})
         await db.race_registrations.insert_many([{
-            "id": uuid.uuid4().hex, "org_id": x["org_id"], "race_id": x["id"], "event_id": x["event_id"], "order_id": oid, "ordine": o["numero"], "numero": f"{seq + i + 1:05d}",
+            "id": rids[i], "org_id": x["org_id"], "race_id": x["id"], "event_id": x["event_id"], "order_id": oid, "ordine": o["numero"], "numero": f"{seq + i + 1:05d}",
             "nome": pp["dati"]["nome"], "cognome": pp["dati"]["cognome"], "email": pp["dati"].get("email") or (buyer["email"] if i == 0 else ""), "cellulare": pp["dati"].get("cellulare") or "",
             "dati": pp["dati"], "percorso_id": pp["percorso"]["id"], "percorso": pp["percorso"]["nome"], "categoria_id": pp["categoria_id"],
             "categoria": next((c["nome"] for c in pp["percorso"].get("categorie") or [] if c["id"] == pp["categoria_id"]), None),
@@ -1191,6 +1223,8 @@ def build(db, deps: dict):
         return {"numero": o["numero"], "stato": o["stato"], "totale": o["totale"], "simulato": o.get("simulato"), "pagamento": o["pagamento"]["stato"], "righe": o["righe"],
                 "buyer": {"nome": o["buyer"]["nome"], "email": o["buyer"]["email"]}, "gruppo": o.get("gruppo"), "hold_expires_at": o.get("hold_expires_at"),
                 "evento": {k: ev.get(k) for k in ("nome", "data_inizio", "ora_inizio", "localita", "citta")}, "slug": x["slug"], "colore": x.get("colore"), "demo": bool(x.get("demo")),
+                "prodotti": [{k: ln.get(k) for k in ("nome", "variante", "tipo", "prezzo", "quantita", "totale", "incluso", "partecipante", "consegnati", "annullati", "ritiro")} for ln in o.get("prodotti") or []],
+                "totali": o.get("totali") or {"iscrizioni": o["totale"], "prodotti": 0, "servizi": 0, "sconti": 0, "commissioni": 0, "totale": o["totale"]},
                 "pettorali": {"pubblicati": bool((x.get("pettorali") or {}).get("pubblicati")), "ritiro": (x.get("pettorali") or {}).get("ritiro") or ""},
                 "partecipanti": [{**{k: g.get(k) for k in ("numero", "nome", "cognome", "percorso", "categoria", "quota", "stato")},
                                   "pettorale": g.get("pettorale") if (x.get("pettorali") or {}).get("pubblicati") and g.get("stato") == "confermata" else None} for g in regs]}
