@@ -10,7 +10,12 @@ const copy = (t, msg) => navigator.clipboard.writeText(t).then(() => toast.succe
 export function PaymentsInfo({ race, patch }) {
   return (
     <Card title="Pagamenti" subtitle="Come vengono incassate le quote di iscrizione." testid="race-payments">
-      {race.paid ? (
+      {race.paid && race.pagamenti_online === "off" ? (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900" role="alert" data-testid="race-payments-off">
+          <p className="flex items-center gap-2 font-bold"><Info className="h-4 w-4" />Pagamenti online non ancora disponibili</p>
+          <p className="mt-1">Per ora puoi pubblicare solo <b>iscrizioni gratuite</b>. Hai impostato quote a pagamento: porta i prezzi a 0 per pubblicare. Ti avviseremo appena potrai collegare il conto corrente e incassare online.</p>
+        </div>
+      ) : race.paid ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" data-testid="race-payments-prova">
           <p className="flex items-center gap-2 font-bold"><Info className="h-4 w-4" />Modalità prova</p>
           <p className="mt-1">Hai impostato quote a pagamento. Il collegamento del tuo conto corrente per incassare online sarà disponibile a breve: per ora chi si iscrive vede un <b>pagamento di prova</b>, senza alcun addebito reale. Le iscrizioni gratuite sono già effettive.</p>
@@ -36,7 +41,18 @@ export function PaymentsInfo({ race, patch }) {
 export function PublishPanel({ race, setRace, flush }) {
   const [qr, setQr] = useState(null);
   const [busy, setBusy] = useState(false);
-  const url = `${window.location.origin}/iscrizioni/${race.slug}`;
+  const sd = race.sottodominio_info || {};
+  const url = race.sottodominio && sd.attivo ? race.public_url : `${window.location.origin}/iscrizioni/${race.slug}`;
+  const [sub, setSub] = useState(race.sottodominio || "");
+  const [subMsg, setSubMsg] = useState(null);
+  const saveSub = async () => {
+    const name = sub.trim().toLowerCase();
+    try {
+      if (name) { const { data } = await api.get("/race/subdomain/check", { params: { name, rid: race.id } }); if (!data.available) { setSubMsg({ ok: false, t: data.reason }); return; } }
+      const { data } = await api.put(`/race/events/${race.id}`, { sottodominio: name || null }); setRace(data); setSub(data.sottodominio || "");
+      setSubMsg({ ok: true, t: name ? (sd.attivo ? "Indirizzo salvato e attivo" : "Indirizzo riservato per il tuo evento") : "Indirizzo rimosso" });
+    } catch (e) { setSubMsg({ ok: false, t: formatApiError(e.response?.data?.detail) }); }
+  };
   const embed = `<iframe src="${url}?embed=1" style="width:100%;min-height:900px;border:0" title="Iscrizioni ${race.evento?.nome || ""}"></iframe>`;
   useEffect(() => { let u; api.get(`/race/events/${race.id}/qr.png`, { responseType: "blob", params: { origin: window.location.origin } }).then(({ data }) => { u = URL.createObjectURL(data); setQr(u); }).catch(() => {}); return () => u && URL.revokeObjectURL(u); }, [race.id]);
   const setStato = async (stato) => {
@@ -54,6 +70,13 @@ export function PublishPanel({ race, setRace, flush }) {
             <div className="flex gap-2"><input readOnly value={url} className={`${inputCls} font-mono text-sm`} onFocus={(e) => e.target.select()} data-testid="race-public-url" />
               <Btn variant="ghost" onClick={() => copy(url, "Link copiato")} data-testid="race-copy-link"><Copy className="h-4 w-4" /><span className="hidden sm:inline">Copia</span></Btn></div>
           </div>
+          {sd.dominio && <div>
+            <span className="mb-1.5 block text-sm font-semibold text-slate-700">Indirizzo web dedicato <span className="font-normal text-slate-400">(facoltativo)</span></span>
+            <div className="flex gap-2"><div className="flex min-w-0 flex-1 items-center rounded-xl border border-slate-300 bg-white focus-within:ring-2 focus-within:ring-[#ff5a3c]/30"><input value={sub} onChange={(e) => { setSub(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "")); setSubMsg(null); }} placeholder="nomeevento" aria-label="Indirizzo web dedicato" className="h-11 min-w-0 flex-1 rounded-l-xl bg-transparent px-3 font-mono text-sm outline-none" data-testid="race-subdomain" /><span className="shrink-0 pr-3 font-mono text-sm text-slate-500">.{sd.dominio}</span></div>
+              <Btn variant="ghost" onClick={saveSub} disabled={(sub || "") === (race.sottodominio || "")} data-testid="race-subdomain-save">Salva</Btn></div>
+            {subMsg && <p className={`mt-1 text-xs font-medium ${subMsg.ok ? "text-emerald-700" : "text-red-600"}`} role={subMsg.ok ? "status" : "alert"} data-testid="race-subdomain-msg">{subMsg.t}</p>}
+            {!sd.attivo && <p className="mt-1 text-xs text-slate-500" data-testid="race-subdomain-note">Gli indirizzi dedicati saranno attivati a breve: intanto usa il link qui sopra, che funziona già.</p>}
+          </div>}
           <div>
             <span className="mb-1.5 flex items-center gap-1.5 text-sm font-semibold text-slate-700"><Code2 className="h-4 w-4" />Codice per il sito dell'evento</span>
             <div className="flex gap-2"><input readOnly value={embed} className={`${inputCls} font-mono text-xs`} onFocus={(e) => e.target.select()} data-testid="race-embed" />
@@ -65,7 +88,9 @@ export function PublishPanel({ race, setRace, flush }) {
             {race.stato === "pubblicato" && <Btn variant="ghost" onClick={() => setStato("chiuso")} disabled={busy} data-testid="race-close-btn"><Lock className="h-4 w-4" />Chiudi le iscrizioni</Btn>}
             {race.stato === "chiuso" && <Btn variant="ghost" onClick={() => window.open(url, "_blank", "noopener")}><ExternalLink className="h-4 w-4" />Vedi la pagina</Btn>}
           </div>
-          {race.paid && <p className="flex items-start gap-2 text-xs text-amber-800"><CreditCard className="mt-0.5 h-3.5 w-3.5 shrink-0" />Le quote a pagamento vengono pubblicate in modalità prova: nessun addebito reale finché non colleghi il conto corrente.</p>}
+          {race.paid && (race.pagamenti_online === "off"
+            ? <p className="flex items-start gap-2 text-xs font-semibold text-red-700" data-testid="race-publish-paid-off"><CreditCard className="mt-0.5 h-3.5 w-3.5 shrink-0" />I pagamenti online non sono ancora disponibili: per pubblicare imposta solo quote gratuite.</p>
+            : <p className="flex items-start gap-2 text-xs text-amber-800"><CreditCard className="mt-0.5 h-3.5 w-3.5 shrink-0" />Le quote a pagamento vengono pubblicate in modalità prova: nessun addebito reale finché non colleghi il conto corrente.</p>)}
         </div>
         <div className="flex flex-col items-center gap-2">
           <div className="grid h-40 w-40 place-items-center rounded-xl border border-slate-200 bg-white p-2">{qr ? <img src={qr} alt="QR code della pagina di iscrizione" className="h-full w-full" data-testid="race-qr" /> : <QrCode className="h-10 w-10 text-slate-300" />}</div>
@@ -111,7 +136,7 @@ export function RegistrationsTable({ raceId, percorsi = [], showEvent, events = 
             <tbody>{rows.map((g) => (
               <tr key={g.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/60" data-testid={`race-reg-row-${g.numero}`}>
                 <td className="px-4 py-3 font-mono text-xs text-slate-500">{g.numero}</td>
-                <td className="px-4 py-3"><div className="font-semibold text-slate-900">{g.cognome} {g.nome}{g.minore && <span className="ml-1.5 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-sky-700">Minore</span>}</div><div className="text-xs text-slate-500">{g.email || `Iscritto da ${g.acquirente}`}{g.gruppo ? ` · ${g.gruppo}` : ""}</div></td>
+                <td className="px-4 py-3"><div className="font-semibold text-slate-900">{g.cognome} {g.nome}{g.minore && <span className="ml-1.5 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-sky-700">Minore</span>}</div><div className="text-xs text-slate-500">{g.email || `Iscritto da ${g.acquirente}`}{g.gruppo ? ` · ${g.gruppo}` : ""}</div><button type="button" onClick={() => setQ(g.ordine)} title="Mostra tutti i partecipanti di questo ordine" className="font-mono text-[11px] text-slate-400 hover:text-slate-700 hover:underline" data-testid={`race-reg-order-${g.numero}`}>Ordine {g.ordine}</button></td>
                 {showEvent && <td className="px-4 py-3 text-slate-700">{evName(g.race_id)}</td>}
                 <td className="px-4 py-3 text-slate-700">{g.percorso}{g.categoria ? ` · ${g.categoria}` : ""}</td>
                 <td className="px-4 py-3 text-slate-700">{g.quota}</td>
@@ -124,7 +149,7 @@ export function RegistrationsTable({ raceId, percorsi = [], showEvent, events = 
         </div>
         <ul className="space-y-2 md:hidden">{rows.map((g) => (
           <li key={g.id} className="rounded-xl border border-slate-200 bg-white p-3" data-testid={`race-reg-card-${g.numero}`}>
-            <div className="flex items-start justify-between gap-2"><div><div className="font-semibold text-slate-900">{g.cognome} {g.nome}</div><div className="text-xs text-slate-500">N. {g.numero} · {g.percorso} · {g.quota}</div></div><Pill value={g.stato} /></div>
+            <div className="flex items-start justify-between gap-2"><div><div className="font-semibold text-slate-900">{g.cognome} {g.nome}</div><div className="text-xs text-slate-500">N. {g.numero} · {g.percorso} · {g.quota}</div><div className="font-mono text-[11px] text-slate-400">Ordine {g.ordine}{g.gruppo ? ` · ${g.gruppo}` : ""}</div></div><Pill value={g.stato} /></div>
             <div className="mt-2 flex items-center justify-between text-sm text-slate-600"><span>{eur(g.importo)}{showEvent ? ` · ${evName(g.race_id)}` : ""}</span>{g.stato !== "annullata" && <button type="button" onClick={() => cancel(g)} className="text-xs font-semibold text-red-600">Annulla</button>}</div>
           </li>))}</ul>
       </>)}

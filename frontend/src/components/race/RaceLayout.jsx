@@ -10,9 +10,10 @@ const NAV = [
 ];
 
 export const RaceLogo = ({ light }) => (
-  <span className="inline-flex items-center gap-2 font-display text-lg font-extrabold tracking-tight" data-testid="race-logo">
+  <span className="inline-flex items-center gap-2 whitespace-nowrap font-display text-base font-extrabold tracking-tight" data-testid="race-logo">
     <span className="grid h-8 w-8 place-items-center rounded-lg bg-[#ff5a3c] text-white"><Flag className="h-4 w-4" /></span>
     <span className={light ? "text-white" : "text-slate-900"}>CRMEvent <span className="text-[#ff5a3c]">Race</span></span>
+    <span className="rounded-full bg-[#ff5a3c]/15 px-1.5 py-0.5 text-[9px] font-bold uppercase leading-none tracking-wide text-[#ff5a3c]" data-testid="race-beta">Beta</span>
   </span>
 );
 

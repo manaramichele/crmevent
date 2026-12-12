@@ -88,7 +88,6 @@ const PLATFORM_NAV = [
   { to: "/piattaforma/demo", label: "Prenotazioni demo", icon: CalendarDays, id: "piattaforma-demo", badge: "demo" },
   { to: "/piattaforma/richieste-demo", label: "Richieste demo", icon: Inbox, id: "piattaforma-richieste-demo" },
   { to: "/piattaforma/marketplace", label: "Marketplace", icon: Store, id: "piattaforma-marketplace" },
-  { to: "/piattaforma/race", label: "CRMEvent Race", icon: Flag, id: "piattaforma-race" },
   { to: "/piattaforma/modelli-pipeline", label: "Modelli Cronoprogramma", icon: LayoutTemplate, id: "modelli-pipeline" },
   { to: "/piattaforma/messaggi", label: "Messaggi", icon: BellRing, id: "messaggi" },
   { to: "/piattaforma/novita", label: "Novità", icon: Sparkles, id: "piattaforma-novita" },
@@ -104,7 +103,7 @@ const PLATFORM_NAV = [
 ];
 
 const PLATFORM_PATHS = ["/piattaforma", "/supporto", "/audit"];
-const RACE_NAV = { to: "/race", label: "CRMEvent Race", icon: Flag, id: "race", perm: "*" };
+const RACE_NAV = { to: "/race", label: "CRMEvent Race · Beta", icon: Flag, id: "race", perm: "*" };
 
 const MARKETING_NAV = [
   { to: "/marketing/organizzatori", label: "Lead organizzatori", icon: Building2, id: "organizzatori" },

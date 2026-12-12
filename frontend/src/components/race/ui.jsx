@@ -68,7 +68,7 @@ export function Meter({ used, max, testid }) {
 export function SaveState({ saving, error, savedAt }) {
   if (error) return <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700" role="alert" data-testid="race-save-error"><AlertTriangle className="h-3.5 w-3.5" />Non salvato: {error}</span>;
   if (saving) return <span className="inline-flex items-center gap-1.5 text-xs text-slate-500" data-testid="race-saving"><Loader2 className="h-3.5 w-3.5 animate-spin" />Salvataggio…</span>;
-  if (savedAt) return <span className="inline-flex items-center gap-1.5 text-xs text-emerald-700" data-testid="race-saved"><Check className="h-3.5 w-3.5" />Bozza salvata</span>;
+  if (savedAt) return <span className="inline-flex items-center gap-1.5 text-xs text-emerald-700" data-testid="race-saved"><Check className="h-3.5 w-3.5" />Modifiche salvate</span>;
   return null;
 }
 

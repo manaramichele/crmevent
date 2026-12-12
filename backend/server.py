@@ -14929,7 +14929,9 @@ ISCRITTI = iscritti.build(db, {"require_member": require_org_member, "require_su
 press.ISCRITTI.update({k: ISCRITTI[k] for k in ("is_active", "select_recipients", "unsub_url")})
 app.include_router(ISCRITTI["router"])
 RACE.update(race.build(db, {"require_member": require_org_member, "require_superadmin": require_superadmin, "record_audit": record_audit, "app_url": APP_URL,
-                            "send_email": email_utils.send_email, "logger": logger, "logo_url": _vg_mail_logo, "saas_config": SAAS["get_config"], "trial_doc": subscriptions.trial_doc}))
+                            "send_email": email_utils.send_email, "logger": logger, "logo_url": _vg_mail_logo, "saas_config": SAAS["get_config"], "trial_doc": subscriptions.trial_doc,
+                            "payments_mode": os.environ.get("RACE_PAYMENTS_MODE"), "subdomain_domain": os.environ.get("RACE_SUBDOMAIN_DOMAIN"),
+                            "subdomains_active": os.environ.get("RACE_SUBDOMAINS_ACTIVE") == "true"}))
 app.include_router(RACE["router"])
 app.add_event_handler("startup", RACE["ensure_indexes"])
 app.add_event_handler("startup", ISCRITTI["ensure_indexes"])

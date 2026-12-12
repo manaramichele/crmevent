@@ -23,7 +23,7 @@ export function EventInfo({ race, patch }) {
         </Field>
         <Field label="Colore della pagina di iscrizione"><div className="flex items-center gap-3"><input type="color" value={race.colore || "#0ea5a4"} onChange={(e) => patch("colore", e.target.value)} className="h-11 w-16 cursor-pointer rounded-lg border border-slate-300 bg-white p-1" data-testid="race-info-colore" /><span className="text-sm text-slate-500">Usato per pulsanti e dettagli</span></div></Field>
         <Field label="Logo"><ImageUpload value={ev.logo_url || ""} onChange={(u) => patch("evento", { logo_url: u })} testid="race-logo-upload" /></Field>
-        <Field label="Immagine di copertina" hint="Una foto orizzontale dell'evento"><ImageUpload value={race.cover_url || ""} onChange={(u) => patch("cover_url", u)} testid="race-cover-upload" /></Field>
+        <Field label="Immagine di copertina" hint="Una foto orizzontale dell'evento"><ImageUpload value={race.cover_url || ""} onChange={(u) => patch("cover_url", u)} testid="race-cover-upload" noun="immagine" /></Field>
         <Field label="Descrizione" className="sm:col-span-2"><textarea rows={4} className={`${inputCls} h-auto py-2.5`} value={race.descrizione || ""} onChange={(e) => patch("descrizione", e.target.value)} placeholder="Racconta in poche righe l'evento: percorso, cosa è compreso, a chi è rivolto." data-testid="race-info-descrizione" /></Field>
       </div>
       <h3 className="mb-3 mt-6 text-sm font-bold uppercase tracking-wide text-slate-500">Contatti dell'organizzatore</h3>
@@ -134,9 +134,10 @@ export function PricesEditor({ race, patch }) {
   const qs = race.quote || [];
   const ps = race.percorsi || [];
   const set = (id, k, v) => patch("quote", qs.map((q) => (q.id === id ? { ...q, [k]: v } : q)));
-  const add = (pid, extra) => patch("quote", [...qs, { id: rid(), nome: "Nuova quota", percorso_id: pid, tipo: "singola", persone: 1, attiva: true, eta_min: null, eta_max: null, fasce: [{ prezzo: 10 }], ...extra }]);
+  const add = (pid, extra) => patch("quote", [...qs, { id: rid(), nome: "Nuova quota", percorso_id: pid, tipo: "singola", persone: 1, attiva: true, eta_min: null, eta_max: null, fasce: [{ prezzo: race.pagamenti_online === "off" ? 0 : 10 }], ...extra }]);
   return (
     <Card title="Quote di iscrizione" subtitle="Una quota è ciò che il partecipante sceglie: ad esempio Adulto, Bambino o Pacchetto famiglia. Scrivi 0 per le iscrizioni gratuite." testid="race-prices">
+      {race.pagamenti_online === "off" && <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="race-prices-free-only"><b>Versione Beta:</b> per ora puoi pubblicare solo iscrizioni gratuite (prezzo 0). I pagamenti online arriveranno con il collegamento del conto corrente.</p>}
       <div className="space-y-6">
         {ps.map((p) => (
           <div key={p.id}>

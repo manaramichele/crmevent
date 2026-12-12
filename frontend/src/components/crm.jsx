@@ -137,7 +137,7 @@ export function FileUpload({ label, value, onChange, accept, testid = "file" }) 
   );
 }
 
-export function ImageUpload({ value, onChange, testid = "image" }) {
+export function ImageUpload({ value, onChange, testid = "image", noun = "logo" }) {
   const [busy, setBusy] = useState(false);
   const upload = async (e) => {
     const f = e.target.files?.[0];
@@ -148,7 +148,7 @@ export function ImageUpload({ value, onChange, testid = "image" }) {
       const fd = new FormData(); fd.append("file", f);
       const { data } = await api.post("/upload", fd, { headers: { "Content-Type": "multipart/form-data" } });
       onChange(data.url);
-      toast.success("Logo caricato");
+      toast.success(noun === "logo" ? "Logo caricato" : "Immagine caricata");
     } catch (err) { toast.error(formatApiError(err.response?.data?.detail)); }
     finally { setBusy(false); e.target.value = ""; }
   };
@@ -159,13 +159,13 @@ export function ImageUpload({ value, onChange, testid = "image" }) {
           <img src={fileUrl(value)} alt="Logo evento" className="max-h-full max-w-full object-contain" data-testid={`${testid}-preview`} />
         </div>
       ) : (
-        <div className="h-16 w-28 rounded-lg border border-dashed border-slate-300 bg-slate-50 flex items-center justify-center text-[11px] text-slate-400 shrink-0">Nessun logo</div>
+        <div className="h-16 w-28 rounded-lg border border-dashed border-slate-300 bg-slate-50 flex items-center justify-center text-[11px] text-slate-400 shrink-0">{noun === "logo" ? "Nessun logo" : "Nessuna immagine"}</div>
       )}
       <div className="space-y-1.5">
         <input type="file" accept="image/png,image/jpeg" onChange={upload} data-testid={`${testid}-input`}
           className="text-xs file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-tiffany-light file:text-tiffany-fg file:font-medium file:cursor-pointer" />
         {busy && <span className="text-xs text-slate-400">Caricamento...</span>}
-        {value && <button type="button" onClick={() => onChange("")} className="block text-xs text-red-500 hover:underline" data-testid={`${testid}-remove`}>Elimina logo</button>}
+        {value && <button type="button" onClick={() => onChange("")} className="block text-xs text-red-500 hover:underline" data-testid={`${testid}-remove`}>{noun === "logo" ? "Elimina logo" : "Elimina immagine"}</button>}
       </div>
     </div>
   );

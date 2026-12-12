@@ -6,6 +6,7 @@ import { fileUrl } from "@/components/crm";
 import { eur, itDate, longDate } from "@/lib/race";
 import { RaceField, fieldVisible } from "@/components/race/FormBuilder";
 import { inputCls } from "@/components/race/ui";
+import { raceHost } from "@/lib/raceHost";
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
 const ageAt = (dn, ref) => { if (!dn) return null; const b = new Date(dn), r = new Date(ref || Date.now()); if (isNaN(b)) return null; let a = r.getFullYear() - b.getFullYear(); if (r.getMonth() < b.getMonth() || (r.getMonth() === b.getMonth() && r.getDate() < b.getDate())) a -= 1; return a; };
@@ -15,15 +16,16 @@ function Frame({ accent, children, page }) {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900" style={{ "--acc": accent || "#0ea5a4" }} data-testid={page}>
       {children}
-      <footer className="px-4 pb-28 pt-8 text-center text-xs text-slate-400 sm:pb-10"><span className="inline-flex items-center gap-1.5"><Flag className="h-3 w-3" />Iscrizioni gestite con CRMEvent Race</span></footer>
+      <footer className="px-4 pb-28 pt-8 text-center text-xs text-slate-400 sm:pb-10"><span className="inline-flex items-center gap-1.5"><Flag className="h-3 w-3" />Iscrizioni gestite con CRMEvent Race</span><p className="mt-2" data-testid="public-privacy-footer">Questa pagina usa solo cookie tecnici, senza strumenti di tracciamento. <a href="/privacy-policy" target="_blank" rel="noreferrer" className="underline">Privacy</a> · <a href="/cookie-policy" target="_blank" rel="noreferrer" className="underline">Cookie</a></p></footer>
     </div>
   );
 }
 const PBtn = ({ className = "", children, ...p }) => <button type="button" {...p} className={`inline-flex h-12 items-center justify-center gap-2 rounded-xl px-6 text-base font-bold text-white shadow-sm transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-black/10 ${className}`} style={{ background: "var(--acc)" }}>{children}</button>;
 const Banner = ({ children, testid }) => <div className="bg-amber-400 px-4 py-2 text-center text-xs font-bold text-amber-950" data-testid={testid}>{children}</div>;
 
-export default function PublicRace() {
-  const { slug } = useParams();
+export default function PublicRace({ host }) {
+  const { slug: pslug } = useParams();
+  const slug = pslug || host;
   const navigate = useNavigate();
   const key = `race_draft_${slug}`;
   const saved = useMemo(() => { try { return JSON.parse(sessionStorage.getItem(key)) || {}; } catch { return {}; } }, [key]);
@@ -37,11 +39,12 @@ export default function PublicRace() {
   const [self, setSelf] = useState(saved.self ?? true);
   const [gruppo, setGruppo] = useState(saved.gruppo || "");
   const [cons, setCons] = useState({});
+  const [more, setMore] = useState({});
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [submitErr, setSubmitErr] = useState(null);
 
-  useEffect(() => { api.get(`/public/race/${slug}`).then(({ data: d }) => { setData(d); document.title = `Iscrizioni – ${d.evento?.nome || ""}`; }).catch((e) => setErr(e.response?.status === 404 ? "Questa pagina di iscrizione non esiste o non è più disponibile." : "Non riusciamo a caricare la pagina. Controlla la connessione e riprova.")); }, [slug]);
+  useEffect(() => { api.get(host ? `/public/race/host/${host}` : `/public/race/${slug}`).then(({ data: d }) => { setData(d); document.title = `Iscrizioni – ${d.evento?.nome || ""}`; }).catch((e) => setErr(e.response?.status === 404 ? "Questa pagina di iscrizione non esiste o non è più disponibile." : "Non riusciamo a caricare la pagina. Controlla la connessione e riprova.")); }, [slug]);
   useEffect(() => { sessionStorage.setItem(key, JSON.stringify({ step, qty, cats, people, buyer, self, gruppo })); }, [key, step, qty, cats, people, buyer, self, gruppo]);
 
   const quote = data?.quote || [];
@@ -98,7 +101,7 @@ export default function PublicRace() {
     setBusy(true); setSubmitErr(null);
     const items = quote.filter((q) => qty[q.id]).map((q) => ({ quota_id: q.id, categoria_id: q.categoria_id || cats[q.percorso_id] || null, partecipanti: slots.filter((s) => s.q.id === q.id).map((s) => people[s.id] || {}) }));
     try {
-      const { data: o } = await api.post(`/public/race/${slug}/orders`, { buyer: theBuyer, items, gruppo: gruppo || null, consents: { privacy: true, regolamento: true, marketing: !!cons.marketing, minori: !!cons.minori } });
+      const { data: o } = await api.post(`/public/race/${data.slug}/orders`, { buyer: theBuyer, items, gruppo: gruppo || null, consents: { privacy: true, regolamento: true, marketing: !!cons.marketing, minori: !!cons.minori } });
       sessionStorage.removeItem(key);
       navigate(`/iscrizioni/ordine/${o.token}`);
     } catch (e) { setSubmitErr(formatApiError(e.response?.data?.detail) || "Iscrizione non riuscita. Riprova tra poco."); setBusy(false); }
@@ -164,8 +167,9 @@ export default function PublicRace() {
               <section key={s.id} className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5" data-testid={`public-person-${i}`}>
                 <h2 className="mb-3 font-display text-base font-bold">{n > 1 ? `Partecipante ${i + 1}` : "I tuoi dati"}<span className="ml-2 text-sm font-semibold text-slate-500">{s.q.nome}</span></h2>
                 {i === 0 && hasEmail && n > 0 && <label className="mb-4 flex cursor-pointer items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={self} onChange={(e) => setSelf(e.target.checked)} className="h-5 w-5" style={{ accentColor: "var(--acc)" }} data-testid="public-self" />Sto iscrivendo me stesso (riceverò la conferma a questa email)</label>}
-                <div className="grid gap-4 sm:grid-cols-2">{campi.filter((c) => fieldVisible(c, people[s.id])).map((c) => { const limited = s.q.tipo === "singola" && (s.q.eta_min != null || s.q.eta_max != null); const req = (c.required || (c.key === "data_nascita" && limited) || (c.key === "email" && i === 0 && derived)) && !(["email", "cellulare"].includes(c.key) && i > 0);
+                <div className="grid gap-4 sm:grid-cols-2">{campi.filter((c) => fieldVisible(c, people[s.id]) && (i === 0 || more[s.id] || !["email", "cellulare"].includes(c.key) || people[s.id]?.[c.key])).map((c) => { const limited = s.q.tipo === "singola" && (s.q.eta_min != null || s.q.eta_max != null); const req = (c.required || (c.key === "data_nascita" && limited) || (c.key === "email" && i === 0 && derived)) && !(["email", "cellulare"].includes(c.key) && i > 0);
                   return <div key={c.key} className={["checkbox", "scelta_multipla", "scelta_singola"].includes(c.type) ? "sm:col-span-2" : ""}><RaceField c={c} idp={`p${i}`} value={people[s.id]?.[c.key]} required={req} error={errors[`${s.id}.${c.key}`]} onChange={(v) => setP(s.id, c.key, v)} accent={data.colore} /></div>; })}</div>
+                {i > 0 && !more[s.id] && campi.some((c) => ["email", "cellulare"].includes(c.key) && !people[s.id]?.[c.key]) && <button type="button" onClick={() => setMore((m) => ({ ...m, [s.id]: true }))} className="mt-3 text-sm font-semibold text-slate-500 underline-offset-2 hover:underline" data-testid={`public-more-${i}`}>+ Aggiungi email e cellulare (facoltativi)</button>}
               </section>))}
             {!derived && (
               <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5" data-testid="public-buyer">
@@ -183,6 +187,7 @@ export default function PublicRace() {
                 <li key={q.id} className="flex items-start justify-between gap-3 py-2.5 text-sm"><div><p className="font-semibold">{qty[q.id]} × {q.nome}</p><p className="text-slate-500">{slots.filter((s) => s.q.id === q.id).map((s) => `${people[s.id]?.nome || ""} ${people[s.id]?.cognome || ""}`.trim()).join(", ")}</p></div><span className="whitespace-nowrap font-semibold">{eur(qty[q.id] * q.prezzo)}</span></li>))}</ul>
               <div className="mt-3 flex items-baseline justify-between border-t border-slate-200 pt-3"><span className="text-sm font-semibold text-slate-600">Totale da pagare</span><span className="font-display text-2xl font-extrabold" data-testid="public-total">{eur(total)}</span></div>
               {total > 0 && <p className="mt-1 text-right text-xs text-slate-500">Nessun costo aggiuntivo. Pagamento di prova: non verrà addebitato nulla.</p>}
+              {n > 1 && <p className="mt-1 text-xs text-slate-500" data-testid="public-others-note">Iscrivi {n} persone con un unico ordine: confermi di avere il loro consenso a comunicare i dati.</p>}
               <p className="mt-3 text-sm text-slate-500">Conferma inviata a <b className="text-slate-700">{theBuyer.email}</b></p>
             </section>
             <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
@@ -228,7 +233,7 @@ export function PublicOrder() {
           <p className="mt-1 text-slate-600">{o.evento.nome}{o.evento.data_inizio ? ` · ${longDate(o.evento.data_inizio)}` : ""}</p>
           {ok && <p className="mt-2 text-sm text-slate-500" data-testid="order-mail-note">{o.demo ? "Evento dimostrativo: non viene inviata alcuna email." : <>Abbiamo inviato la conferma a <b>{o.buyer.email}</b>.</>} Conserva questa pagina: è la tua ricevuta di iscrizione.</p>}
           {o.stato === "scaduto" && <p className="mt-2 text-sm text-slate-500">Il tempo per completare il pagamento è scaduto e i posti sono stati liberati.</p>}
-          {!ok && o.stato !== "in_attesa" && <Link to={`/iscrizioni/${o.slug}`} className="mt-4 inline-block font-semibold underline" data-testid="order-retry">Torna alla pagina di iscrizione</Link>}
+          {!ok && o.stato !== "in_attesa" && <Link to={raceHost() ? "/" : `/iscrizioni/${o.slug}`} className="mt-4 inline-block font-semibold underline" data-testid="order-retry">Torna alla pagina di iscrizione</Link>}
         </div>
         {o.stato === "in_attesa" && o.simulato && (
           <div className="mt-4 rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50 p-5" data-testid="order-sim">

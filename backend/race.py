@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
+RESERVED_SUBDOMAINS = set("www app api admin mail smtp imap pop pop3 ftp webmail staging stage dev test demo beta race crm crmevent support help blog status cdn static assets ns1 ns2 mx autodiscover autoconfig cpanel login secure pay payments billing shop docs news press partner partners iscrizioni piattaforma preview".split())
 SERVICE = "race"
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$")
 # Percorsi API utilizzabili da un'organizzazione «solo Race» (tutto il resto di CRMEvent resta chiuso lato server)
@@ -164,6 +165,7 @@ class RaceUpdate(BaseModel):
     quote: Optional[List[QuotaIn]] = None
     modulo: Optional[List[CampoIn]] = None
     commissioni_a_carico: Optional[str] = None
+    sottodominio: Optional[str] = Field(default=None, max_length=60)
 
 
 class StatoIn(BaseModel):
@@ -197,6 +199,37 @@ def build(db, deps: dict):
     require_member, sa, audit = deps["require_member"], deps["require_superadmin"], deps["record_audit"]
     send_email, app_url, log = deps["send_email"], deps["app_url"].rstrip("/"), deps["logger"]
 
+    PAY = deps.get("payments_mode") if deps.get("payments_mode") in ("simulazione",) else "off"  # pagamenti online: simulazione (solo sviluppo) | off
+    SUBDOM, SUB_ON = deps.get("subdomain_domain") or None, bool(deps.get("subdomains_active"))
+
+    def _pub_url(x: dict) -> str:
+        return f"https://{x['sottodominio']}.{SUBDOM}" if SUB_ON and SUBDOM and x.get("sottodominio") else f"{app_url}/iscrizioni/{x['slug']}"
+
+    def _q_paid(q: dict) -> bool:
+        return any(float(f.get("prezzo") or 0) > 0 for f in q.get("fasce") or [])
+
+    async def _sub_problem(name: str, rid: Optional[str]) -> Optional[str]:
+        if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{1,38})[a-z0-9]", name) or "--" in name:
+            return "Usa da 3 a 40 caratteri: lettere minuscole, numeri e trattini (non all'inizio o alla fine)"
+        if name in RESERVED_SUBDOMAINS:
+            return "Questo indirizzo è riservato: scegline un altro"
+        if await db.race_events.find_one({"sottodominio": name, "id": {"$ne": rid}}, {"_id": 1}):
+            return "Questo indirizzo è già utilizzato da un altro evento"
+        return None
+
+    async def _err(kind: str, e: Exception, x: Optional[dict] = None):
+        """Registro errori per il monitoraggio: nessun dato personale."""
+        try:
+            d = str(e.detail) if isinstance(e, HTTPException) else type(e).__name__
+            for mark, lab in ((" risulta già iscritto", "Partecipante già iscritto"), (" compare due volte", "Partecipante ripetuto nello stesso ordine"),
+                              ("è riservata a partecipanti", "Età non ammessa per la quota")):
+                if mark in d:
+                    d = lab
+            await db.race_errors.insert_one({"at": _iso(), "kind": kind, "status": getattr(e, "status_code", 500), "motivo": d[:160],
+                                             "race_id": (x or {}).get("id"), "org_id": (x or {}).get("org_id")})
+        except Exception:
+            pass
+
     async def svc(org_id: str) -> dict:
         s = await db.org_services.find_one({"org_id": org_id, "service": SERVICE}, {"_id": 0}) or {}
         return {"active": bool(s.get("active")), "race_only": bool(s.get("active") and s.get("race_only"))}
@@ -213,6 +246,8 @@ def build(db, deps: dict):
 
     async def ensure_indexes():
         await db.race_events.create_index("slug", unique=True)
+        await db.race_events.create_index("sottodominio", unique=True, partialFilterExpression={"sottodominio": {"$type": "string"}})
+        await db.race_errors.create_index([("at", -1)])
         await db.race_events.create_index([("org_id", 1), ("event_id", 1)], unique=True)
         await db.race_orders.create_index("token", unique=True)
         await db.race_orders.create_index([("race_id", 1), ("stato", 1), ("hold_expires_at", 1)])
@@ -223,10 +258,12 @@ def build(db, deps: dict):
         return f"{n(d.get('nome'))}|{n(d.get('cognome'))}|{d.get('data_nascita') or n(d.get('email')) or n(fallback)}"
 
     # ---------------- contatori atomici ----------------
-    async def _reserve(key: str, n: int, cap: Optional[int]) -> bool:
+    async def _reserve(key: str, n: int, cap: Optional[int]) -> Optional[int]:
+        """Prenota n posti in modo atomico: restituisce il totale occupato dopo la prenotazione, None se non c'è posto."""
         await db.race_counters.update_one({"_id": key}, {"$setOnInsert": {"used": 0}}, upsert=True)
         q = {"_id": key} if cap is None else {"_id": key, "used": {"$lte": cap - n}}
-        return (await db.race_counters.update_one(q, {"$inc": {"used": n}})).modified_count == 1
+        doc = await db.race_counters.find_one_and_update(q, {"$inc": {"used": n}}, return_document=ReturnDocument.AFTER)
+        return doc["used"] if doc else None
 
     async def _release(key: str, n: int):
         await db.race_counters.update_one({"_id": key}, {"$inc": {"used": -n}})
@@ -303,7 +340,8 @@ def build(db, deps: dict):
         conf = await db.race_registrations.count_documents({"race_id": x["id"], "stato": "confermata"})
         hold = await db.race_registrations.count_documents({"race_id": x["id"], "stato": "in_attesa"})
         return {**x, "evento": {k: ev.get(k) for k in EVENT_FIELDS}, "paid": _paid(x), "advanced_active": _advanced_active(x),
-                "public_url": f"{app_url}/iscrizioni/{x['slug']}", "disponibilita": _avail(x, used),
+                "public_url": _pub_url(x), "pagamenti_online": PAY,
+                "sottodominio_info": {"dominio": SUBDOM, "attivo": SUB_ON}, "disponibilita": _avail(x, used),
                 "conteggi": {"confermate": conf, "in_attesa": hold},
                 "quote_stato": {q["id"]: {**tier_state(q, used.get(f"price|{q['id']}", 0)), "vendute": used.get(f"price|{q['id']}", 0)} for q in x.get("quote") or []}}
 
@@ -312,6 +350,12 @@ def build(db, deps: dict):
     async def status(user: dict = Depends(require_member)):
         s = await svc(user["org_id"])
         return {**s, "can_manage": s["active"] and user.get("org_role") in ("admin_org", "superadmin")}
+
+    @r.get("/race/subdomain/check")
+    async def sub_check(name: str, rid: Optional[str] = None, user: dict = Depends(editor)):
+        name = name.strip().lower()
+        why = await _sub_problem(name, rid)
+        return {"name": name, "available": why is None, "reason": why, "dominio": SUBDOM, "attivo": SUB_ON}
 
     @r.post("/race/discover/trial")
     async def discover_trial(user: dict = Depends(editor)):
@@ -327,7 +371,7 @@ def build(db, deps: dict):
     @r.get("/race/payments/account")
     async def pay_account(user: dict = Depends(editor)):
         a = await db.race_payment_accounts.find_one({"org_id": user["org_id"]}, {"_id": 0}) or {}
-        return {"provider": "stripe_connect", "available": False, "status": a.get("status") or "non_collegato", "iban_last4": a.get("iban_last4"),
+        return {"provider": "stripe_connect", "available": False, "mode": PAY, "status": a.get("status") or "non_collegato", "iban_last4": a.get("iban_last4"),
                 "message": "Il collegamento del conto corrente sarà disponibile a breve. Nel frattempo puoi pubblicare iscrizioni gratuite e provare quelle a pagamento in modalità prova."}
 
     # ---------------- eventi Race ----------------
@@ -412,6 +456,13 @@ def build(db, deps: dict):
             if body.mode not in ("semplice", "avanzata"):
                 raise HTTPException(status_code=422, detail="Modalità non valida")
             upd["mode"] = body.mode
+        if "sottodominio" in d:
+            sub = (d["sottodominio"] or "").strip().lower()
+            if sub:
+                why = await _sub_problem(sub, rid)
+                if why:
+                    raise HTTPException(status_code=409 if "già" in why else 422, detail=why)
+            upd["sottodominio"] = sub or None
         for k in ("cover_url", "descrizione", "regolamento_url"):
             if k in d:
                 upd[k] = d[k]
@@ -521,8 +572,12 @@ def build(db, deps: dict):
             raise HTTPException(status_code=422, detail="Stato non valido")
         if body.stato == "pubblicato":
             errs = _publish_errors(x, await _event(user["org_id"], x["event_id"]))
+            if PAY == "off" and _paid(x):
+                errs.append("i pagamenti online non sono ancora disponibili, imposta solo quote gratuite (prezzo 0)")
             if errs:
-                raise HTTPException(status_code=422, detail="Per pubblicare: " + "; ".join(errs))
+                e = HTTPException(status_code=422, detail="Per pubblicare: " + "; ".join(errs))
+                await _err("pubblicazione", e, x)
+                raise e
         if body.stato == "bozza" and await db.race_registrations.find_one({"race_id": rid}, {"_id": 1}):
             raise HTTPException(status_code=409, detail="Ci sono già iscritti: puoi chiudere le iscrizioni, non tornare in bozza")
         await db.race_events.update_one({"id": rid}, {"$set": {"stato": body.stato, "updated_at": _iso(), **({"published_at": _iso()} if body.stato == "pubblicato" else {})}})
@@ -535,7 +590,7 @@ def build(db, deps: dict):
         x = await _race(user, rid)
         base = origin if origin and re.fullmatch(r"https://[A-Za-z0-9.-]+", origin) else app_url
         buf = io.BytesIO()
-        qrcode.make(f"{base}/iscrizioni/{x['slug']}", box_size=10, border=2).save(buf, format="PNG")
+        qrcode.make(_pub_url(x) if SUB_ON and x.get("sottodominio") else f"{base}/iscrizioni/{x['slug']}", box_size=10, border=2).save(buf, format="PNG")
         return Response(buf.getvalue(), media_type="image/png")
 
     # ---------------- iscritti ----------------
@@ -552,7 +607,7 @@ def build(db, deps: dict):
             f["percorso_id"] = percorso_id
         if q and q.strip():
             rx = {"$regex": re.escape(q.strip()[:80]), "$options": "i"}
-            f["$or"] = [{"nome": rx}, {"cognome": rx}, {"email": rx}, {"numero": rx}, {"gruppo": rx}]
+            f["$or"] = [{"nome": rx}, {"cognome": rx}, {"email": rx}, {"numero": rx}, {"gruppo": rx}, {"ordine": rx}, {"acquirente": rx}]
         rows = await db.race_registrations.find(f, {"_id": 0, "token": 0}).sort("created_at", -1).to_list(min(max(limit, 1), 5000))
         return {"total": await db.race_registrations.count_documents(f), "items": rows}
 
@@ -583,7 +638,7 @@ def build(db, deps: dict):
         org = await db.organizations.find_one({"id": x["org_id"]}, {"_id": 0, "nome": 1}) or {}
         ok, why = _open_state(x, used)
         av = _avail(x, used)
-        return {"slug": x["slug"], "aperte": ok, "motivo": why, "prova": _paid(x), "demo": bool(x.get("demo")),
+        return {"slug": x["slug"], "aperte": ok, "motivo": why, "prova": PAY == "simulazione" and _paid(x), "pagamenti_online": PAY != "off", "demo": bool(x.get("demo")),
                 "evento": {**{k: ev.get(k) for k in EVENT_FIELDS if k != "logo_url"}, "logo_url": await deps["logo_url"](x["org_id"], ev) if ev.get("logo_url") else None},
                 "cover_url": x.get("cover_url"), "colore": x.get("colore"), "descrizione": x.get("descrizione"), "regolamento_url": x.get("regolamento_url"),
                 "organizzatore": {"nome": (x.get("contatti") or {}).get("nome") or org.get("nome"), "email": (x.get("contatti") or {}).get("email"), "telefono": (x.get("contatti") or {}).get("telefono")},
@@ -592,8 +647,15 @@ def build(db, deps: dict):
                 "percorsi": [{**{k: p.get(k) for k in ("id", "nome", "distanza_km", "dislivello_m", "partenza", "competitivo", "eta_min", "eta_max", "categorie")},
                               "disponibili": av["percorsi"][p["id"]]["disponibili"]} for p in x.get("percorsi") or [] if p.get("aperto", True)],
                 "quote": [{**{k: q.get(k) for k in ("id", "nome", "descrizione", "percorso_id", "categoria_id", "tipo", "persone", "eta_min", "eta_max")},
-                           **tier_state(q, used.get(f"price|{q['id']}", 0))} for q in x.get("quote") or [] if q.get("attiva", True)],
+                           **tier_state(q, used.get(f"price|{q['id']}", 0))} for q in x.get("quote") or [] if q.get("attiva", True) and (PAY != "off" or not _q_paid(q))],
                 "modulo": [c for c in x.get("modulo") or [] if c.get("enabled")]}
+
+    @r.get("/public/race/host/{sub}")
+    async def public_by_host(sub: str):
+        x = await db.race_events.find_one({"sottodominio": sub.strip().lower()}, {"_id": 0})
+        if not x or x.get("stato") == "bozza" or not (await svc(x["org_id"]))["active"]:
+            raise HTTPException(status_code=404, detail="Pagina di iscrizione non trovata")
+        return await _public(x)
 
     @r.get("/public/race/{slug}")
     async def public_page(slug: str):
@@ -674,6 +736,16 @@ def build(db, deps: dict):
     @r.post("/public/race/{slug}/orders")
     async def create_order(slug: str, body: OrderIn):
         x = await _pub_race(slug)
+        try:
+            return await _create_order(x, body)
+        except HTTPException as e:
+            await _err("iscrizione", e, x)
+            raise
+        except Exception as e:
+            await _err("api", e, x)
+            raise
+
+    async def _create_order(x: dict, body: OrderIn):
         await sweep(x["id"])
         used = await _used(x["id"])
         ok, why = _open_state(x, used)
@@ -725,6 +797,8 @@ def build(db, deps: dict):
             raise HTTPException(status_code=422, detail=f"Puoi iscrivere al massimo {isc.get('max_per_ordine') or 10} persone per volta")
         if minors and not body.consents.get("minori"):
             raise HTTPException(status_code=422, detail="Per i partecipanti minorenni serve la dichiarazione del genitore o tutore")
+        if PAY != "simulazione" and any(_q_paid(quote[it.quota_id]) for it in body.items):
+            raise HTTPException(status_code=409, detail="Le iscrizioni a pagamento non sono ancora disponibili per questo evento")
         keys = [_pkey(pp["dati"], buyer["email"]) for pp in people]
         twice = next((pp for pp, k in zip(people, keys) if keys.count(k) > 1), None)
         if twice:
@@ -743,14 +817,24 @@ def build(db, deps: dict):
                                     + (" con un pagamento ancora in corso" if other and other["stato"] == "in_attesa" else ""))
         need["event"] = n
         caps = {"event": isc.get("max_totale"), **{f"course|{pid}": pp.get("max") for pid, pp in percorsi.items()}}
-        done = []
+        done, got = [], {}
         for key, qty in need.items():
-            if not await _reserve(f"{x['id']}|{key}", qty, caps.get(key)):
+            got[key] = await _reserve(f"{x['id']}|{key}", qty, caps.get(key))
+            if got[key] is None:
                 for k2, q2 in done:
                     await _release(f"{x['id']}|{k2}", q2)
                 await db.race_locks.delete_many({"order_id": oid})
                 raise HTTPException(status_code=409, detail="Posti esauriti: non ci sono abbastanza posti disponibili per questa iscrizione")
             done.append((key, qty))
+        # prezzo definitivo: fascia calcolata sul numero progressivo assegnato dalla prenotazione atomica (corretto anche con iscrizioni contemporanee)
+        totale = 0.0
+        for ln in lines:
+            q = quote[ln["quota_id"]]
+            ts = tier_state(q, got[f"price|{q['id']}"] - need[f"price|{q['id']}"])
+            ln.update(prezzo=ts["prezzo"], fascia=ts["index"], totale=round(ts["prezzo"] * ln["quantita"], 2))
+            totale += ln["totale"]
+        for pp in people:
+            pp["importo"] = round(next(ln["prezzo"] for ln in lines if ln["quota_id"] == pp["quota"]["id"]) / pp["quota"]["persone"], 2)
         totale = round(totale, 2)
         seq = (await db.race_counters.find_one_and_update({"_id": f"{x['id']}|seq"}, {"$inc": {"used": n}}, upsert=True, return_document=ReturnDocument.AFTER))["used"] - n
         o = {"id": oid, "chiavi": keys, "org_id": x["org_id"], "race_id": x["id"], "numero": f"{x['slug'][:3].upper()}-{secrets.token_hex(3).upper()}", "token": secrets.token_urlsafe(24),
@@ -796,6 +880,8 @@ def build(db, deps: dict):
     async def simulate(token: str, body: SimIn):
         """Pagamento di prova (nessun addebito): disponibile finché i pagamenti reali non sono collegati."""
         o, x = await _order(token)
+        if PAY != "simulazione":
+            raise HTTPException(status_code=403, detail="I pagamenti di prova non sono disponibili")
         if not o.get("simulato") or (x.get("pagamenti") or {}).get("modalita") != "simulazione":
             raise HTTPException(status_code=400, detail="Pagamento di prova non disponibile per questo ordine")
         if o["stato"] != "in_attesa":
@@ -831,5 +917,35 @@ def build(db, deps: dict):
         await audit(admin, "race_service_" + ("activated" if body.active else "deactivated"), org_id=org_id, org_name=org.get("nome"),
                     detail="solo Race" if body.active and body.race_only else None)
         return {"ok": True}
+
+    @r.get("/platform/race/monitor")
+    async def sa_monitor(admin: dict = Depends(sa)):
+        names = {o["id"]: o["nome"] async for o in db.organizations.find({}, {"_id": 0, "id": 1, "nome": 1})}
+        act = await db.org_services.find({"service": SERVICE, "active": True}, {"_id": 0}).to_list(5000)
+        real = {"demo": {"$ne": True}}
+        demo_ids = await db.race_events.distinct("id", {"demo": True})
+        regs = {"race_id": {"$nin": demo_ids}}
+        week = _iso(_now() - timedelta(days=7))
+        errs = await db.race_errors.find({}, {"_id": 0}).sort("at", -1).to_list(40)
+        slugs = {x["id"]: x["slug"] async for x in db.race_events.find({}, {"_id": 0, "id": 1, "slug": 1})}
+        ops = await db.audit_logs.find({"action": {"$regex": "^race_"}}, {"_id": 0, "created_at": 1, "action": 1, "org_name": 1, "actor_role": 1, "detail": 1}).sort("created_at", -1).to_list(25)
+        pages = []
+        async for x in db.race_events.find({"stato": "pubblicato", **real}, {"_id": 0}).sort("published_at", -1).limit(50):
+            ev = await _event(x["org_id"], x["event_id"])
+            pages.append({"org": names.get(x["org_id"]), "evento": ev.get("nome"), "url": _pub_url(x), "paid": _paid(x),
+                          "confermate": await db.race_registrations.count_documents({"race_id": x["id"], "stato": "confermata"})})
+        return {
+            "organizzazioni": {"abilitate": len(act), "solo_race": sum(1 for a in act if a.get("race_only")),
+                               "elenco": [{"org_id": a["org_id"], "nome": names.get(a["org_id"]), "race_only": bool(a.get("race_only")), "activated_at": a.get("activated_at")} for a in act]},
+            "eventi": {"creati": await db.race_events.count_documents(real), "pubblicati": await db.race_events.count_documents({"stato": "pubblicato", **real}),
+                       "dimostrativi": len(demo_ids)},
+            "iscrizioni": {"ricevute": await db.race_registrations.count_documents(regs), "confermate": await db.race_registrations.count_documents({**regs, "stato": "confermata"}),
+                           "in_attesa": await db.race_registrations.count_documents({**regs, "stato": "in_attesa"}),
+                           "ultimi_7_giorni": await db.race_registrations.count_documents({**regs, "created_at": {"$gte": week}})},
+            "errori": {"ultimi_7_giorni": {k: await db.race_errors.count_documents({"kind": k, "at": {"$gte": week}}) for k in ("iscrizione", "api", "pubblicazione")},
+                       "recenti": [{"at": e["at"], "kind": e["kind"], "status": e.get("status"), "motivo": e.get("motivo"), "org": names.get(e.get("org_id")), "evento": slugs.get(e.get("race_id"))} for e in errs]},
+            "integrazioni": {"pagamenti_online": PAY, "stripe_connect": "non_attivo", "sottodomini": {"dominio": SUBDOM, "attivi": SUB_ON},
+                             "email": "servizio email di CRMEvent"},
+            "pagine": pages, "operazioni": ops}
 
     return {"router": r, "ensure_indexes": ensure_indexes, "is_race_only": is_race_only, "svc": svc}

@@ -5,12 +5,12 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from "
 import { Toaster } from "sonner";
 import { TableScrollProxy } from "@/components/TableScrollProxy";
 import { useRaceStatus } from "@/lib/race";
+import { raceHost } from "@/lib/raceHost";
 import { RaceLayout } from "@/components/race/RaceLayout";
 import RaceHome from "@/pages/race/RaceHome";
 import RaceEvent, { RaceWizard } from "@/pages/race/RaceEvent";
 import { RaceRegistrations, RaceSettings, RaceDiscover } from "@/pages/race/RaceMisc";
 import PublicRace, { PublicOrder } from "@/pages/race/PublicRace";
-import PlatformRace from "@/pages/PlatformRace";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import Layout from "@/components/Layout";
 import VolunteerLayout from "@/components/VolunteerLayout";
@@ -208,7 +208,7 @@ function Shell() {
       <RouteTracker />
       <CookieBanner />
       <Routes>
-        <Route path="/" element={<LandingPage />} />
+        <Route path="/" element={raceHost() ? <PublicRace host={raceHost()} /> : <LandingPage />} />
         <Route path="/demo" element={<DemoPage />} />
         <Route path="/video/:slug" element={<PromoVideo />} />
         <Route path="/partecipa/:code" element={<Partecipa />} />
@@ -282,7 +282,7 @@ function Shell() {
         <Route path="/race/iscritti" element={<Protected><RaceRegistrations /></Protected>} />
         <Route path="/race/impostazioni" element={<Protected><RaceSettings /></Protected>} />
         <Route path="/race/scopri" element={<Protected><RaceDiscover /></Protected>} />
-        <Route path="/piattaforma/race" element={<Protected><SuperAdminOnly><PlatformRace /></SuperAdminOnly></Protected>} />
+        <Route path="/piattaforma/race" element={<Navigate to="/piattaforma?sezione=moduli&tab=race" replace />} />
         <Route path="/iscrizioni/ordine/:token" element={<PublicOrder />} />
         <Route path="/iscrizioni/:slug" element={<PublicRace />} />
         <Route path="/piattaforma/org/:id" element={<Protected><SuperAdminOnly><OrgDetail /></SuperAdminOnly></Protected>} />
