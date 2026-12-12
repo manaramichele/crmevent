@@ -21,6 +21,10 @@ MODE_LABEL = {"plan": "Incluso nell'abbonamento", "marketplace": "Acquistato dal
               "promo": "Promozione temporanea", "unrestricted": "Accesso completo (organizzazione interna o demo)"}
 
 
+class VisibilityIn(BaseModel):
+    visible: bool
+
+
 class StateIn(BaseModel):
     enabled: bool
 
@@ -39,7 +43,7 @@ def build(db, deps):
     member, sa, audit, summary = deps["require_member"], deps["require_superadmin"], deps["record_audit"], deps["addon_summary"]
 
     async def _org(org_id: str) -> dict:
-        org = await db.organizations.find_one({"id": org_id}, {"_id": 0, "id": 1, "nome": 1, "modules_disabled": 1})
+        org = await db.organizations.find_one({"id": org_id}, {"_id": 0, "id": 1, "nome": 1, "modules_disabled": 1, "controlroom_menu": 1})
         if not org:
             raise HTTPException(status_code=404, detail="Organizzazione non trovata")
         return org
@@ -93,6 +97,9 @@ def build(db, deps):
         out = []
         for m in MODULES:
             d = await (_controlroom(org_id, m["key"] in off) if m["key"] == "controlroom" else _addon(org_id, m["key"], m["key"] in off))
+            if m["key"] == "controlroom":
+                menu = org.get("controlroom_menu") or {}
+                d = {**d, "active": d["active"] and bool(menu.get("visible")), "visible": bool(menu.get("visible")), "visibility_updated_at": menu.get("updated_at"), "visibility_updated_by": menu.get("updated_by")}
             out.append({**m, **d, "disabled": m["key"] in off, "mode_labels": [MODE_LABEL[x] for x in d["modes"]]})
         return out
 
@@ -106,11 +113,12 @@ def build(db, deps):
         mods = await _modules(user["org_id"])
         for m in mods:
             m.pop("grants", None)
-        return {"modules": mods}
+        return {"modules": [m for m in mods if m.get("visible", True)]}
 
     @r.get("/org/modules/access")
     async def org_access(user: dict = Depends(member)):
-        return {m["key"]: m["active"] for m in await _modules(user["org_id"])}
+        mods = await _modules(user["org_id"])
+        return {**{m["key"]: m["active"] for m in mods}, "controlroom_visible": next(m["visible"] for m in mods if m["key"] == "controlroom")}
 
     @r.get("/platform/modules/orgs")
     async def sa_all(_: dict = Depends(sa)):
@@ -119,7 +127,7 @@ def build(db, deps):
         for o in orgs:
             mods = await _modules(o["id"])
             out.append({"id": o["id"], "nome": o.get("nome"), "type": o.get("type") or "cliente", "plan": mods[0].get("plan"),
-                        "modules": {m["key"]: {k: m.get(k) for k in ("active", "disabled", "mode_labels", "limits", "expires_at")} for m in mods}})
+                        "modules": {m["key"]: {k: m.get(k) for k in ("active", "disabled", "mode_labels", "limits", "expires_at", "visible", "visibility_updated_at", "visibility_updated_by") if k in m} for m in mods}})
         return out
 
     @r.get("/platform/orgs/{org_id}/modules")
@@ -133,13 +141,26 @@ def build(db, deps):
             raise HTTPException(status_code=404, detail="Modulo non trovato")
         org = await _org(org_id)
         await db.organizations.update_one({"id": org_id}, {"$pull" if body.enabled else "$addToSet": {"modules_disabled": key}})
+        if key == "controlroom":  # attivo implica visibile
+            await db.organizations.update_one({"id": org_id}, {"$set": {"controlroom_menu": {"visible": True if body.enabled else bool((org.get("controlroom_menu") or {}).get("visible")), "updated_at": _now(), "updated_by": admin.get("email")}}})
         name = next(m["name"] for m in MODULES if m["key"] == key)
         await audit(admin, "module_enabled" if body.enabled else "module_disabled", org_id=org_id, org_name=org.get("nome"),
                     detail=f"{name} · {'riattivato' if body.enabled else 'disattivato (dati conservati)'}", meta={"module": key})
         return {"ok": True}
 
+    @r.post("/platform/orgs/{org_id}/modules/controlroom/visibility")
+    async def sa_cr_visibility(org_id: str, body: VisibilityIn, admin: dict = Depends(sa)):
+        """Nascondere disattiva anche il modulo (mai «attivo ma nascosto»). Acquisti, concessioni e dati operativi restano conservati."""
+        org = await _org(org_id)
+        await db.organizations.update_one({"id": org_id}, {"$set": {"controlroom_menu": {"visible": body.visible, "updated_at": _now(), "updated_by": admin.get("email")}},
+                                                           **({} if body.visible else {"$addToSet": {"modules_disabled": "controlroom"}})})
+        await audit(admin, "module_visibility", org_id=org_id, org_name=org.get("nome"), detail=f"Control Room · {'reso visibile nel menu' if body.visible else 'nascosto e disattivato (dati conservati)'}", meta={"module": "controlroom", "visible": body.visible})
+        return {"ok": True}
+
     async def grant_cr(org_id: str, event_ids: list, note: Optional[str], admin: dict) -> dict:
         org = await _org(org_id)
+        if not (org.get("controlroom_menu") or {}).get("visible"):  # una concessione rende il modulo visibile
+            await db.organizations.update_one({"id": org_id}, {"$set": {"controlroom_menu": {"visible": True, "updated_at": _now(), "updated_by": admin.get("email")}}})
         evs = await db.events.find({"org_id": org_id, "id": {"$in": event_ids}}, {"_id": 0, "id": 1, "nome": 1}).to_list(500)
         if not evs or len(evs) != len(set(event_ids)):
             raise HTTPException(status_code=404, detail="Evento non trovato in questa organizzazione")

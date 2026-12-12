@@ -4,7 +4,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Copy, ArrowLeft, ArrowRight, Check, CalendarDays, MapPin, ExternalLink, AlertTriangle, SlidersHorizontal } from "lucide-react";
 import api, { formatApiError } from "@/lib/api";
-import { useRaceEvent, longDate, eur } from "@/lib/race";
+import { useRaceEvent, longDate, eur, rp } from "@/lib/race";
 import { Btn, Card, Pill, Meter, SaveState, DemoTag, Toggle } from "@/components/race/ui";
 import { EventInfo, EnrollSettings, CoursesEditor, PricesEditor } from "@/components/race/Editors";
 import { FormBuilder } from "@/components/race/FormBuilder";
@@ -42,7 +42,7 @@ function Shell({ ctx, children, right }) {
   };
   return (
     <div>
-      <button onClick={() => navigate("/race/eventi")} className="mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-900" data-testid="race-back"><ArrowLeft className="h-4 w-4" />Tutti gli eventi</button>
+      <button onClick={() => navigate(rp("eventi"))} className="mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-900" data-testid="race-back"><ArrowLeft className="h-4 w-4" />Tutti gli eventi</button>
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2"><h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl" data-testid="race-event-title">{race.evento?.nome || "Nuovo evento"}</h1><Pill value={race.stato} />{race.demo && <DemoTag />}</div>
@@ -64,7 +64,7 @@ export function RaceWizard() {
   if (!race) return <div className="h-64 animate-pulse rounded-2xl bg-slate-100" data-testid="race-loading" />;
   const go = async (n) => { if (await ctx.flush()) { setStep(n); window.scrollTo(0, 0); } };
   return (
-    <Shell ctx={ctx} right={<button onClick={() => navigate(`/race/eventi/${id}`)} className="text-sm font-semibold text-slate-500 hover:text-slate-900" data-testid="race-wizard-exit">Esci dalla guida</button>}>
+    <Shell ctx={ctx} right={<button onClick={() => navigate(rp(`eventi/${id}`))} className="text-sm font-semibold text-slate-500 hover:text-slate-900" data-testid="race-wizard-exit">Esci dalla guida</button>}>
       <ol className="mb-6 flex items-center gap-1 sm:gap-2" aria-label="Passaggi" data-testid="race-steps">
         {STEPS.map((s, i) => (
           <li key={s} className="flex flex-1 items-center gap-1 sm:gap-2">
@@ -87,7 +87,7 @@ export function RaceWizard() {
       <div className="mt-6 flex items-center justify-between">
         <Btn variant="ghost" onClick={() => go(step - 1)} disabled={step === 0} data-testid="race-wizard-prev"><ArrowLeft className="h-4 w-4" />Indietro</Btn>
         {step < 4 ? <Btn onClick={() => go(step + 1)} data-testid="race-wizard-next">Avanti<ArrowRight className="h-4 w-4" /></Btn>
-          : <Btn variant="dark" onClick={() => navigate(`/race/eventi/${id}`)} data-testid="race-wizard-done">Vai all'evento<ArrowRight className="h-4 w-4" /></Btn>}
+          : <Btn variant="dark" onClick={() => navigate(rp(`eventi/${id}`))} data-testid="race-wizard-done">Vai all'evento<ArrowRight className="h-4 w-4" /></Btn>}
       </div>
     </Shell>
   );
@@ -109,7 +109,7 @@ export default function RaceEvent() {
   const d = race.disponibilita || {};
   return (
     <Shell ctx={ctx} right={events.length > 1 && (
-      <select aria-label="Cambia evento" value={id} onChange={(e) => navigate(`/race/eventi/${e.target.value}`)} className="h-10 max-w-[200px] rounded-lg border border-slate-300 bg-white px-2 text-sm font-semibold text-slate-700" data-testid="race-event-switch">
+      <select aria-label="Cambia evento" value={id} onChange={(e) => navigate(rp(`eventi/${e.target.value}`))} className="h-10 max-w-[200px] rounded-lg border border-slate-300 bg-white px-2 text-sm font-semibold text-slate-700" data-testid="race-event-switch">
         {events.map((e) => <option key={e.id} value={e.id}>{e.evento?.nome}</option>)}</select>)}>
       <div className="-mx-4 mb-5 overflow-x-auto px-4 sm:mx-0 sm:px-0" role="tablist" aria-label="Sezioni dell'evento">
         <div className="flex min-w-max gap-1 border-b border-slate-200">
@@ -119,7 +119,7 @@ export default function RaceEvent() {
       </div>
       <div className="space-y-5">
         {tab === "panoramica" && <>
-          {race.stato === "bozza" && <Card testid="race-draft-banner"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="font-display text-lg font-bold text-slate-900">Le iscrizioni non sono ancora pubblicate</p><p className="text-sm text-slate-500">Completa la configurazione guidata e pubblica la pagina di iscrizione.</p></div><Btn onClick={() => navigate(`/race/eventi/${id}/guida`)} data-testid="race-resume-wizard">Continua la configurazione<ArrowRight className="h-4 w-4" /></Btn></div></Card>}
+          {race.stato === "bozza" && <Card testid="race-draft-banner"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="font-display text-lg font-bold text-slate-900">Le iscrizioni non sono ancora pubblicate</p><p className="text-sm text-slate-500">Completa la configurazione guidata e pubblica la pagina di iscrizione.</p></div><Btn onClick={() => navigate(rp(`eventi/${id}/guida`))} data-testid="race-resume-wizard">Continua la configurazione<ArrowRight className="h-4 w-4" /></Btn></div></Card>}
           <div className="grid gap-5 lg:grid-cols-3">
             <Card title="Iscritti" className="lg:col-span-2" testid="race-overview-counts">
               <Meter used={d.occupati || 0} max={d.max} testid="race-overview-meter" />

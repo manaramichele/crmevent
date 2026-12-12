@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useSearchParams, Link } from "react-router-dom";
+import { useSearchParams, Link, Navigate } from "react-router-dom";
 import api, { formatApiError } from "@/lib/api";
 import { PageHeader } from "@/components/crm";
 import { Button } from "@/components/ui/button";
@@ -41,7 +41,7 @@ export default function ControlRoom() {
   const [promo, setPromo] = useState(null);
   const eid = params.get("event");
   const load = () => {
-    api.get("/controlroom/events").then((r) => setInfo(r.data)).catch(() => setInfo({ events: [] }));
+    api.get("/controlroom/events").then((r) => setInfo(r.data)).catch((e) => setInfo(e.response?.status === 403 ? { hidden: true, events: [] } : { events: [] }));
     Promise.all([api.get("/marketplace/services").catch(() => null), api.get("/public/promo/control-room").catch(() => null)]).then(([m, v]) => {
       const svc = (m?.data?.services || []).find((x) => x.key === "control-room");
       setPromo({ purchasable: !!svc && svc.status !== "coming_soon" && svc.purchasable !== false, video: v?.data?.mp4 ? v.data : null });
@@ -64,6 +64,7 @@ export default function ControlRoom() {
     try { const { data } = await api.post(`/controlroom/events/${ev.id}/checkout`, { origin_url: window.location.origin }); window.location.href = data.checkout_url; }
     catch (e) { toast.error(formatApiError(e.response?.data?.detail)); setBusy(false); }
   };
+  if (info?.hidden) return <Navigate to="/app" replace />;
   return (
     <div className="animate-fade-up space-y-5" data-testid="control-room-page">
       <PageHeader title="Control Room" subtitle={promoMode ? "Il centro di controllo del tuo evento, in tempo reale." : "Centrale operativa dell'evento"} />

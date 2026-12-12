@@ -17,7 +17,7 @@ gantt importazione impostazioni index invito iscritti iscrizioni lead login logo
 persone piattaforma pipeline prezzi privacy privacy-policy profilo race registrati registrazione reset-password robots segnalazioni sitemap sponsor staff-volontari static supporto termini
 video www""".split())
 # Secondo livello: pagine dell'organizzazione e sotto-pagine dei siti evento.
-RESERVED_EVENT = set("eventi iscrizioni contatti sponsor chi-siamo news privacy cookie admin api login impostazioni percorso regolamento programma informazioni risultati galleria ordine".split())
+RESERVED_EVENT = set("gestione eventi iscrizioni contatti sponsor chi-siamo news privacy cookie admin api login impostazioni percorso regolamento programma informazioni risultati galleria ordine".split())
 SLUG_RX = re.compile(r"[a-z0-9](?:[a-z0-9-]{1,48})[a-z0-9]")
 URL_RX = re.compile(r"^(https?://[^\s<>\"']+|/api/[^\s<>\"']+)$")
 SECTIONS = [("info", "Informazioni principali"), ("presentazione", "L'evento"), ("percorsi", "Percorsi"), ("iscrizioni", "Iscrizioni"), ("programma", "Programma"), ("pacco_gara", "Pacco gara"),

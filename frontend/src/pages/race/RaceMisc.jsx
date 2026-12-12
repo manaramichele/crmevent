@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Landmark, ShieldCheck, Sparkles, Check, ArrowRight, Flag } from "lucide-react";
 import api, { formatApiError } from "@/lib/api";
-import { resetRaceStatus } from "@/lib/race";
+import { resetRaceStatus, rp } from "@/lib/race";
 import { Btn, Card, inputCls } from "@/components/race/ui";
 import { RegistrationsTable } from "@/components/race/Panels";
 
@@ -65,7 +65,7 @@ export function RaceDiscover() {
         <ul className="mt-5 space-y-2.5">{PLUS.map((p) => <li key={p} className="flex items-start gap-2.5 text-sm text-slate-700"><span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-teal-100 text-teal-700"><Check className="h-3 w-3" /></span>{p}</li>)}</ul>
         <div className="mt-6 flex flex-wrap gap-2">
           <Btn variant="dark" onClick={start} disabled={busy} data-testid="race-discover-trial">Prova CRMEvent gratis per 14 giorni<ArrowRight className="h-4 w-4" /></Btn>
-          <Btn variant="ghost" onClick={() => navigate("/race")} data-testid="race-discover-back"><Flag className="h-4 w-4" />Torna a CRMEvent Race</Btn>
+          <Btn variant="ghost" onClick={() => navigate(rp())} data-testid="race-discover-back"><Flag className="h-4 w-4" />Torna a Event Race</Btn>
         </div>
         <p className="mt-3 text-xs text-slate-500">Nessun pagamento richiesto per la prova. CRMEvent Race resta attivo in ogni caso.</p>
       </Card>

@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Plus, CalendarDays, MapPin, Users, CheckCircle2, Clock, Rocket, ChevronRight, Link2, X } from "lucide-react";
 import api, { formatApiError } from "@/lib/api";
-import { longDate } from "@/lib/race";
+import { longDate, rp } from "@/lib/race";
 import { Btn, Card, Pill, Meter, DemoTag, Field, inputCls } from "@/components/race/ui";
 
 export function NewEventDialog({ onClose }) {
@@ -15,7 +15,7 @@ export function NewEventDialog({ onClose }) {
   useEffect(() => { api.get("/race/linkable-events").then(({ data }) => setLinkable(data)).catch(() => {}); }, []);
   const create = async () => {
     setBusy(true);
-    try { const { data } = await api.post("/race/events", eventId ? { event_id: eventId } : { nome }); navigate(`/race/eventi/${data.id}/guida`); }
+    try { const { data } = await api.post("/race/events", eventId ? { event_id: eventId } : { nome }); navigate(rp(`eventi/${data.id}/guida`)); }
     catch (e) { toast.error(formatApiError(e.response?.data?.detail)); setBusy(false); }
   };
   return (
@@ -39,7 +39,7 @@ function EventCard({ e }) {
   const navigate = useNavigate();
   const d = e.disponibilita || {};
   return (
-    <button type="button" onClick={() => navigate(e.stato === "bozza" ? `/race/eventi/${e.id}/guida` : `/race/eventi/${e.id}`)} data-testid={`race-event-card-${e.slug}`}
+    <button type="button" onClick={() => navigate(e.stato === "bozza" ? rp(`eventi/${e.id}/guida`) : rp(`eventi/${e.id}`))} data-testid={`race-event-card-${e.slug}`}
       className="group w-full rounded-2xl border border-slate-200 bg-white p-5 text-left transition-shadow hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ff5a3c]/50">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0"><div className="flex items-center gap-2"><h3 className="truncate font-display text-lg font-bold text-slate-900">{e.evento?.nome}</h3>{e.demo && <DemoTag />}</div>
@@ -73,10 +73,10 @@ export default function RaceHome({ onlyEvents = false }) {
       </div>
       {!onlyEvents && events?.length > 0 && (
         <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Kpi icon={CheckCircle2} label="Iscrizioni confermate" value={sum("confermate")} onClick={() => navigate("/race/iscritti?stato=confermata")} testid="race-kpi-confermate" />
-          <Kpi icon={Clock} label="In attesa di pagamento" value={sum("in_attesa")} onClick={() => navigate("/race/iscritti?stato=in_attesa")} testid="race-kpi-attesa" />
-          <Kpi icon={Rocket} label="Eventi con iscrizioni aperte" value={events.filter((e) => e.stato === "pubblicato").length} onClick={() => navigate("/race/eventi")} testid="race-kpi-aperti" />
-          <Kpi icon={Users} label="Eventi" value={events.length} onClick={() => navigate("/race/eventi")} testid="race-kpi-eventi" />
+          <Kpi icon={CheckCircle2} label="Iscrizioni confermate" value={sum("confermate")} onClick={() => navigate(rp("iscritti?stato=confermata"))} testid="race-kpi-confermate" />
+          <Kpi icon={Clock} label="In attesa di pagamento" value={sum("in_attesa")} onClick={() => navigate(rp("iscritti?stato=in_attesa"))} testid="race-kpi-attesa" />
+          <Kpi icon={Rocket} label="Eventi con iscrizioni aperte" value={events.filter((e) => e.stato === "pubblicato").length} onClick={() => navigate(rp("eventi"))} testid="race-kpi-aperti" />
+          <Kpi icon={Users} label="Eventi" value={events.length} onClick={() => navigate(rp("eventi"))} testid="race-kpi-eventi" />
         </div>
       )}
       {events === null ? <div className="grid gap-4 md:grid-cols-2">{[0, 1].map((i) => <div key={i} className="h-36 animate-pulse rounded-2xl bg-slate-100" />)}</div>

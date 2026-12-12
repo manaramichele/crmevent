@@ -7189,6 +7189,7 @@ AUDIT_ACTION_LABELS = {
     "homepage_logo": "Logo evento in homepage",
     "module_enabled": "Modulo riattivato",
     "module_disabled": "Modulo disattivato",
+    "module_visibility": "Visibilità modulo modificata",
     "controlroom_granted": "Control Room concessa gratuitamente",
     "controlroom_grant_revoked": "Concessione Control Room revocata",
     "controlroom_paid": "Control Room acquistata",
