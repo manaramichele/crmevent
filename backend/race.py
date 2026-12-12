@@ -186,6 +186,11 @@ class ArchiveIn(BaseModel):
     archiviato: bool
 
 
+class ResetIn(BaseModel):
+    nome: str = Field(max_length=200)
+    confermo: bool = False
+
+
 class ServiceIn(BaseModel):
     active: bool
     race_only: bool = False
@@ -476,49 +481,45 @@ def build(db, deps: dict):
         await audit(user, "race_event_archived" if body.archiviato else "race_event_restored", org_id=user["org_id"], detail=f"{(await _event(user['org_id'], x['event_id'])).get('nome')} · {x['slug']}")
         return {"ok": True, "archiviato": body.archiviato}
 
-    async def _delete_info(x: dict) -> dict:
+    async def _delete_info(x: dict, is_sa: bool = False) -> dict:
         regs, orders = await db.race_registrations.count_documents({"race_id": x["id"]}), await db.race_orders.count_documents({"race_id": x["id"]})
-        ev = await _event(x["org_id"], x["event_id"])
+        ev = await _event(x["org_id"], x["event_id"]) or {}
         crm = []
         if ev:
             for c in sorted(await db.list_collection_names()):
                 if not (c.startswith("race_") or c.startswith("system.") or c in ("events", "audit_logs")) and await db[c].find_one({"event_id": ev["id"]}, {"_id": 1}):
                     crm.append(c)
         shared = bool(ev) and (ev.get("origine") != "race" or bool(crm))
-        why = "L'evento dimostrativo non può essere eliminato" if x.get("demo") else None
-        if not why and (regs or orders):
+        demo = bool(x.get("demo"))
+        why = "L'evento dimostrativo può essere eliminato solo dall'assistenza CRMEvent" if demo and not is_sa else None
+        if not why and not demo and (regs or orders):
             why = f"Questo evento ha {regs} iscrizioni e {orders} ordini: per conservare lo storico di partecipanti, pagamenti e comunicazioni non può essere eliminato. Puoi chiudere le iscrizioni, annullarlo, sospendere il sito o archiviarlo."
-        return {"nome": ev.get("nome") or x["slug"], "eliminabile": why is None, "motivo": why, "iscrizioni": regs, "ordini": orders, "condiviso": shared, "creato_in_race": ev.get("origine") == "race", "dati_crmevent": len(crm),
-                "rimossi": ["Configurazione Event Race, percorsi e quote", "Modulo di iscrizione", "Sito web dell'evento, sponsor del sito e indirizzo (con i reindirizzamenti)", "Prodotti e servizi dell'evento", "Comunicazioni in bozza o programmate", "Immagini e documenti usati solo da questo evento"],
+        return {"nome": ev.get("nome") or x["slug"], "eliminabile": why is None, "motivo": why, "iscrizioni": regs, "ordini": orders, "condiviso": shared, "creato_in_race": ev.get("origine") == "race", "dati_crmevent": len(crm), "demo": demo,
+                "rimossi": ["Configurazione Event Race, percorsi e quote", "Modulo di iscrizione", "Sito web dell'evento, sponsor del sito e indirizzo (con i reindirizzamenti)", "Prodotti e servizi dell'evento", "Comunicazioni in bozza o programmate", "Immagini e documenti usati solo da questo evento"] + ([f"Iscrizioni e ordini dimostrativi ({regs} e {orders})"] if demo else []),
                 "conservati": ["Archivio partecipanti dell'organizzazione", "Immagini, documenti e sponsor usati anche altrove"] + (["L'evento in CRMEvent con staff e volontari, sponsor e partner, attività, ospitalità, percorsi, documenti e informazioni operative"] if shared else [])}
 
-    @r.get("/race/events/{rid}/delete-info")
-    async def delete_info(rid: str, user: dict = Depends(editor)):
-        return await _delete_info(await _race(user, rid))
+    async def _drop_files(org: str, mine: list, keep: list) -> int:
+        """Rende irraggiungibili i file usati solo dai dati eliminati (restano nello spazio di archiviazione)."""
+        rx, others = re.compile(r"/api/files/(?:public/)?([A-Za-z0-9_\-]{8,})"), str(keep)
+        files = sorted({t for t in rx.findall(str(mine)) if t not in others})
+        if files:
+            await db.files.update_many({"org_id": org, "$or": [{"id": {"$in": files}}, {"public_token": {"$in": files}}]}, {"$set": {"is_deleted": True, "deleted_at": _iso()}})
+        return len(files)
 
-    @r.delete("/race/events/{rid}")
-    async def delete_event(rid: str, modo: str = "race", user: dict = Depends(editor)):
-        """modo=race: rimuove solo la parte Event Race (l'evento resta in CRMEvent). modo=tutto: elimina anche l'evento, solo se creato da Event Race e senza dati CRMEvent."""
-        x = await _race(user, rid)
-        info = await _delete_info(x)
-        if x.get("demo"):
-            raise HTTPException(status_code=403, detail=info["motivo"])
-        if not info["eliminabile"]:
-            raise HTTPException(status_code=409, detail=info["motivo"])
-        if modo not in ("race", "tutto") or (modo == "tutto" and info["condiviso"]):
-            raise HTTPException(status_code=409, detail="Questo evento è usato anche in CRMEvent: puoi solo rimuoverlo da Event Race")
-        org = user["org_id"]
+    async def _purge(x: dict, modo: str, data: bool = False) -> int:
+        """Elimina la parte Event Race di un evento (modo=tutto: anche l'evento). data=True solo per dati dimostrativi: toglie anche iscrizioni e ordini."""
+        org, rid = x["org_id"], x["id"]
         keep = [d async for d in db.race_events.find({"org_id": org, "id": {"$ne": rid}}, {"_id": 0})] + [await db.organizations.find_one({"id": org}, {"_id": 0})]
         keep += [d async for d in db.events.find({"org_id": org, **({"id": {"$ne": x["event_id"]}} if modo == "tutto" else {})}, {"_id": 0})]
         keep += [d async for d in db.race_products.find({"org_id": org, "race_id": {"$ne": rid}}, {"_id": 0})] + [d async for d in db.sponsors.find({"org_id": org}, {"_id": 0})]
         mine = [x] + [d async for d in db.race_products.find({"race_id": rid}, {"_id": 0})] + ([await _event(org, x["event_id"])] if modo == "tutto" else [])
-        rx, others = re.compile(r"/api/files/(?:public/)?([A-Za-z0-9_\-]{8,})"), str(keep)
-        files = sorted({t for t in rx.findall(str(mine)) if t not in others})
-        if files:  # i file restano nello spazio di archiviazione ma non sono più raggiungibili
-            await db.files.update_many({"org_id": org, "$or": [{"id": {"$in": files}}, {"public_token": {"$in": files}}]}, {"$set": {"is_deleted": True, "deleted_at": _iso()}})
-        await db.race_products.delete_many({"race_id": rid})
-        await db.race_messages.delete_many({"org_id": org, "race_id": rid})
-        await db.race_message_log.delete_many({"org_id": org, "race_id": rid})
+        files = await _drop_files(org, mine, keep)
+        if data:
+            await db.race_locks.delete_many({"order_id": {"$in": await db.race_orders.distinct("id", {"race_id": rid})}})
+            await db.race_registrations.delete_many({"race_id": rid})
+            await db.race_orders.delete_many({"race_id": rid})
+        for c in ("race_products", "race_messages", "race_message_log", "race_bib_log"):
+            await db[c].delete_many({"race_id": rid})
         await db.race_locks.delete_many({"_id": {"$regex": f"^{re.escape(rid)}\\|"}})
         await db.race_counters.delete_many({"_id": {"$regex": f"^{re.escape(rid)}"}})
         await db.race_slug_history.delete_many({"kind": "evento", "org_id": org, "race_id": rid})
@@ -526,8 +527,74 @@ def build(db, deps: dict):
         await db.race_events.delete_one({"org_id": org, "id": rid})
         if modo == "tutto":
             await db.events.delete_one({"org_id": org, "id": x["event_id"], "origine": "race"})
-        await audit(user, "race_event_deleted" if modo == "tutto" else "race_event_removed", org_id=org, detail=f"{info['nome']} · {x['slug']} · {len(files)} file rimossi")
-        return {"ok": True, "modo": modo, "file_rimossi": len(files)}
+        return files
+
+    @r.get("/race/events/{rid}/delete-info")
+    async def delete_info(rid: str, user: dict = Depends(editor)):
+        return await _delete_info(await _race(user, rid), user.get("role") == "superadmin")
+
+    @r.delete("/race/events/{rid}")
+    async def delete_event(rid: str, modo: str = "race", user: dict = Depends(editor)):
+        """modo=race: rimuove solo la parte Event Race (l'evento resta in CRMEvent). modo=tutto: elimina anche l'evento, solo se creato da Event Race e senza dati CRMEvent."""
+        x = await _race(user, rid)
+        info = await _delete_info(x, user.get("role") == "superadmin")
+        if not info["eliminabile"]:
+            raise HTTPException(status_code=403 if info["demo"] else 409, detail=info["motivo"])
+        if modo not in ("race", "tutto") or (modo == "tutto" and info["condiviso"]):
+            raise HTTPException(status_code=409, detail="Questo evento è usato anche in CRMEvent: puoi solo rimuoverlo da Event Race")
+        files = await _purge(x, modo, data=info["demo"])
+        await audit(user, "race_event_deleted" if modo == "tutto" else "race_event_removed", org_id=x["org_id"], detail=f"{info['nome']} · {x['slug']} · {files} file rimossi" + (" · dati dimostrativi" if info["demo"] else ""))
+        return {"ok": True, "modo": modo, "file_rimossi": files}
+
+    # ---------------- Super Admin: reset completo di Event Race per un'organizzazione ----------------
+    async def _reset_info(org: dict) -> dict:
+        oid = org["id"]
+        evs = [x async for x in db.race_events.find({"org_id": oid}, {"_id": 0})]
+        real = [x["id"] for x in evs if not x.get("demo")]
+        regs, orders = await db.race_registrations.count_documents({"race_id": {"$in": real}}), await db.race_orders.count_documents({"race_id": {"$in": real}})
+        rows = []
+        for x in evs:
+            i = await _delete_info(x, True)
+            rows.append({"id": x["id"], "nome": i["nome"], "demo": i["demo"], "iscrizioni": i["iscrizioni"], "ordini": i["ordini"], "esito": "rimosso da Event Race, resta in CRMEvent" if i["condiviso"] else "eliminato definitivamente"})
+        s = org.get("sito") or {}
+        why = None
+        if regs or orders:
+            why = f"Questa organizzazione ha {regs} iscrizioni e {orders} ordini su eventi reali: per gli obblighi di conservazione il reset non è possibile. Archivia gli eventi interessati oppure elimina singolarmente quelli vuoti."
+        return {"org_id": oid, "org": org.get("nome"), "possibile": why is None, "motivo": why, "eventi": rows, "indirizzo": s.get("slug") or None, "identita": bool(s),
+                "reindirizzamenti": await db.race_slug_history.count_documents({"org_id": oid, "annullato": {"$ne": True}}),
+                "prodotti": await db.race_products.count_documents({"org_id": oid}), "comunicazioni": await db.race_messages.count_documents({"org_id": oid}),
+                "contatti": await db.race_contacts.count_documents({"org_id": oid}), "iscrizioni_reali": regs, "ordini_reali": orders,
+                "conservati": ["Organizzazione, utenti e credenziali", "Abbonamenti e pagamenti CRMEvent", "Anagrafiche, eventi e dati operativi del gestionale", "Attivazione del modulo Event Race", "Configurazioni degli altri moduli", "Immagini e documenti usati anche altrove"]}
+
+    @r.get("/platform/race/orgs/{org_id}/reset-info")
+    async def sa_reset_info(org_id: str, admin: dict = Depends(sa)):
+        org = await db.organizations.find_one({"id": org_id}, {"_id": 0})
+        if not org:
+            raise HTTPException(status_code=404, detail="Organizzazione non trovata")
+        return await _reset_info(org)
+
+    @r.post("/platform/race/orgs/{org_id}/reset")
+    async def sa_reset(org_id: str, body: ResetIn, admin: dict = Depends(sa)):
+        org = await db.organizations.find_one({"id": org_id}, {"_id": 0})
+        if not org:
+            raise HTTPException(status_code=404, detail="Organizzazione non trovata")
+        info = await _reset_info(org)
+        if not info["possibile"]:
+            raise HTTPException(status_code=409, detail=info["motivo"])
+        if not body.confermo or body.nome.strip().casefold() != (org.get("nome") or "").strip().casefold():
+            raise HTTPException(status_code=422, detail="Conferma non valida: spunta la casella e scrivi il nome esatto dell'organizzazione")
+        files = 0
+        for x in [x async for x in db.race_events.find({"org_id": org_id}, {"_id": 0})]:
+            i = await _delete_info(x, True)
+            files += await _purge(x, "race" if i["condiviso"] or not i["creato_in_race"] else "tutto", data=bool(x.get("demo")))
+        keep = [d async for d in db.events.find({"org_id": org_id}, {"_id": 0})] + [d async for d in db.sponsors.find({"org_id": org_id}, {"_id": 0})] + [{k: v for k, v in org.items() if k != "sito"}]
+        files += await _drop_files(org_id, [org.get("sito") or {}], keep)
+        await db.organizations.update_one({"id": org_id}, {"$unset": {"sito": ""}})
+        for c in ("race_slug_history", "race_products", "race_messages", "race_message_log", "race_contacts", "race_bib_log"):
+            await db[c].delete_many({"org_id": org_id})
+        await db.race_brevo_map.update_many({"org_id": org_id, "kind": "evento"}, {"$set": {"evento_eliminato_at": _iso()}})
+        await audit(admin, "race_reset", org_id=org_id, org_name=org.get("nome"), detail=f"{len(info['eventi'])} eventi · indirizzo {info['indirizzo'] or '—'} · {info['reindirizzamenti']} reindirizzamenti · {info['contatti']} contatti · {files} file")
+        return {"ok": True, "eventi": len(info["eventi"]), "indirizzo_liberato": info["indirizzo"], "file_rimossi": files}
 
     @r.get("/race/linkable-events")
     async def linkable(user: dict = Depends(editor)):
