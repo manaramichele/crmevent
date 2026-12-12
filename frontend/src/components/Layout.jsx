@@ -410,7 +410,7 @@ export default function Layout({ children }) {
     };
   }, [mobileOpen]);
 
-  const race = useRaceStatus(user, actingOrgId);
+  const race = useRaceStatus(user, actingOrgId, location.pathname);
   const withRace = (gs) => (race?.can_manage && gs.length ? [{ ...gs[0], items: [...gs[0].items, RACE_NAV] }, ...gs.slice(1)] : gs);
   const navGroups = withRace(isSuper
     ? [...orgGroups(superSaas?.enabled ? { ...user, saas: { ...superSaas, enabled: true } } : user, access, iscrittiOn, true, asdOn, !!superSaas?.enabled), { title: "Dashboard piattaforma", id: "platform", items: PLATFORM_NAV }, { title: "Marketing & Admin", id: "marketing-admin", items: MARKETING_NAV }]

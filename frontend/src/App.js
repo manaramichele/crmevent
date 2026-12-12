@@ -113,8 +113,8 @@ const RACE_ONLY_OK = /^\/(race|profilo|account-sicurezza|abbonamento|segnalazion
 
 function Protected({ children }) {
   const { user, loading, actingOrgId } = useAuth();
-  const race = useRaceStatus(user || null, actingOrgId);
   const { pathname } = useLocation();
+  const race = useRaceStatus(user || null, actingOrgId, pathname);
   const { personal } = useArea(user || null);
   const personalMode = personal && PERSONAL_PATH.test(pathname);
   useEffect(() => { if (personal && !PERSONAL_PATH.test(pathname)) setArea(false); }, [personal, pathname]);

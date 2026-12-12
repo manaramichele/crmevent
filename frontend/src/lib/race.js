@@ -1,26 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import api, { formatApiError } from "@/lib/api";
 
-let cache = { key: null, data: null };
+let cache = { key: null, data: null, at: 0 };
 const NONE = { active: false, race_only: false, can_manage: false };
 
-// Stato del servizio CRMEvent Race per l'organizzazione attiva: { active, race_only, can_manage }
-export function useRaceStatus(user, actingOrgId) {
+// Stato del servizio CRMEvent Race per l'organizzazione attiva: { active, race_only, can_manage }.
+// Mostra subito l'ultimo valore noto e lo ricontrolla a ogni cambio pagina se più vecchio di 20 secondi.
+export function useRaceStatus(user, actingOrgId, pathname = "") {
   const key = user ? `${user.user_id || user.id}|${user.role === "superadmin" ? actingOrgId || "" : user.org_id || ""}` : null;
-  const [st, setSt] = useState({ key, data: cache.key === key ? cache.data : null });
+  const [, bump] = useState(0);
   useEffect(() => {
     if (!key) return;
-    if (["staff", "volunteer", "event_user"].includes(user?.role)) { setSt({ key, data: NONE }); return; }
-    if (cache.key === key && cache.data) { setSt({ key, data: cache.data }); return; }
+    if (["staff", "volunteer", "event_user"].includes(user?.role)) { cache = { key, data: NONE, at: Date.now() }; bump((n) => n + 1); return; }
+    if (cache.key === key && cache.data && Date.now() - cache.at < 20000) return;
     let on = true;
-    api.get("/race/status").then(({ data }) => { cache = { key, data }; if (on) setSt({ key, data }); })
-      .catch(() => { if (on) setSt({ key, data: NONE }); });
+    api.get("/race/status").then(({ data }) => { cache = { key, data, at: Date.now() }; if (on) bump((n) => n + 1); })
+      .catch(() => { if (cache.key !== key) cache = { key, data: NONE, at: Date.now() }; if (on) bump((n) => n + 1); });
     return () => { on = false; };
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (st.key !== key) return cache.key === key ? cache.data : null;
-  return st.data;
+  }, [key, pathname]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const h = () => { cache = { ...cache, at: 0 }; if (cache.key === key && cache.data) cache = { ...cache, data: { ...cache.data, race_only: true } }; bump((n) => n + 1); };
+    window.addEventListener("crmevent:race-only", h);
+    return () => window.removeEventListener("crmevent:race-only", h);
+  }, [key]);
+  return cache.key === key ? cache.data : null;
 }
-export const resetRaceStatus = () => { cache = { key: null, data: null }; };
+export const resetRaceStatus = () => { cache = { key: null, data: null, at: 0 }; };
 
 export const rid = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, "0")).join("");
 export const eur = (n) => (Number(n) === 0 ? "Gratis" : new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" }).format(Number(n || 0)));
