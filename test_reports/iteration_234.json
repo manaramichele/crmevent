@@ -1,0 +1,36 @@
+{
+  "summary": "FINAL VALIDATION Blocco 1 CRMEvent Race Beta prima del rilascio. Automated backend: race_beta.py 52/52 PASS (dynamic prices atomici, gruppo 5 persone, Pacchetto famiglia+1, duplicate refusal, contatori, consensi con timestamp, sottodomini riservati/duplicati/validi/resolver/404 draft+disattivato+chiuso, monitor SA senza leak email). race_seed.py 55/55 PASS. race_block1_retest.py 35/35 PASS (in esecuzione isolata). teamcount_seed.py 22/22 PASS. area_seed.py 20/20 PASS. Totale 184/184. FRONTEND 1440x900: Public page /iscrizioni/christmas-run-demo - nessun cookie banner, public-privacy-footer con testo 'solo cookie tecnici', link Privacy/Cookie Policy, __crmTrackers={ga,posthog,brevo:blocked} anche dopo localStorage.setItem('crmevent_consent', analytics+marketing true) + reload, nessuno script GA/PostHog/Brevo caricato. Step 1 ticket Adulto/Bambino/Pacchetto famiglia con prezzi visibili (10/5/25€). Step 2 (3 Adulto + 2 Bambino): public-person-0..4, public-more-1..4 (contatti facoltativi collassati per partecipanti >1), public-self (Partecipante 1 inline email+cellulare), public-gruppo, public-back, public-running-total, public-next, public-privacy-footer. SA /piattaforma: tab 'Moduli e Attivazioni' -> sub-tab 'Event Race · Beta' (modules-admin-tab-race) con tutti e 9 i monitoring testids (race-monitor, race-mon-orgs, race-mon-events, race-mon-regs, race-mon-errors, race-mon-integrations, race-mon-pages, race-mon-errors-list, race-mon-ops) e 18 platform-race-select-{org_id}; nessun indirizzo @example.com nel monitoraggio. Sub-tab 'Organizzazioni' espone colonna 'Event Race Beta' con 18 celle modules-admin-race-{org_id} (Hosp Test Attivo con '1 eventi · 4 iscritti'). Vecchio URL /piattaforma/race redirige a /piattaforma?sezione=moduli&tab=race. RACE_PAYMENTS_MODE=simulazione confermato in backend/.env.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/iscrizioni/* - Step 2 'I tuoi dati' (Partecipante N)", "issues": ["Input 'Data di nascita' usa il native browser date picker (type=date) che su alcuni locale desktop mostra placeholder 'mm/dd/yyyy' invece del formato italiano gg/mm/aaaa. Leggibile ma incoerente con UI tutta in italiano. LOW priority — valutare componente calendar shadcn o input mascherato gg/mm/aaaa."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/race_beta.py",
+    "/app/backend/tests/race_seed.py",
+    "/app/backend/tests/race_block1_retest.py",
+    "/app/backend/tests/teamcount_seed.py",
+    "/app/backend/tests/area_seed.py"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "race.py _reserve / tier_state: conferma di atomicità dei tier (3 posti su 10 ordini simultanei) copre correttamente la race condition — verificato dal test automatizzato race_beta.py.",
+    "race.py public_by_host (/api/public/race/host/{sub}): 404 su evento in bozza / modulo disattivato / nome sconosciuto; aperte=false su evento chiuso. Coerente con requisiti brief.",
+    "race.py sa_monitor: conteggi aggregati senza esposizione di email/nomi partecipanti. Buona privacy by default.",
+    "consent.js + PublicRace.jsx: tracker (GA/PostHog/Brevo) restano 'blocked' su /iscrizioni/* anche con crmevent_consent salvato con analytics+marketing=true. Corretto bypass del consent per pagine pubbliche di iscrizione.",
+    "ModulesAdmin.jsx: redirect /piattaforma/race -> /piattaforma?sezione=moduli&tab=race funzionante; sub-tab 'Event Race · Beta' con 9 monitoring cards e 18 platform-race-select-*; colonna 'Event Race Beta' presente nella tabella Organizzazioni del sub-tab.",
+    "PublicRace.jsx step 2: ottima UX con public-self (il referente è P1 e usa i propri contatti) e public-more-N collassato per i partecipanti successivi — riduce frizione.",
+    "LOW usabilità: valutare picker data italiano (dd/mm/yyyy) sui campi 'Data di nascita' al posto del native input type=date, specie su desktop."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (184/184: 52+55+35+22+20)", "frontend": "100% sulle feature Beta nuove (public no-tracking + privacy footer, SA Moduli race tab + monitoring + colonna org, redirect /piattaforma/race, collapsed contact fields, prezzi dinamici visibili, group registration flow fino a step 2)"},
+  "test_credentials": "manara.michele.pro@gmail.com / CrmEvent2026! (SA); hosptest.admin@example.com / HospTest2026! (admin); hosptest.gb@example.com / HospTest2026! (collab); hosptest.verdi@example.com / HospTest2026! (volont)",
+  "seed_data_creation": "Nessuna creazione manuale. race_beta.py / race_seed.py / race_block1_retest.py auto-puliscono i propri dati. Hosp Test lasciato con Race Attivo + race_only=false; demo /iscrizioni/christmas-run-demo intatta; christmas-run-test e camminata-test-race non toccati. RACE_PAYMENTS_MODE=simulazione (non modificato).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Beta Blocco 1 pronta per rilascio. Testids chiave verificati: modules-admin-tab-race, race-monitor, race-mon-*, platform-race-select-{org_id}, modules-admin-race-{org_id}, public-privacy-footer, public-more-N, public-self, public-gruppo, public-back, public-qty-{Ticket}, public-plus-{Ticket}. Il vecchio URL /piattaforma/race fa redirect a /piattaforma?sezione=moduli&tab=race. consent.js bypassa tracker su /iscrizioni/*. Cookie banner 'Reject non-essential' va dismissato prima di cercare campi login su /login. Nel step 2 del flow pubblico, Partecipante 1 ha email+cellulare visibili (public-self), gli altri hanno 'Aggiungi email e cellulare (facoltativi)' collassato (public-more-N).",
+  "rca of the issue": "Nessun bug trovato. Tutte le feature Beta (payments mode env, atomic tier pricing concurrency, subdomain CRUD+resolver, SA monitoring + Event Race tab in Moduli e Attivazioni, Beta labels, privacy no-tracker + footer su /iscrizioni/*, order number, collapsed contact fields extras) funzionano come specificato e sono coperte sia da test automatici backend (184/184) sia da verifica UI."
+}

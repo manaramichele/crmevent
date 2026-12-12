@@ -1387,3 +1387,14 @@ Richiesta utente: nuovo modello commerciale a 3 abbonamenti (BRONZE €19/€182
 - Aggiunti: duplicazione evento (`POST /api/race/events/{id}/duplicate`, pulsante `race-duplicate`); prevenzione iscrizioni duplicate con blocchi atomici (`race_locks`: stessa persona = nome+cognome+data di nascita → 409; due volte nello stesso ordine → 422; reinvio dello stesso ordine in attesa → stesso token `ripreso`); storico email accurato per indirizzi di prova; banner cookie nascosto sulle pagine pubbliche `/iscrizioni/*`; messaggio di errore consensi completo.
 - Test: `tests/race_seed.py` 55/55, `tests/race_block1_retest.py` 35/35, testing agent iteration_233 senza bug (backend 90/90, frontend 100%). Verifiche a schermo smartphone/tablet e pulsante «Prova CRMEvent gratis per 14 giorni» eseguite dal main agent.
 - Blocco 2 NON iniziato: in attesa di approvazione dell'utente. Stripe Connect in attesa di attivazione in modalità test.
+
+## 2026-12-12 — CRMEvent Race: validazione finale Blocco 1 e preparazione Beta (solo sviluppo)
+- Pagamenti: `RACE_PAYMENTS_MODE` (`off` predefinito = solo iscrizioni gratuite, pubblicazione di quote a pagamento bloccata, ordini a pagamento e simulazione rifiutati dal backend; `simulazione` solo in sviluppo).
+- Quote dinamiche: prezzo definitivo calcolato sulla prenotazione atomica (corretto con iscrizioni contemporanee).
+- Sottodomini: campo «Indirizzo web dedicato», `GET /api/race/subdomain/check`, `GET /api/public/race/host/{sub}`, `lib/raceHost.js`; `RACE_SUBDOMAIN_DOMAIN`, `RACE_SUBDOMAINS_ACTIVE=false` finché DNS/SSL wildcard non sono configurati su Aruba.
+- Super Admin: Event Race dentro «Moduli e Attivazioni» (sotto-scheda «Event Race · Beta» con monitoraggio `GET /api/platform/race/monitor`, colonna nella tabella organizzazioni); `/piattaforma/race` reindirizza lì. Registro errori `race_errors` senza dati personali.
+- Privacy: nessun tracciamento sulle pagine pubbliche di iscrizione (`public/consent.js`, flag RACE), piè di pagina con Privacy/Cookie, banner non mostrato lì.
+- UI: etichette Beta, numero ordine nella tabella iscritti, contatti facoltativi compressi per i partecipanti aggiuntivi, testi upload copertina.
+- Test: `tests/race_beta.py` 52/52 (+ `off` 9/9), race_seed 55/55, race_block1_retest 35/35, teamcount 22/22, area 20/20; testing agent iteration_234 senza bug; verifica a schermo di 32 pagine CRMEvent senza errori.
+- Piano di pubblicazione, backup, rollback, checklist: `/app/memory/RACE_BETA_PLAN.md`. In attesa di autorizzazione: nessun deploy, nessun salvataggio su GitHub. Blocco 2 non iniziato.
+- Aperti: formato del selettore data dipendente dal browser (bassa priorità); Stripe Connect non attivo; sottodomini non operativi finché non configurato il server.
