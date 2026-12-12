@@ -7192,6 +7192,7 @@ AUDIT_ACTION_LABELS = {
     "module_visibility": "Visibilità modulo modificata",
     "race_slug_changed": "Event Race: indirizzo organizzazione modificato",
     "race_slug_released": "Event Race: indirizzo precedente liberato",
+    "race_reset": "Event Race: reset completo dell'organizzazione",
     "race_event_deleted": "Event Race: evento eliminato definitivamente",
     "race_event_removed": "Event Race: evento rimosso da Event Race",
     "race_event_archived": "Event Race: evento archiviato",

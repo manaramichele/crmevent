@@ -58,6 +58,29 @@ def main():
        and adm.post(f'{API}/race/events/{rid}/archive', json={'archiviato': True}).status_code == 200 and E()[rid]['archiviato'] and db.race_registrations.count_documents({'race_id': rid}) == 2 and adm.post(f'{API}/race/events/{rid}/stato', json={'stato': 'pubblicato'}).status_code == 409)
     demo = db.race_events.find_one({'demo': True}); ck('evento dimostrativo e di altre organizzazioni protetti', demo is None or (adm.delete(f'{API}/race/events/{demo["id"]}').status_code == 404 and db.race_events.find_one({'id': demo['id']}) is not None))
     acts = {a['action'] for a in db.audit_logs.find({'org_id': ORG, 'action': {'$regex': '^race_event_(deleted|removed|archived|restored)$'}}).sort('created_at', -1).limit(20)}; ck('operazioni registrate con utente, organizzazione ed evento', acts == {'race_event_deleted', 'race_event_removed', 'race_event_archived', 'race_event_restored'})
+    # ---- reset completo (org_hosptest2) ----
+    db.race_slug_history.insert_one({'kind': 'org', 'old': 'orfano' + U[-5:], 'org_id': 'org_non_esiste_' + U, 'at': '2026-01-01T00:00:00+00:00', 'annullato': False})
+    o_ = own('orfano' + U[-5:]); rows_ = sa.get(f'{API}/platform/race/slugs').json()['indirizzi']
+    ck('reindirizzamento rimasto senza organizzazione: individuato e liberabile', o_['stato'] == 'reindirizzamento' and any(x_['org_id'].startswith('org_non_esiste_') for x_ in rows_) and 'vecchio indirizzo di' in sa.get(f'{API}/race/slug/check', params={'kind': 'org', 'name': 'orfano' + U[-5:]}, headers={'X-Org-Id': ORG}).json()['reason']
+       and sa.post(f'{API}/platform/race/slugs/release', json={'old': 'orfano' + U[-5:]}).status_code == 200 and own('orfano' + U[-5:])['stato'] == 'disponibile')
+    db.race_slug_history.delete_many({'org_id': 'org_non_esiste_' + U})
+    RI = lambda o_id: sa.get(f'{API}/platform/race/orgs/{o_id}/reset-info'); RS = lambda o_id, **b: sa.post(f'{API}/platform/race/orgs/{o_id}/reset', json=b)
+    ri = RI(ORG).json(); ck('reset bloccato se ci sono iscrizioni o ordini reali', not ri['possibile'] and ri['iscrizioni_reali'] >= 2 and RS(ORG, nome='Hosp Test', confermo=True).status_code == 409 and db.race_events.count_documents({'org_id': ORG}) >= 2)
+    ck('reset riservato al Super Admin', adm.get(f'{API}/platform/race/orgs/{ORG2}/reset-info').status_code == 403 and adm2.post(f'{API}/platform/race/orgs/{ORG2}/reset', json={'nome': 'Hosp Test 2', 'confermo': True}).status_code == 403 and requests.get(f'{API}/platform/race/orgs/{ORG2}/reset-info').status_code == 401)
+    n_ev = db.events.count_documents({'org_id': ORG2}); crm = adm2.post(f'{API}/events', json={'nome': 'Evento CRM Reset TEST', 'data_inizio': '2027-05-01'}); cid = crm.json().get('id') if crm.status_code == 200 else None
+    y1 = adm2.post(f'{API}/race/events', json={'nome': 'Reset Test Race'}).json(); y2 = adm2.post(f'{API}/race/events', json={'event_id': cid}).json() if cid else {}
+    v = adm2.get(f'{API}/race/events/{y1["id"]}/site').json(); adm2.put(f'{API}/race/events/{y1["id"]}/site', json={'slug': 'resettest', 'contenuto': v['contenuto']}); adm2.post(f'{API}/race/events/{y1["id"]}/products', json={'nome': 'Maglia', 'prezzo': 0, 'tipo': 'prodotto'})
+    idn(adm2, slug=C); ri = RI(ORG2).json()
+    ck('riepilogo reset: eventi, indirizzo, reindirizzamenti, cosa resta', ri['possibile'] and len(ri['eventi']) == (2 if cid else 1) and ri['indirizzo'] == C and ri['reindirizzamenti'] >= 1 and ri['prodotti'] == 1 and any('eliminato' in e_['esito'] for e_ in ri['eventi']) and (not cid or any('resta in CRMEvent' in e_['esito'] for e_ in ri['eventi'])) and len(ri['conservati']) >= 5, str(ri)[:300])
+    ck('doppia conferma obbligatoria', RS(ORG2, nome='Hosp Test 2', confermo=False).status_code == 422 and RS(ORG2, nome='sbagliato', confermo=True).status_code == 422 and db.race_events.count_documents({'org_id': ORG2}) == (2 if cid else 1))
+    users_before = db.users.count_documents({'org_id': ORG2}); rs = RS(ORG2, nome=' hosp test 2 ', confermo=True)
+    st = adm2.get(f'{API}/race/status').json()
+    ck('reset eseguito: eventi Race, sito, indirizzi e reindirizzamenti azzerati', rs.status_code == 200 and db.race_events.count_documents({'org_id': ORG2}) == 0 and db.race_products.count_documents({'org_id': ORG2}) == 0 and db.race_slug_history.count_documents({'org_id': ORG2}) == 0 and 'sito' not in db.organizations.find_one({'id': ORG2}) and own(C)['stato'] == 'disponibile' and own(A)['stato'] == 'disponibile' and P(C).status_code == 404, rs.text[:200])
+    ck('conservati: organizzazione, utenti, evento CRMEvent, modulo attivo; evento solo-Race eliminato', db.users.count_documents({'org_id': ORG2}) == users_before and st['active'] and not st.get('slug') and db.events.find_one({'id': y1['event_id']}) is None and (not cid or db.events.find_one({'id': cid}) is not None) and adm2.get(f'{API}/events').status_code == 200)
+    ck('ripartenza da zero: nuovo indirizzo e nuovo evento', chk(adm2, C)['available'] and idn(adm2, slug=C).status_code == 200 and adm2.get(f'{API}/race/status').json()['slug'] == C and 'id' in adm2.post(f'{API}/race/events', json={'nome': 'Reset Test Nuovo'}).json())
+    ck('reset registrato e ripetibile', RS(ORG2, nome='Hosp Test 2', confermo=True).status_code == 200 and db.audit_logs.count_documents({'org_id': ORG2, 'action': 'race_reset'}) >= 2 and db.race_events.count_documents({'org_id': ORG2}) == 0)
+    if cid: db.events.delete_one({'id': cid, 'org_id': ORG2})
+    ck('dati CRMEvent dell\'organizzazione invariati', db.events.count_documents({'org_id': ORG2}) == n_ev)
     # ---- ripristino dati di prova ----
     for y in db.race_events.find({'org_id': ORG, 'slug': {'$regex': '^elimina-test'}}):
         for c in ('race_registrations', 'race_orders', 'race_locks'): db[c].delete_many({'race_id': y['id']})

@@ -1,5 +1,5 @@
 import { CommsAdmin } from "@/components/race/Comms";
-import { SlugAdmin } from "@/components/race/EventAdmin";
+import { SlugAdmin, ResetRaceDialog } from "@/components/race/EventAdmin";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Flag, Search, ExternalLink } from "lucide-react";
@@ -83,6 +83,7 @@ export default function PlatformRace() {
   const [orgs, setOrgs] = useState(null);
   const [mon, setMon] = useState(null);
   const [q, setQ] = useState("");
+  const [reset, setReset] = useState(null); const [tick, setTick] = useState(0);
   const load = () => {
     api.get("/platform/race/orgs").then(({ data }) => setOrgs(data)).catch((e) => { toast.error(formatApiError(e.response?.data?.detail)); setOrgs([]); });
     api.get("/platform/race/monitor").then(({ data }) => setMon(data)).catch(() => {});
@@ -105,21 +106,23 @@ export default function PlatformRace() {
       <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
         <div className="overflow-x-auto table-scroll">
           <table className="w-full text-sm">
-            <thead><tr className="border-b border-slate-200 bg-slate-50/70 text-left text-xs font-semibold uppercase tracking-wide text-slate-500"><th className="px-4 py-3">Organizzazione</th><th className="px-4 py-3">Event Race</th><th className="px-4 py-3">Eventi Race</th><th className="px-4 py-3">Iscrizioni confermate</th></tr></thead>
+            <thead><tr className="border-b border-slate-200 bg-slate-50/70 text-left text-xs font-semibold uppercase tracking-wide text-slate-500"><th className="px-4 py-3">Organizzazione</th><th className="px-4 py-3">Event Race</th><th className="px-4 py-3">Eventi Race</th><th className="px-4 py-3">Iscrizioni confermate</th><th className="px-4 py-3"><span className="sr-only">Azioni</span></th></tr></thead>
             <tbody>
-              {orgs === null && <tr><td colSpan={4} className="px-4 py-8 text-center text-slate-400">Caricamento…</td></tr>}
+              {orgs === null && <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-400">Caricamento…</td></tr>}
               {rows.map((o) => (
                 <tr key={o.org_id} className="border-b border-slate-100 last:border-0" data-testid={`platform-race-row-${o.org_id}`}>
                   <td className="px-4 py-3 font-medium text-slate-900">{o.nome}{o.tipo === "test" && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-500">Test</span>}</td>
                   <td className="px-4 py-3"><select value={val(o)} onChange={(e) => set(o, e.target.value)} aria-label={`Event Race per ${o.nome}`} data-testid={`platform-race-select-${o.org_id}`}
                     className={`h-9 rounded-lg border px-2 text-sm font-semibold ${o.active ? "border-[#ff5a3c]/40 bg-[#ff5a3c]/5 text-slate-900" : "border-slate-200 bg-white text-slate-600"}`}>{OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></td>
                   <td className="px-4 py-3 text-slate-700">{o.eventi}</td><td className="px-4 py-3 text-slate-700">{o.iscritti}</td>
+                  <td className="px-4 py-3 text-right"><button type="button" onClick={() => setReset(o)} className="whitespace-nowrap text-xs font-semibold text-red-600 underline" data-testid={`platform-race-reset-${o.org_id}`}>Reset Event Race</button></td>
                 </tr>))}
             </tbody>
           </table>
         </div>
       </div>
-      <SlugAdmin />
+      {reset && <ResetRaceDialog org={reset} onClose={() => setReset(null)} onDone={() => { setReset(null); resetRaceStatus(); setTick((t) => t + 1); load(); }} />}
+      <SlugAdmin key={tick} />
       <CommsAdmin />
     </div>
   );

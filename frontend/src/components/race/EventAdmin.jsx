@@ -63,7 +63,7 @@ export function EventActions({ e, slug, onChanged }) {
         <Item icon={Copy} testid="duplicate" onSelect={duplicate}>Duplica</Item>
         <DropdownMenuSeparator />
         <Item icon={e.archiviato ? ArchiveRestore : Archive} testid="archive" onSelect={() => archive(e.id, !e.archiviato, onChanged)}>{e.archiviato ? "Ripristina" : "Archivia"}</Item>
-        {!e.demo && <Item icon={Trash2} testid="delete" onSelect={() => setDel(true)}><span className="text-red-600">Elimina</span></Item>}
+        <Item icon={Trash2} testid="delete" onSelect={() => setDel(true)}><span className="text-red-600">Elimina evento</span></Item>
       </DropdownMenuContent>
     </DropdownMenu>
     {del && <DeleteEventDialog id={e.id} onClose={() => setDel(false)} onDone={() => { setDel(false); onChanged(); }} />}
@@ -83,10 +83,41 @@ export function DangerZone({ race, reload }) {
       <div className="flex flex-wrap gap-2">
         {race.stato !== "annullato" && race.stato !== "bozza" && <Btn variant="ghost" onClick={cancel} data-testid="race-cancel-event"><Ban className="h-4 w-4" />Annulla evento</Btn>}
         <Btn variant="ghost" onClick={() => archive(race.id, !race.archiviato, reload)} data-testid="race-archive-event">{race.archiviato ? <ArchiveRestore className="h-4 w-4" /> : <Archive className="h-4 w-4" />}{race.archiviato ? "Ripristina dall'archivio" : "Archivia"}</Btn>
-        {!race.demo && <Btn variant="danger" onClick={() => setDel(true)} data-testid="race-delete-event"><Trash2 className="h-4 w-4" />Elimina evento</Btn>}
+        <Btn variant="danger" onClick={() => setDel(true)} data-testid="race-delete-event"><Trash2 className="h-4 w-4" />Elimina evento</Btn>
       </div>
       {del && <DeleteEventDialog id={race.id} onClose={() => setDel(false)} onDone={() => navigate(rp("eventi"), { replace: true })} />}
     </Card>);
+}
+
+// Super Admin: reset completo di Event Race per un'organizzazione, con riepilogo e doppia conferma.
+export function ResetRaceDialog({ org, onClose, onDone }) {
+  const [info, setInfo] = useState(null); const [ok, setOk] = useState(false); const [nome, setNome] = useState(""); const [busy, setBusy] = useState(false);
+  useEffect(() => { api.get(`/platform/race/orgs/${org.org_id}/reset-info`).then(({ data }) => setInfo(data)).catch((e) => { err(e); onClose(); }); }, [org.org_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const match = info && nome.trim().toLowerCase() === (info.org || "").trim().toLowerCase();
+  const run = async () => { setBusy(true); try { const { data } = await api.post(`/platform/race/orgs/${org.org_id}/reset`, { nome, confermo: ok }); toast.success(`Event Race azzerato per ${info.org}${data.indirizzo_liberato ? ` · «${data.indirizzo_liberato}» è di nuovo disponibile` : ""}`); onDone(); } catch (e) { err(e); setBusy(false); } };
+  const n = (v, s, p) => `${v} ${v === 1 ? s : p}`;
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label="Reset Event Race" data-testid="race-reset-dialog">
+      <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-2xl bg-white p-6 sm:rounded-2xl">
+        <div className="flex items-start justify-between gap-3"><h2 className="font-display text-xl font-bold text-slate-900">Reset Event Race · {org.nome}</h2><button type="button" onClick={onClose} aria-label="Chiudi" className="rounded p-1 text-slate-500 hover:bg-slate-100" data-testid="race-reset-close"><X className="h-5 w-5" /></button></div>
+        {!info ? <p className="mt-4 text-sm text-slate-500">Verifica delle dipendenze in corso…</p> : !info.possibile ? <>
+          <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" data-testid="race-reset-blocked">{info.motivo}</p>
+          <div className="mt-5 flex justify-end"><Btn variant="ghost" onClick={onClose}>Ho capito</Btn></div></> : <>
+          <p className="mt-2 text-sm text-slate-500">Azzera la configurazione Event Race di questa organizzazione: al prossimo accesso ripartirà da «Scegli l'indirizzo della tua organizzazione». L'operazione non si può annullare.</p>
+          <div className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
+            <div data-testid="race-reset-removed"><p className="font-semibold text-red-700">Verrà eliminato</p><ul className="mt-1.5 list-disc space-y-1 pl-5 text-slate-600">
+              <li>Indirizzo: {info.indirizzo ? <b className="font-mono">/{info.indirizzo}</b> : "nessuno"} e {n(info.reindirizzamenti, "reindirizzamento", "reindirizzamenti")}</li>
+              <li>Identità digitale e homepage dell'organizzatore</li>
+              <li>{n(info.eventi.length, "evento Event Race", "eventi Event Race")} con siti, percorsi, quote e moduli</li>
+              <li>{n(info.prodotti, "prodotto", "prodotti")}, {n(info.comunicazioni, "comunicazione", "comunicazioni")}, {n(info.contatti, "contatto dimostrativo", "contatti dimostrativi")}</li></ul>
+              {info.eventi.length > 0 && <ul className="mt-2 space-y-1 text-xs text-slate-500" data-testid="race-reset-events">{info.eventi.map((e) => <li key={e.id}><b className="text-slate-700">{e.nome}</b>{e.demo ? " (dimostrativo)" : ""}: {e.esito}</li>)}</ul>}</div>
+            <div data-testid="race-reset-kept"><p className="font-semibold text-emerald-700">Resta conservato</p><ul className="mt-1.5 list-disc space-y-1 pl-5 text-slate-600">{info.conservati.map((r) => <li key={r}>{r}</li>)}</ul></div>
+          </div>
+          <label className="mt-4 flex cursor-pointer items-start gap-2 text-sm text-slate-700"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} className="mt-1 accent-[#ff5a3c]" data-testid="race-reset-check" /><span>Ho letto il riepilogo e voglio azzerare Event Race per questa organizzazione.</span></label>
+          <label className="mt-3 block text-sm font-semibold text-slate-700">Scrivi il nome dell'organizzazione per confermare: <span className="font-normal text-slate-500">{info.org}</span><input className={`${inputCls} mt-1.5`} value={nome} onChange={(e) => setNome(e.target.value)} autoComplete="off" data-testid="race-reset-name" /></label>
+          <div className="mt-5 flex flex-wrap justify-end gap-2"><Btn variant="ghost" onClick={onClose}>Annulla</Btn><Btn variant="danger" disabled={!ok || !match || busy} onClick={run} data-testid="race-reset-submit"><Trash2 className="h-4 w-4" />Reset Event Race</Btn></div></>}
+      </div>
+    </div>);
 }
 
 const STATO = { attivo: ["Attivo", "bg-emerald-50 text-emerald-700"], reindirizzamento: ["Reindirizzamento", "bg-sky-50 text-sky-700"], riservato: ["Riservato", "bg-amber-50 text-amber-800"], disponibile: ["Disponibile", "bg-slate-100 text-slate-600"], non_valido: ["Non valido", "bg-red-50 text-red-700"], "senza indirizzo": ["Senza indirizzo", "bg-slate-100 text-slate-500"] };
