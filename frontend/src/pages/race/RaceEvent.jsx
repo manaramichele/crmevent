@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Check, CalendarDays, MapPin, ExternalLink, AlertTriangle, SlidersHorizontal } from "lucide-react";
-import api from "@/lib/api";
+import { toast } from "sonner";
+import { Copy, ArrowLeft, ArrowRight, Check, CalendarDays, MapPin, ExternalLink, AlertTriangle, SlidersHorizontal } from "lucide-react";
+import api, { formatApiError } from "@/lib/api";
 import { useRaceEvent, longDate, eur } from "@/lib/race";
 import { Btn, Card, Pill, Meter, SaveState, DemoTag, Toggle } from "@/components/race/ui";
 import { EventInfo, EnrollSettings, CoursesEditor, PricesEditor } from "@/components/race/Editors";
@@ -27,6 +28,13 @@ function ModeSwitch({ race, patch }) {
 function Shell({ ctx, children, right }) {
   const navigate = useNavigate();
   const { race } = ctx;
+  const [dup, setDup] = useState(false);
+  const duplicate = async () => {
+    setDup(true);
+    try { const { data } = await api.post(`/race/events/${race.id}/duplicate`); toast.success("Evento duplicato: controlla date e quote prima di pubblicare"); navigate(`/race/eventi/${data.id}/guida`); }
+    catch (e) { toast.error(formatApiError(e.response?.data?.detail)); }
+    setDup(false);
+  };
   return (
     <div>
       <button onClick={() => navigate("/race/eventi")} className="mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-900" data-testid="race-back"><ArrowLeft className="h-4 w-4" />Tutti gli eventi</button>
@@ -35,7 +43,7 @@ function Shell({ ctx, children, right }) {
           <div className="flex flex-wrap items-center gap-2"><h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl" data-testid="race-event-title">{race.evento?.nome || "Nuovo evento"}</h1><Pill value={race.stato} />{race.demo && <DemoTag />}</div>
           <p className="mt-1 flex flex-wrap items-center gap-x-3 text-sm text-slate-500">{race.evento?.data_inizio && <span className="inline-flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5" />{longDate(race.evento.data_inizio)}</span>}{race.evento?.citta && <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{race.evento.citta}</span>}</p>
         </div>
-        <div className="flex items-center gap-3"><SaveState saving={ctx.saving} error={ctx.error} savedAt={ctx.savedAt} />{right}</div>
+        <div className="flex items-center gap-3"><SaveState saving={ctx.saving} error={ctx.error} savedAt={ctx.savedAt} /><Btn variant="ghost" onClick={duplicate} disabled={dup} data-testid="race-duplicate"><Copy className="h-4 w-4" />Duplica</Btn>{right}</div>
       </div>
       {children}
     </div>

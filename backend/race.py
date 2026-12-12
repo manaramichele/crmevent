@@ -12,6 +12,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 SERVICE = "race"
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$")
@@ -217,6 +218,10 @@ def build(db, deps: dict):
         await db.race_orders.create_index([("race_id", 1), ("stato", 1), ("hold_expires_at", 1)])
         await db.race_registrations.create_index([("org_id", 1), ("race_id", 1), ("created_at", -1)])
 
+    def _pkey(d: dict, fallback: str) -> str:
+        n = lambda v: re.sub(r"\s+", " ", unicodedata.normalize("NFKD", str(v or "")).encode("ascii", "ignore").decode().lower().strip())
+        return f"{n(d.get('nome'))}|{n(d.get('cognome'))}|{d.get('data_nascita') or n(d.get('email')) or n(fallback)}"
+
     # ---------------- contatori atomici ----------------
     async def _reserve(key: str, n: int, cap: Optional[int]) -> bool:
         await db.race_counters.update_one({"_id": key}, {"$setOnInsert": {"used": 0}}, upsert=True)
@@ -231,6 +236,7 @@ def build(db, deps: dict):
         return {c["_id"][len(pre):]: max(0, c.get("used", 0)) async for c in db.race_counters.find({"_id": {"$regex": "^" + re.escape(pre)}})}
 
     async def _free_order(o: dict):
+        await db.race_locks.delete_many({"order_id": o["id"]})
         for key, n in (o.get("riserve") or {}).items():
             await _release(f"{o['race_id']}|{key}", n)
 
@@ -368,6 +374,24 @@ def build(db, deps: dict):
              "created_at": _iso(), "updated_at": _iso(), "created_by": user.get("email")}
         await db.race_events.insert_one({**x})
         await audit(user, "race_event_created", org_id=org, detail=ev["nome"])
+        return await _full(x)
+
+    @r.post("/race/events/{rid}/duplicate")
+    async def duplicate_event(rid: str, user: dict = Depends(editor)):
+        src = await _race(user, rid)
+        old = await _event(user["org_id"], src["event_id"])
+        ev = {**{k: old.get(k) for k in EVENT_FIELDS if old.get(k) is not None}, "id": uuid.uuid4().hex, "org_id": user["org_id"],
+              "nome": f"{old.get('nome') or 'Evento'} (copia)", "stato": "pianificato", "nazione": old.get("nazione") or "Italia", "origine": "race",
+              "created_at": _iso(), "updated_at": _iso()}
+        await db.events.insert_one({**ev})
+        base = _slug(ev["nome"])
+        slug = base
+        while await db.race_events.find_one({"slug": slug}, {"_id": 1}):
+            slug = f"{base}-{secrets.token_hex(2)}"
+        x = {**{k: v for k, v in src.items() if k not in ("demo", "pubblicato_at")}, "id": _id(), "event_id": ev["id"], "slug": slug, "stato": "bozza",
+             "created_at": _iso(), "updated_at": _iso(), "created_by": user.get("email")}
+        await db.race_events.insert_one({**x})
+        await audit(user, "race_event_duplicated", org_id=user["org_id"], detail=ev["nome"])
         return await _full(x)
 
     @r.get("/race/events/{rid}")
@@ -538,6 +562,7 @@ def build(db, deps: dict):
                                                               {"$set": {"stato": "annullata", "motivo": "annullata dall'organizzatore", "annullata_at": _iso(), "annullata_da": user.get("email")}})
         if not reg:
             raise HTTPException(status_code=404, detail="Iscrizione non trovata o già annullata")
+        await db.race_locks.delete_one({"_id": f"{reg['race_id']}|{_pkey(reg.get('dati') or reg, reg.get('email') or '')}"})
         await _release(f"{reg['race_id']}|event", 1)
         await _release(f"{reg['race_id']}|course|{reg['percorso_id']}", 1)
         await db.race_orders.update_one({"id": reg["order_id"]}, {"$inc": {"riserve.event": -1, f"riserve.course|{reg['percorso_id']}": -1},
@@ -628,8 +653,8 @@ def build(db, deps: dict):
                 f"<p style='margin:20px 0'><a href='{app_url}/iscrizioni/ordine/{o['token']}' style='background:#0ea5a4;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none'>Vedi la tua iscrizione</a></p>"
                 f"<p style='font-size:12px;color:#94a3b8'>Iscrizioni gestite con CRMEvent Race</p></div>")
         try:
-            await send_email(to=to, subject=f"Iscrizione confermata – {ev.get('nome')}", html=html)
-            await db.race_orders.update_one({"id": o["id"]}, {"$push": {"storico": {"at": _iso(), "azione": "Email di conferma inviata"}}})
+            mid = await send_email(to=to, subject=f"Iscrizione confermata – {ev.get('nome')}", html=html)
+            await db.race_orders.update_one({"id": o["id"]}, {"$push": {"storico": {"at": _iso(), "azione": "Email di conferma inviata" if mid else "Email di conferma non spedita (indirizzo di prova)"}}})
         except Exception as e:  # la conferma resta valida anche se l'email non parte
             log.warning("race confirm mail failed: %s", e)
 
@@ -700,6 +725,22 @@ def build(db, deps: dict):
             raise HTTPException(status_code=422, detail=f"Puoi iscrivere al massimo {isc.get('max_per_ordine') or 10} persone per volta")
         if minors and not body.consents.get("minori"):
             raise HTTPException(status_code=422, detail="Per i partecipanti minorenni serve la dichiarazione del genitore o tutore")
+        keys = [_pkey(pp["dati"], buyer["email"]) for pp in people]
+        twice = next((pp for pp, k in zip(people, keys) if keys.count(k) > 1), None)
+        if twice:
+            raise HTTPException(status_code=422, detail=f"{twice['dati']['nome']} {twice['dati']['cognome']} compare due volte in questa iscrizione")
+        oid, locked = uuid.uuid4().hex, []
+        for pp, k in zip(people, keys):
+            try:
+                await db.race_locks.insert_one({"_id": f"{x['id']}|{k}", "race_id": x["id"], "order_id": oid, "at": _iso()})
+                locked.append(k)
+            except DuplicateKeyError:
+                await db.race_locks.delete_many({"order_id": oid})
+                other = await db.race_orders.find_one({"id": (await db.race_locks.find_one({"_id": f"{x['id']}|{k}"}) or {}).get("order_id")}, {"_id": 0})
+                if other and other["stato"] == "in_attesa" and other["buyer"]["email"].lower() == buyer["email"].lower() and sorted(other.get("chiavi") or []) == sorted(keys):
+                    return {"token": other["token"], "stato": other["stato"], "totale": other["totale"], "da_pagare": other["totale"] > 0, "ripreso": True}
+                raise HTTPException(status_code=409, detail=f"{pp['dati']['nome']} {pp['dati']['cognome']} risulta già iscritto a questo evento"
+                                    + (" con un pagamento ancora in corso" if other and other["stato"] == "in_attesa" else ""))
         need["event"] = n
         caps = {"event": isc.get("max_totale"), **{f"course|{pid}": pp.get("max") for pid, pp in percorsi.items()}}
         done = []
@@ -707,12 +748,12 @@ def build(db, deps: dict):
             if not await _reserve(f"{x['id']}|{key}", qty, caps.get(key)):
                 for k2, q2 in done:
                     await _release(f"{x['id']}|{k2}", q2)
+                await db.race_locks.delete_many({"order_id": oid})
                 raise HTTPException(status_code=409, detail="Posti esauriti: non ci sono abbastanza posti disponibili per questa iscrizione")
             done.append((key, qty))
         totale = round(totale, 2)
         seq = (await db.race_counters.find_one_and_update({"_id": f"{x['id']}|seq"}, {"$inc": {"used": n}}, upsert=True, return_document=ReturnDocument.AFTER))["used"] - n
-        oid = uuid.uuid4().hex
-        o = {"id": oid, "org_id": x["org_id"], "race_id": x["id"], "numero": f"{x['slug'][:3].upper()}-{secrets.token_hex(3).upper()}", "token": secrets.token_urlsafe(24),
+        o = {"id": oid, "chiavi": keys, "org_id": x["org_id"], "race_id": x["id"], "numero": f"{x['slug'][:3].upper()}-{secrets.token_hex(3).upper()}", "token": secrets.token_urlsafe(24),
              "buyer": buyer, "gruppo": (body.gruppo or "").strip() or None if isc.get("gruppi") else None, "righe": lines, "partecipanti": n, "totale": totale, "valuta": "EUR",
              "stato": "in_attesa", "simulato": totale > 0, "riserve": need,
              "pagamento": {"stato": "in_attesa" if totale > 0 else "non_dovuto", "metodo": None, "provider": None, "provider_ref": None, "commissione": None,
