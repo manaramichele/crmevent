@@ -55,8 +55,14 @@ def clean(v, key: str = "", depth: int = 0):
 
 class IdentityIn(BaseModel):
     slug: Optional[str] = Field(default=None, max_length=50)
+    vecchio: str = Field(default="reindirizza", pattern="^(reindirizza|libera)$")
     home_attiva: Optional[bool] = None
     dati: dict = {}
+
+
+class ReleaseIn(BaseModel):
+    org_id: str
+    old: str = Field(min_length=1, max_length=50)
 
 
 class SiteIn(BaseModel):
@@ -87,9 +93,28 @@ def build(db, ctx: dict):
             return "Usa da 3 a 50 caratteri: lettere minuscole, numeri e trattini (non all'inizio o alla fine)"
         if name in RESERVED_ORG and not (name == "demo" and org.get("is_demo_official")):
             return "Questo indirizzo è riservato alla piattaforma: scegline un altro"
-        if await db.organizations.find_one({"sito.slug": name, "id": {"$ne": org["id"]}}, {"_id": 1}) or await db.race_slug_history.find_one({"kind": "org", "old": name, "annullato": {"$ne": True}, "org_id": {"$ne": org["id"]}}, {"_id": 1}):
+        if await db.organizations.find_one({"sito.slug": name, "id": {"$ne": org["id"]}}, {"_id": 1}):
             return "Questo indirizzo è già utilizzato da un'altra organizzazione"
+        if await db.race_slug_history.find_one({"kind": "org", "old": name, "annullato": {"$ne": True}, "org_id": {"$ne": org["id"]}}, {"_id": 1}):
+            return "Questo indirizzo è già stato usato da un'altra organizzazione ed è ancora attivo come reindirizzamento: può liberarlo l'assistenza CRMEvent"
         return None
+
+    async def set_org_slug(o: dict, new: str, vecchio: str, by: dict, is_sa: bool = False) -> None:
+        """Cambia l'indirizzo: il precedente resta come reindirizzamento; solo il Super Admin lo libera subito, l'organizzatore ne chiede la liberazione."""
+        old = (o.get("sito") or {}).get("slug")
+        why = await org_slug_problem(new, o)
+        if why:
+            raise HTTPException(status_code=409 if "già" in why else 422, detail=why)
+        try:
+            await db.organizations.update_one({"id": o["id"]}, {"$set": {"sito.slug": new, "sito.slug_at": _iso(), **({} if old else {"sito.slug_creato_at": _iso()})}})
+        except DuplicateKeyError:
+            raise HTTPException(status_code=409, detail="Questo indirizzo è già utilizzato da un'altra organizzazione")
+        if old:
+            free = vecchio == "libera" and is_sa
+            await db.race_slug_history.update_one({"kind": "org", "old": old, "org_id": o["id"]}, {"$set": {"at": _iso(), "annullato": free, "richiesta_liberazione": vecchio == "libera" and not is_sa,
+                                                                                                         **({"liberato_at": _iso(), "liberato_da": by.get("email")} if free else {})}}, upsert=True)
+        await db.race_slug_history.update_many({"kind": "org", "old": new, "org_id": o["id"]}, {"$set": {"annullato": True, "richiesta_liberazione": False}})
+        await audit(by, "race_slug_changed", org_id=o["id"], org_name=o.get("nome"), detail=f"{old or '—'} → {new}" + (" · vecchio indirizzo liberato" if old and vecchio == "libera" and is_sa else " · richiesta di liberazione del vecchio indirizzo" if old and vecchio == "libera" else ""))
 
     async def event_slug_problem(name: str, org_id: str, rid: Optional[str]) -> Optional[str]:
         if not SLUG_RX.fullmatch(name) or "--" in name:
@@ -114,9 +139,13 @@ def build(db, ctx: dict):
         why = await org_slug_problem(name, await _org(user["org_id"])) if kind == "org" else await event_slug_problem(name, user["org_id"], rid)
         return {"name": name, "available": why is None, "reason": why}
 
+    async def identity_full(org_id: str) -> dict:
+        prev = [{"old": h["old"], "richiesta_liberazione": bool(h.get("richiesta_liberazione"))} async for h in db.race_slug_history.find({"kind": "org", "org_id": org_id, "annullato": {"$ne": True}}, {"_id": 0}).sort("at", -1)]
+        return {**identity(await _org(org_id)), "base_url": app_url, "precedenti": prev}
+
     @r.get("/race/identity")
     async def identity_get(user: dict = Depends(editor)):
-        return {**identity(await _org(user["org_id"])), "base_url": app_url}
+        return await identity_full(user["org_id"])
 
     @r.put("/race/identity")
     async def identity_put(body: IdentityIn, user: dict = Depends(editor)):
@@ -131,14 +160,11 @@ def build(db, ctx: dict):
         if body.slug is not None:
             new = body.slug.strip().lower()
             if new != (old or ""):
-                why = await org_slug_problem(new, o)
-                if why:
-                    raise HTTPException(status_code=409 if "già" in why else 422, detail=why)
-                upd["sito.slug"] = new
-                if old:
-                    await db.race_slug_history.update_one({"kind": "org", "old": old, "org_id": o["id"]}, {"$set": {"at": _iso(), "annullato": False}}, upsert=True)
-                await db.race_slug_history.update_many({"kind": "org", "old": new, "org_id": o["id"]}, {"$set": {"annullato": True}})
-        if (upd.get("sito.home_attiva") or (o.get("sito") or {}).get("home_attiva")) and not (upd.get("sito.slug") or old):
+                if (upd.get("sito.home_attiva") or (o.get("sito") or {}).get("home_attiva")) and not new:
+                    raise HTTPException(status_code=422, detail="Scegli l'indirizzo della tua organizzazione prima di attivare la homepage")
+                await set_org_slug(o, new, body.vecchio, user, user.get("role") == "superadmin")
+                old = new
+        if (upd.get("sito.home_attiva") or (o.get("sito") or {}).get("home_attiva")) and not old:
             raise HTTPException(status_code=422, detail="Scegli l'indirizzo della tua organizzazione prima di attivare la homepage")
         if upd:
             try:
@@ -146,7 +172,7 @@ def build(db, ctx: dict):
             except DuplicateKeyError:
                 raise HTTPException(status_code=409, detail="Questo indirizzo è già utilizzato da un'altra organizzazione")
             await audit(user, "race_identity_updated", org_id=o["id"])
-        return {**identity(await _org(o["id"])), "base_url": app_url}
+        return await identity_full(o["id"])
 
     # ---------------- sito evento ----------------
     def default_content(x: dict, ev: dict) -> dict:
@@ -395,6 +421,59 @@ def build(db, ctx: dict):
             rows.append({"id": x["id"], "org": o.get("nome"), "evento": (await get_event(x["org_id"], x["event_id"])).get("nome"), "url": site_url(o, x), "stato": x["sito"].get("stato"),
                          "sospeso_admin": bool(x["sito"].get("sospeso_admin")), "updated_at": x["sito"].get("updated_at")})
         return {"organizzazioni_con_home": sum(1 for o in names.values() if (o.get("sito") or {}).get("home_attiva")), "creati": len(rows), "pubblicati": sum(1 for s in rows if s["stato"] == "pubblicato" and not s["sospeso_admin"]), "siti": rows}
+
+    # ---------------- Super Admin: gestione indirizzi ----------------
+    async def slug_owner(name: str) -> dict:
+        o = await db.organizations.find_one({"sito.slug": name}, {"_id": 0, "id": 1, "nome": 1})
+        if o:
+            return {"name": name, "stato": "attivo", "org_id": o["id"], "org": o.get("nome"), "destinazione": f"/{name}"}
+        h = await db.race_slug_history.find_one({"kind": "org", "old": name, "annullato": {"$ne": True}}, {"_id": 0})
+        if h:
+            o = await _org(h["org_id"])
+            return {"name": name, "stato": "reindirizzamento", "org_id": h["org_id"], "org": o.get("nome"), "destinazione": f"/{(o.get('sito') or {}).get('slug') or ''}", "dal": h.get("at")}
+        if name in RESERVED_ORG:
+            return {"name": name, "stato": "riservato", "org_id": None, "org": "Piattaforma CRMEvent", "destinazione": None}
+        ok = bool(SLUG_RX.fullmatch(name)) and "--" not in name
+        return {"name": name, "stato": "disponibile" if ok else "non_valido", "org_id": None, "org": None, "destinazione": None}
+
+    @r.get("/platform/race/slugs")
+    async def sa_slugs(admin: dict = Depends(sa)):
+        hist = {}
+        async for h in db.race_slug_history.find({"kind": "org"}, {"_id": 0}).sort("at", -1):
+            hist.setdefault(h["org_id"], []).append({"old": h["old"], "stato": "disponibile" if h.get("annullato") else "reindirizzamento", "at": h.get("at"), "richiesta_liberazione": bool(h.get("richiesta_liberazione")) and not h.get("annullato"),
+                                                     "liberato_at": h.get("liberato_at"), "liberato_da": h.get("liberato_da")})
+        rows = []
+        async for o in db.organizations.find({"$or": [{"sito.slug": {"$type": "string"}}, {"id": {"$in": list(hist)}}]}, {"_id": 0, "id": 1, "nome": 1, "sito": 1}).sort("nome", 1):
+            s = o.get("sito") or {}
+            rows.append({"org_id": o["id"], "org": o.get("nome"), "slug": s.get("slug") or None, "stato": "attivo" if s.get("slug") else "senza indirizzo", "home_attiva": bool(s.get("home_attiva")),
+                         "url": f"{app_url}/{s['slug']}" if s.get("slug") else None, "assegnato_at": s.get("slug_creato_at") or s.get("slug_at"), "updated_at": s.get("slug_at"), "precedenti": hist.get(o["id"], [])})
+        return {"indirizzi": rows, "richieste": sum(1 for r_ in rows for p in r_["precedenti"] if p["richiesta_liberazione"])}
+
+    @r.get("/platform/race/slugs/check")
+    async def sa_slug_check(name: str, admin: dict = Depends(sa)):
+        return await slug_owner(name.strip().lower())
+
+    @r.put("/platform/race/slugs/orgs/{org_id}")
+    async def sa_slug_set(org_id: str, body: IdentityIn, admin: dict = Depends(sa)):
+        o = await _org(org_id)
+        if not o or not body.slug:
+            raise HTTPException(status_code=404 if not o else 422, detail="Organizzazione non trovata" if not o else "Indica il nuovo indirizzo")
+        new = body.slug.strip().lower()
+        if new != ((o.get("sito") or {}).get("slug") or ""):
+            await set_org_slug(o, new, body.vecchio, admin, True)
+        return await slug_owner(new)
+
+    @r.post("/platform/race/slugs/release")
+    async def sa_slug_release(body: ReleaseIn, admin: dict = Depends(sa)):
+        """Libera un indirizzo precedente (elimina il reindirizzamento). Un indirizzo attivo non si libera: va prima cambiato."""
+        name = body.old.strip().lower()
+        if await db.organizations.find_one({"sito.slug": name}, {"_id": 1}):
+            raise HTTPException(status_code=409, detail="Questo indirizzo è attivo: prima assegna un nuovo indirizzo all'organizzazione")
+        res = await db.race_slug_history.update_one({"kind": "org", "old": name, "org_id": body.org_id, "annullato": {"$ne": True}}, {"$set": {"annullato": True, "richiesta_liberazione": False, "liberato_at": _iso(), "liberato_da": admin.get("email")}})
+        if not res.matched_count:
+            raise HTTPException(status_code=404, detail="Reindirizzamento non trovato")
+        await audit(admin, "race_slug_released", org_id=body.org_id, detail=name)
+        return await slug_owner(name)
 
     @r.put("/platform/race/sites/{rid}")
     async def sa_site_suspend(rid: str, body: AdminSiteIn, admin: dict = Depends(sa)):

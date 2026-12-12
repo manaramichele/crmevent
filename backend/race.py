@@ -182,6 +182,10 @@ class StatoIn(BaseModel):
     stato: str
 
 
+class ArchiveIn(BaseModel):
+    archiviato: bool
+
+
 class ServiceIn(BaseModel):
     active: bool
     race_only: bool = False
@@ -454,8 +458,76 @@ def build(db, deps: dict):
         out = []
         for x in await db.race_events.find({"org_id": user["org_id"]}, {"_id": 0}).sort("created_at", -1).to_list(500):
             f = await _full(x)
-            out.append({k: f[k] for k in ("id", "event_id", "slug", "stato", "mode", "evento", "paid", "public_url", "disponibilita", "conteggi", "demo") if k in f})
+            out.append({**{k: f[k] for k in ("id", "event_id", "slug", "stato", "mode", "evento", "paid", "public_url", "disponibilita", "conteggi", "demo", "site_slug", "iscrizioni") if k in f},
+                        "archiviato": bool(x.get("archiviato")), "sito_stato": None if (x.get("sito") or {}).get("sospeso_admin") else (x.get("sito") or {}).get("stato")})
         return out
+
+    # ---------------- archivio ed eliminazione ----------------
+    @r.post("/race/events/{rid}/archive")
+    async def archive_event(rid: str, body: ArchiveIn, user: dict = Depends(editor)):
+        """Archiviare chiude le iscrizioni e toglie il sito dal pubblico; iscritti, ordini e comunicazioni restano. Il ripristino riporta l'evento nell'elenco operativo."""
+        x = await _race(user, rid)
+        upd = {"archiviato": body.archiviato, "updated_at": _iso(), **({"archiviato_at": _iso(), "archiviato_da": user.get("email")} if body.archiviato else {})}
+        if body.archiviato and x.get("stato") == "pubblicato":
+            upd["stato"] = "chiuso"
+        if body.archiviato and (x.get("sito") or {}).get("stato") == "pubblicato":
+            upd["sito.stato"] = "archiviato"
+        await db.race_events.update_one({"id": rid}, {"$set": upd})
+        await audit(user, "race_event_archived" if body.archiviato else "race_event_restored", org_id=user["org_id"], detail=f"{(await _event(user['org_id'], x['event_id'])).get('nome')} · {x['slug']}")
+        return {"ok": True, "archiviato": body.archiviato}
+
+    async def _delete_info(x: dict) -> dict:
+        regs, orders = await db.race_registrations.count_documents({"race_id": x["id"]}), await db.race_orders.count_documents({"race_id": x["id"]})
+        ev = await _event(x["org_id"], x["event_id"])
+        crm = []
+        if ev:
+            for c in sorted(await db.list_collection_names()):
+                if not (c.startswith("race_") or c.startswith("system.") or c in ("events", "audit_logs")) and await db[c].find_one({"event_id": ev["id"]}, {"_id": 1}):
+                    crm.append(c)
+        shared = bool(ev) and (ev.get("origine") != "race" or bool(crm))
+        why = "L'evento dimostrativo non può essere eliminato" if x.get("demo") else None
+        if not why and (regs or orders):
+            why = f"Questo evento ha {regs} iscrizioni e {orders} ordini: per conservare lo storico di partecipanti, pagamenti e comunicazioni non può essere eliminato. Puoi chiudere le iscrizioni, annullarlo, sospendere il sito o archiviarlo."
+        return {"nome": ev.get("nome") or x["slug"], "eliminabile": why is None, "motivo": why, "iscrizioni": regs, "ordini": orders, "condiviso": shared, "creato_in_race": ev.get("origine") == "race", "dati_crmevent": len(crm),
+                "rimossi": ["Configurazione Event Race, percorsi e quote", "Modulo di iscrizione", "Sito web dell'evento, sponsor del sito e indirizzo (con i reindirizzamenti)", "Prodotti e servizi dell'evento", "Comunicazioni in bozza o programmate", "Immagini e documenti usati solo da questo evento"],
+                "conservati": ["Archivio partecipanti dell'organizzazione", "Immagini, documenti e sponsor usati anche altrove"] + (["L'evento in CRMEvent con staff e volontari, sponsor e partner, attività, ospitalità, percorsi, documenti e informazioni operative"] if shared else [])}
+
+    @r.get("/race/events/{rid}/delete-info")
+    async def delete_info(rid: str, user: dict = Depends(editor)):
+        return await _delete_info(await _race(user, rid))
+
+    @r.delete("/race/events/{rid}")
+    async def delete_event(rid: str, modo: str = "race", user: dict = Depends(editor)):
+        """modo=race: rimuove solo la parte Event Race (l'evento resta in CRMEvent). modo=tutto: elimina anche l'evento, solo se creato da Event Race e senza dati CRMEvent."""
+        x = await _race(user, rid)
+        info = await _delete_info(x)
+        if x.get("demo"):
+            raise HTTPException(status_code=403, detail=info["motivo"])
+        if not info["eliminabile"]:
+            raise HTTPException(status_code=409, detail=info["motivo"])
+        if modo not in ("race", "tutto") or (modo == "tutto" and info["condiviso"]):
+            raise HTTPException(status_code=409, detail="Questo evento è usato anche in CRMEvent: puoi solo rimuoverlo da Event Race")
+        org = user["org_id"]
+        keep = [d async for d in db.race_events.find({"org_id": org, "id": {"$ne": rid}}, {"_id": 0})] + [await db.organizations.find_one({"id": org}, {"_id": 0})]
+        keep += [d async for d in db.events.find({"org_id": org, **({"id": {"$ne": x["event_id"]}} if modo == "tutto" else {})}, {"_id": 0})]
+        keep += [d async for d in db.race_products.find({"org_id": org, "race_id": {"$ne": rid}}, {"_id": 0})] + [d async for d in db.sponsors.find({"org_id": org}, {"_id": 0})]
+        mine = [x] + [d async for d in db.race_products.find({"race_id": rid}, {"_id": 0})] + ([await _event(org, x["event_id"])] if modo == "tutto" else [])
+        rx, others = re.compile(r"/api/files/(?:public/)?([A-Za-z0-9_\-]{8,})"), str(keep)
+        files = sorted({t for t in rx.findall(str(mine)) if t not in others})
+        if files:  # i file restano nello spazio di archiviazione ma non sono più raggiungibili
+            await db.files.update_many({"org_id": org, "$or": [{"id": {"$in": files}}, {"public_token": {"$in": files}}]}, {"$set": {"is_deleted": True, "deleted_at": _iso()}})
+        await db.race_products.delete_many({"race_id": rid})
+        await db.race_messages.delete_many({"org_id": org, "race_id": rid})
+        await db.race_message_log.delete_many({"org_id": org, "race_id": rid})
+        await db.race_locks.delete_many({"_id": {"$regex": f"^{re.escape(rid)}\\|"}})
+        await db.race_counters.delete_many({"_id": {"$regex": f"^{re.escape(rid)}"}})
+        await db.race_slug_history.delete_many({"kind": "evento", "org_id": org, "race_id": rid})
+        await db.race_brevo_map.update_many({"org_id": org, "kind": "evento", "ref": rid}, {"$set": {"evento_eliminato_at": _iso()}})
+        await db.race_events.delete_one({"org_id": org, "id": rid})
+        if modo == "tutto":
+            await db.events.delete_one({"org_id": org, "id": x["event_id"], "origine": "race"})
+        await audit(user, "race_event_deleted" if modo == "tutto" else "race_event_removed", org_id=org, detail=f"{info['nome']} · {x['slug']} · {len(files)} file rimossi")
+        return {"ok": True, "modo": modo, "file_rimossi": len(files)}
 
     @r.get("/race/linkable-events")
     async def linkable(user: dict = Depends(editor)):
@@ -654,8 +726,10 @@ def build(db, deps: dict):
     @r.post("/race/events/{rid}/stato")
     async def set_stato(rid: str, body: StatoIn, user: dict = Depends(editor)):
         x = await _race(user, rid)
-        if body.stato not in ("bozza", "pubblicato", "chiuso"):
+        if body.stato not in ("bozza", "pubblicato", "chiuso", "annullato"):
             raise HTTPException(status_code=422, detail="Stato non valido")
+        if x.get("archiviato") and body.stato == "pubblicato":
+            raise HTTPException(status_code=409, detail="L'evento è archiviato: ripristinalo prima di riaprire le iscrizioni")
         if body.stato == "pubblicato":
             errs = _publish_errors(x, await _event(user["org_id"], x["event_id"]))
             if PAY == "off" and _paid(x):

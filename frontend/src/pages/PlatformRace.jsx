@@ -1,4 +1,5 @@
 import { CommsAdmin } from "@/components/race/Comms";
+import { SlugAdmin } from "@/components/race/EventAdmin";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Flag, Search, ExternalLink } from "lucide-react";
@@ -118,6 +119,7 @@ export default function PlatformRace() {
           </table>
         </div>
       </div>
+      <SlugAdmin />
       <CommsAdmin />
     </div>
   );
