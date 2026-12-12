@@ -33,6 +33,11 @@ def build(db, deps):
             await db[c].create_index([("org_id", 1), ("event_id", 1)])
         for t in controlroom_ops.ENSURE:
             await t()
+        # Visibilità per organizzazione: resta visibile dove il modulo è già operativo, nascosto altrove. Nessun dato o acquisto viene toccato.
+        on = set(await db.controlroom_purchases.distinct("org_id", {"status": "active"}))
+        async for o in db.organizations.find({"controlroom_menu": {"$exists": False}}, {"_id": 0, "id": 1, "modules_disabled": 1}):
+            await db.organizations.update_one({"id": o["id"], "controlroom_menu": {"$exists": False}}, {"$set": {"controlroom_menu": {
+                "visible": o["id"] in on and "controlroom" not in (o.get("modules_disabled") or []), "updated_at": _now(), "updated_by": "Impostazione iniziale"}}})
         await db.marketplace_services.update_one({"key": SERVICE_KEY}, {"$setOnInsert": {
             "id": uuid.uuid4().hex, "key": SERVICE_KEY, "name": "Control Room", "activation": "controlroom", "billing_method": "stripe", "category": "Logistica",
             "description": "Centrale operativa digitale per coordinare volontari, postazioni, mezzi di soccorso e interventi durante la manifestazione.",
@@ -40,8 +45,16 @@ def build(db, deps):
             "tech_ready": True, "visible": True, "created_at": _now()}}, upsert=True)
         await db.marketplace_services.update_one({"key": SERVICE_KEY}, {"$set": {"price": PRICE_NET, "price_type": "per_event"}})
 
+    async def visible(org_id: Optional[str]) -> bool:
+        """Solo il Super Admin rende visibile Control Room a un'organizzazione; senza scelta esplicita resta nascosto."""
+        return bool(org_id and await db.organizations.find_one({"id": org_id, "controlroom_menu.visible": True}, {"_id": 1}))
+
+    async def require_visible(org_id: Optional[str]):
+        if not await visible(org_id):
+            raise HTTPException(status_code=403, detail="Control Room non è disponibile per questa organizzazione")
+
     async def is_active(org_id: str, event_id: str) -> bool:
-        if await db.organizations.find_one({"id": org_id, "modules_disabled": "controlroom"}, {"_id": 1}):
+        if not await visible(org_id) or await db.organizations.find_one({"id": org_id, "modules_disabled": "controlroom"}, {"_id": 1}):
             return False
         return bool(await db.controlroom_purchases.find_one({"org_id": org_id, "event_id": event_id, "status": "active"}, {"_id": 1}))
 
@@ -57,6 +70,7 @@ def build(db, deps):
         org = user.get("org_id")
         if not org:
             raise HTTPException(status_code=403, detail="Nessuna organizzazione attiva")
+        await require_visible(org)
         evs = await db.events.find({"org_id": org}, {"_id": 0, "id": 1, "nome": 1, "data_inizio": 1, "citta": 1}).sort("data_inizio", -1).to_list(500)
         act = {p["event_id"]: p for p in await db.controlroom_purchases.find({"org_id": org, "status": {"$in": ["active", "pending"]}}, {"_id": 0}).to_list(1000)}
         off = bool(await db.organizations.find_one({"id": org, "modules_disabled": "controlroom"}, {"_id": 1}))
@@ -65,6 +79,7 @@ def build(db, deps):
 
     @r.get("/controlroom/events/{eid}/status")
     async def status(eid: str, user: dict = Depends(member)):
+        await require_visible(user.get("org_id"))
         ev = await db.events.find_one({"id": eid, "org_id": user.get("org_id")}, {"_id": 0, "id": 1, "nome": 1})
         if not ev:
             raise HTTPException(status_code=404, detail="Evento non trovato")
@@ -73,6 +88,7 @@ def build(db, deps):
 
     @r.post("/controlroom/events/{eid}/checkout")
     async def checkout(eid: str, body: CheckoutIn, user: dict = Depends(admin)):
+        await require_visible(user.get("org_id"))
         org = await db.organizations.find_one({"id": user["org_id"]}, {"_id": 0})
         ev = await db.events.find_one({"id": eid, "org_id": org["id"]}, {"_id": 0, "id": 1, "nome": 1})
         if not ev:
@@ -159,4 +175,4 @@ def build(db, deps):
 
     controlroom_ops.attach(r, db, deps, require_active)
 
-    return {"router": r, "ensure": ensure, "handle_webhook": handle_webhook, "on_refund": on_refund, "require_active": require_active}
+    return {"router": r, "ensure": ensure, "handle_webhook": handle_webhook, "on_refund": on_refund, "require_active": require_active, "visible": visible}

@@ -20,12 +20,16 @@ export function useRaceStatus(user, actingOrgId, pathname = "") {
   }, [key, pathname]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const h = () => { cache = { ...cache, at: 0 }; if (cache.key === key && cache.data) cache = { ...cache, data: { ...cache.data, race_only: true } }; bump((n) => n + 1); };
-    window.addEventListener("crmevent:race-only", h);
-    return () => window.removeEventListener("crmevent:race-only", h);
+    const r = () => bump((n) => n + 1);
+    window.addEventListener("crmevent:race-only", h); window.addEventListener("crmevent:race-status", r);
+    return () => { window.removeEventListener("crmevent:race-only", h); window.removeEventListener("crmevent:race-status", r); };
   }, [key]);
   return cache.key === key ? cache.data : null;
 }
 export const resetRaceStatus = () => { cache = { key: null, data: null, at: 0 }; };
+export const patchRaceStatus = (p) => { if (cache.data) { cache = { ...cache, data: { ...cache.data, ...p } }; window.dispatchEvent(new Event("crmevent:race-status")); } };
+// Indirizzi dello spazio Event Race dell'organizzazione attiva: /{slug} e /{slug}/gestione/...; senza slug resta /race (procedura guidata).
+export const rp = (sub = "", st = cache.data) => (st?.slug ? (sub ? `/${st.slug}/gestione/${sub}` : `/${st.slug}`) : (sub ? `/race/${sub}` : "/race"));
 
 export const rid = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, "0")).join("");
 export const eur = (n) => (Number(n) === 0 ? "Gratis" : new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" }).format(Number(n || 0)));

@@ -20,6 +20,7 @@ function Cell({ m, k }) {
   return (
     <td className="px-3 py-2 align-top">
       <span className={`inline-block text-[11px] font-semibold rounded-full px-2 py-0.5 ${badge}`}>{m.disabled ? "Disattivato" : m.active ? "Attivo" : "Non attivo"}</span>
+      {k === "controlroom" && <span className={`ml-1 inline-block text-[11px] font-semibold rounded-full px-2 py-0.5 ${m.visible ? "bg-sky-50 text-sky-700" : "bg-slate-100 text-slate-500"}`} data-testid="modules-admin-cr-visibility">{m.visible ? "Visibile" : "Nascosto"}</span>}
       <div className="text-xs text-slate-500 mt-1">{detail}</div>
       {m.expires_at && <div className="text-[11px] text-amber-700">scad. {new Date(m.expires_at).toLocaleDateString("it-IT")}</div>}
     </td>
@@ -41,7 +42,7 @@ function OrgTable({ rows, onOpen, race = {} }) {
       </div>
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white table-scroll">
         <table className="w-full text-sm min-w-[760px]" data-testid="modules-admin-table">
-          <thead className="bg-slate-50 text-xs text-slate-500 text-left"><tr><th className="px-3 py-2">Organizzazione</th><th className="px-3 py-2">Piano</th>{MODS.map(([k, l]) => <th key={k} className="px-3 py-2">{l}</th>)}<th className="px-3 py-2">Event Race <span className="text-[#ff5a3c]">Beta</span></th><th /></tr></thead>
+          <thead className="bg-slate-50 text-xs text-slate-500 text-left"><tr><th className="px-3 py-2">Organizzazione</th><th className="px-3 py-2">Piano</th>{MODS.map(([k, l]) => <th key={k} className="px-3 py-2">{l}</th>)}<th className="px-3 py-2">Event Race</th><th /></tr></thead>
           <tbody>{list.map((r) => (
             <tr key={r.id} className="border-t border-slate-100" data-testid={`modules-admin-row-${r.id}`}>
               <td className="px-3 py-2 font-medium align-top">{r.nome}<div className="text-[11px] text-slate-400 capitalize">{r.type}</div></td>
@@ -86,7 +87,7 @@ export default function ModulesAdmin({ embedded = false }) {
       ) : (
         <>
           <div className="flex gap-1 border-b border-slate-200">
-            {[["orgs", "Organizzazioni"], ["config", "Configurazione globale"], ["race", "Event Race · Beta"]].map(([k, l]) => (
+            {[["orgs", "Organizzazioni"], ["config", "Configurazione globale"], ["race", "Event Race"]].map(([k, l]) => (
               <button key={k} type="button" onClick={() => go(k === "orgs" ? {} : { tab: k })} className={`px-4 py-2 text-sm font-semibold border-b-2 -mb-px ${tab === k ? "border-[#0ABAB5] text-slate-900" : "border-transparent text-slate-500"}`} data-testid={`modules-admin-tab-${k}`}>{l}</button>))}
           </div>
           {tab === "race" ? <PlatformRace /> : tab === "config" ? <ConfigCard onSaved={load} /> : !rows ? <p className="text-sm text-slate-400">Caricamento…</p> : <OrgTable rows={rows} race={race} onOpen={(id) => go({ org: id })} />}

@@ -422,7 +422,8 @@ def build(db, deps: dict):
     @r.get("/race/status")
     async def status(user: dict = Depends(require_member)):
         s = await svc(user["org_id"])
-        return {**s, "can_manage": s["active"] and user.get("org_role") in ("admin_org", "superadmin")}
+        sito = (await db.organizations.find_one({"id": user["org_id"]}, {"_id": 0, "sito.slug": 1, "sito.home_attiva": 1}) or {}).get("sito") or {}
+        return {**s, "can_manage": s["active"] and user.get("org_role") in ("admin_org", "superadmin"), "slug": sito.get("slug") or None, "home_attiva": bool(sito.get("home_attiva"))}
 
     @r.get("/race/subdomain/check")
     async def sub_check(name: str, rid: Optional[str] = None, user: dict = Depends(editor)):

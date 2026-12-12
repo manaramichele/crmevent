@@ -137,7 +137,7 @@ export function PricesEditor({ race, patch }) {
   const add = (pid, extra) => patch("quote", [...qs, { id: rid(), nome: "Nuova quota", percorso_id: pid, tipo: "singola", persone: 1, attiva: true, eta_min: null, eta_max: null, fasce: [{ prezzo: race.pagamenti_online === "off" ? 0 : 10 }], ...extra }]);
   return (
     <Card title="Quote di iscrizione" subtitle="Una quota è ciò che il partecipante sceglie: ad esempio Adulto, Bambino o Pacchetto famiglia. Scrivi 0 per le iscrizioni gratuite." testid="race-prices">
-      {race.pagamenti_online === "off" && <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="race-prices-free-only"><b>Versione Beta:</b> per ora puoi pubblicare solo iscrizioni gratuite (prezzo 0). I pagamenti online arriveranno con il collegamento del conto corrente.</p>}
+      {race.pagamenti_online === "off" && <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="race-prices-free-only"><b>Pagamenti online non ancora attivi:</b> per ora puoi pubblicare solo iscrizioni gratuite (prezzo 0). I pagamenti online arriveranno con il collegamento del conto corrente.</p>}
       <div className="space-y-6">
         {ps.map((p) => (
           <div key={p.id}>

@@ -88,7 +88,7 @@ export default function PlatformRace() {
   };
   useEffect(() => { load(); }, []);
   const set = async (o, v) => {
-    if (v === "race" && !window.confirm(`Impostare «${o.nome}» come cliente solo Race? Gli utenti dell'organizzazione vedranno soltanto CRMEvent Race.`)) return;
+    if (v === "race" && !window.confirm(`Impostare «${o.nome}» come cliente solo Race? Gli utenti dell'organizzazione vedranno soltanto Event Race.`)) return;
     if (v === "off" && !window.confirm(`Disattivare Event Race per «${o.nome}»? Le pagine di iscrizione non saranno più raggiungibili. Eventi e iscritti restano salvati e tornano disponibili riattivando il modulo.`)) return;
     try { await api.put(`/platform/race/orgs/${o.org_id}`, { active: v !== "off", race_only: v === "race" }); resetRaceStatus(); toast.success("Servizi aggiornati"); load(); }
     catch (e) { toast.error(formatApiError(e.response?.data?.detail)); }
@@ -96,7 +96,7 @@ export default function PlatformRace() {
   const rows = (orgs || []).filter((o) => !q || o.nome.toLowerCase().includes(q.toLowerCase()));
   return (
     <div className="space-y-5" data-testid="platform-race">
-      <div><h2 className="font-display text-xl font-bold text-slate-900 flex items-center gap-2"><Flag className="w-5 h-5 text-[#ff5a3c]" />Event Race<span className="rounded-full bg-[#ff5a3c]/10 px-2 py-0.5 text-[11px] font-bold uppercase text-[#ff5a3c]">Beta</span></h2>
+      <div><h2 className="font-display text-xl font-bold text-slate-900 flex items-center gap-2"><Flag className="w-5 h-5 text-[#ff5a3c]" />Event Race</h2>
         <p className="text-sm text-slate-500 mt-1">Iscrizioni online. Il modulo è disattivato per tutte le organizzazioni finché non lo attivi qui; l'attivazione è indipendente dall'abbonamento CRMEvent.</p></div>
       {mon && <Monitor m={mon} />}
       <Fees />

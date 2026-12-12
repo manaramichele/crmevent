@@ -3,7 +3,8 @@ import { toast } from "sonner";
 import { Eye, Rocket, Copy, ExternalLink, PauseCircle, Save, GripVertical, ArrowUp, ArrowDown, Plus, Trash2, AlertTriangle } from "lucide-react";
 import api, { formatApiError } from "@/lib/api";
 import { ImageUpload } from "@/components/crm";
-import { rid } from "@/lib/race";
+import { rid, rp, patchRaceStatus } from "@/lib/race";
+import { useNavigate } from "react-router-dom";
 import { Card, Btn, Field, Toggle, inputCls, selCls } from "@/components/race/ui";
 import { textOn } from "@/pages/race/PublicSite";
 
@@ -158,19 +159,51 @@ export function SitePanel({ race }) {
 
 const IDF = [["nome_pubblico", "Nome pubblico", T], ["descrizione", "Presentazione", A], ["logo_url", "Logo", I], ["cover_url", "Immagine di copertina", I], ["favicon_url", "Favicon", I], ["email", "Email pubblica", T], ["telefono", "Telefono", T], ["indirizzo", "Indirizzo", T], ["sito_web", "Sito web esterno", T], ["facebook", "Facebook (link)", T], ["instagram", "Instagram (link)", T], ["youtube", "YouTube (link)", T], ["tiktok", "TikTok (link)", T], ["privacy_url", "Link all'informativa privacy", T], ["dati_legali", "Dati legali (ragione sociale, P. IVA…)", A], ["dominio", "Dominio istituzionale (facoltativo)", T]];
 export function IdentityCard() {
+  const navigate = useNavigate();
   const [d, setD] = useState(null); const [busy, setBusy] = useState(false);
   useEffect(() => { api.get("/race/identity").then(({ data }) => setD(data)).catch(fail); }, []);
   if (!d) return null;
   const set = (k, v) => setD((o) => ({ ...o, [k]: v }));
-  const save = async () => { setBusy(true); try { const { data } = await api.put("/race/identity", { slug: d.slug || "", home_attiva: d.home_attiva, dati: d }); setD(data); toast.success("Identità digitale salvata"); } catch (e) { fail(e); } setBusy(false); };
+  const save = async () => { setBusy(true); try { const { data } = await api.put("/race/identity", { slug: d.slug || "", home_attiva: d.home_attiva, dati: d }); setD(data); toast.success("Identità digitale salvata"); const moved = data.slug && !window.location.pathname.startsWith(`/${data.slug}`); patchRaceStatus({ slug: data.slug || null, home_attiva: data.home_attiva }); if (moved) navigate(rp("impostazioni"), { replace: true }); } catch (e) { fail(e); } setBusy(false); };
   const url = d.slug ? `${d.base_url}/${d.slug}` : null;
   return (
     <Card title="Identità digitale" subtitle="Il tuo spazio web: indirizzo, logo, colori e contatti usati dalla homepage e dai siti dei tuoi eventi." testid="identity-card">
       <Field label="Indirizzo della tua organizzazione" hint="Lettere minuscole, numeri e trattini. Se lo cambi, il vecchio indirizzo porterà al nuovo."><div className="flex max-w-xl items-center rounded-xl border border-slate-300 bg-white"><span className="shrink-0 pl-3 font-mono text-sm text-slate-500">{d.base_url.replace(/^https?:\/\//, "")}/</span><input value={d.slug || ""} onChange={(e) => set("slug", e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))} placeholder="nome-organizzazione" className="h-11 min-w-0 flex-1 rounded-r-xl bg-transparent px-1 font-mono text-sm outline-none" data-testid="identity-slug" /></div></Field>
-      <div className="mt-4 flex flex-wrap items-center gap-4"><Toggle checked={d.home_attiva} onChange={(v) => set("home_attiva", v)} label="Homepage pubblica dell'organizzazione attiva" testid="identity-home" />{url && d.home_attiva && <a href={`/${d.slug}`} target="_blank" rel="noreferrer" className="text-sm font-semibold underline" data-testid="identity-open">Apri {url.replace(/^https?:\/\//, "")}</a>}</div>
+      <div className="mt-4 flex flex-wrap items-center gap-4"><Toggle checked={d.home_attiva} onChange={(v) => set("home_attiva", v)} label="Homepage pubblica dell'organizzazione attiva" testid="identity-home" />{url && d.home_attiva && <a href={`/${d.slug}?vista=pubblica`} target="_blank" rel="noreferrer" className="text-sm font-semibold underline" data-testid="identity-open">Apri {url.replace(/^https?:\/\//, "")}</a>}</div>
       <div className="mt-5 grid gap-4 sm:grid-cols-2">{IDF.map(([k, l, t]) => <Field key={k} label={l} className={t === A ? "sm:col-span-2" : ""}><Input type={t} value={d[k]} onChange={(v) => set(k, v)} testid={`identity-${k}`} /></Field>)}
         <div className="flex gap-4">{[["colore", "Colore principale"], ["colore2", "Colore secondario"]].map(([k, l]) => <label key={k} className="text-sm font-semibold text-slate-700">{l}<input type="color" value={d[k]} onChange={(e) => set(k, e.target.value)} className="mt-1.5 block h-11 w-16 cursor-pointer rounded-lg border border-slate-300" data-testid={`identity-${k}`} /></label>)}</div></div>
       {d.dominio && url && <p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Per collegare <b>{d.dominio}</b>: nel pannello del tuo dominio imposta un reindirizzamento (redirect 301) verso <b className="font-mono">{url}</b>.</p>}
       <Btn className="mt-5" onClick={save} disabled={busy} data-testid="identity-save">Salva identità digitale</Btn>
     </Card>);
+}
+
+// Procedura guidata: l'organizzazione sceglie il proprio indirizzo prima di entrare nello spazio Event Race.
+export function IdentitySetup() {
+  const navigate = useNavigate();
+  const [d, setD] = useState(null); const [chk, setChk] = useState(null); const [busy, setBusy] = useState(false);
+  const slugify = (v) => v.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9-]/g, "").slice(0, 50);
+  useEffect(() => { api.get("/race/identity").then(({ data }) => setD({ nome: data.nome_pubblico, slug: data.slug || slugify(data.nome_pubblico.replace(/\b(asd|ssd|aps)\b/gi, "")), host: data.base_url.replace(/^https?:\/\//, "") })).catch(fail); }, []);
+  const slug = d?.slug || "";
+  useEffect(() => {
+    if (slug.length < 3) { setChk(null); return undefined; }
+    const t = setTimeout(() => api.get("/race/slug/check", { params: { kind: "org", name: slug } }).then(({ data }) => setChk(data)).catch(() => setChk(null)), 300);
+    return () => clearTimeout(t);
+  }, [slug]);
+  if (!d) return null;
+  const ok = chk?.name === slug && chk.available;
+  const save = async () => { setBusy(true); try { const { data } = await api.put("/race/identity", { slug, dati: { nome_pubblico: d.nome } }); patchRaceStatus({ slug: data.slug, home_attiva: data.home_attiva }); toast.success("Indirizzo creato"); navigate(rp(), { replace: true }); } catch (e) { fail(e); setBusy(false); } };
+  return (
+    <div className="mx-auto max-w-xl" data-testid="identity-setup">
+      <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#ff5a3c]">Primo passo</p>
+      <h1 className="mt-2 font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Scegli l'indirizzo della tua organizzazione</h1>
+      <p className="mt-2 text-sm text-slate-600">È l'indirizzo del tuo spazio Event Race e della tua pagina pubblica. Potrai cambiarlo in seguito dalle Impostazioni: il vecchio indirizzo porterà al nuovo.</p>
+      <div className="mt-6 space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+        <Field label="Nome pubblico"><Input value={d.nome} onChange={(v) => setD((o) => ({ ...o, nome: v }))} testid="identity-setup-nome" /></Field>
+        <Field label="Indirizzo" hint="Lettere minuscole, numeri e trattini, almeno 3 caratteri.">
+          <div className="flex items-center rounded-xl border border-slate-300 bg-white"><span className="shrink-0 pl-3 font-mono text-sm text-slate-500">{d.host}/</span><input value={slug} onChange={(e) => setD((o) => ({ ...o, slug: slugify(e.target.value) }))} placeholder="nome-organizzazione" aria-label="Indirizzo" className="h-11 min-w-0 flex-1 rounded-r-xl bg-transparent px-1 font-mono text-sm outline-none" data-testid="identity-setup-slug" /></div>
+          {slug.length >= 3 && chk?.name === slug && <p className={`mt-1.5 text-sm font-semibold ${ok ? "text-emerald-700" : "text-red-600"}`} data-testid="identity-setup-check">{ok ? "Indirizzo disponibile" : chk.reason}</p>}
+        </Field>
+        <Btn disabled={busy || !ok || !d.nome.trim()} onClick={save} data-testid="identity-setup-save">Crea il mio spazio</Btn>
+      </div>
+    </div>);
 }

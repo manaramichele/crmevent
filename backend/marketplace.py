@@ -240,6 +240,8 @@ def build(db, deps: dict):
     async def services(user: dict = Depends(deps["require_admin"])):
         await _seed()
         rows = await db.marketplace_services.find({"visible": True, "retired": {"$ne": True}}, {"_id": 0}).sort("sort", 1).to_list(200)
+        if not await db.organizations.find_one({"id": user["org_id"], "controlroom_menu.visible": True}, {"_id": 1}):
+            rows = [s for s in rows if s.get("key") != "control-room"]
         pur = await _org_purchases(user["org_id"])
         ids = {i["service_id"] for i in await db.marketplace_interests.find(
             {"org_id": user["org_id"], "notified_at": None}, {"_id": 0, "service_id": 1}).to_list(500)}

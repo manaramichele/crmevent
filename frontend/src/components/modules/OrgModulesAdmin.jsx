@@ -3,7 +3,7 @@ import api, { formatApiError } from "@/lib/api";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Power } from "lucide-react";
+import { Power, Eye, EyeOff } from "lucide-react";
 import { ModuleCard } from "@/components/modules/ModuleCard";
 import { ProductPanel } from "@/pages/AddonAdmin";
 
@@ -14,6 +14,28 @@ function StateToggle({ orgId, m, onDone }) {
     catch (e) { toast.error(formatApiError(e.response?.data?.detail)); }
   };
   return <Button size="sm" variant="outline" onClick={flip} data-testid={`module-toggle-${m.key}`} className={m.disabled ? "" : "text-red-600 border-red-200 hover:bg-red-50"}><Power className="w-4 h-4 mr-1.5" />{m.disabled ? "Riattiva modulo" : "Disattiva modulo"}</Button>;
+}
+
+function CrVisibility({ orgId, m, onDone }) {
+  const flip = async () => {
+    if (m.visible && !window.confirm("Nascondere Control Room a questa organizzazione? Il modulo viene anche disattivato: voce di menu e accesso spariscono, ma acquisti, concessioni, dispositivi GPS e dati operativi restano conservati.")) return;
+    try { await api.post(`/platform/orgs/${orgId}/modules/controlroom/visibility`, { visible: !m.visible }); toast.success(m.visible ? "Control Room nascosto · dati conservati" : "Control Room visibile nel menu"); onDone(); }
+    catch (e) { toast.error(formatApiError(e.response?.data?.detail)); }
+  };
+  const stato = !m.visible ? "Nascosto" : m.active ? "Visibile e attivo" : "Visibile ma non attivo";
+  return (
+    <div className="rounded-lg border border-slate-200 p-3 text-sm space-y-2" data-testid="cr-visibility">
+      <div className="flex items-center justify-between gap-2"><span className="font-semibold text-slate-800" data-testid="cr-visibility-state">{stato}</span>
+        <Button size="sm" variant="outline" onClick={flip} data-testid="cr-visibility-toggle">{m.visible ? <EyeOff className="w-4 h-4 mr-1.5" /> : <Eye className="w-4 h-4 mr-1.5" />}{m.visible ? "Nascondi dal menu" : "Rendi visibile nel menu"}</Button></div>
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-slate-500">
+        <dt>Visibile nel menu</dt><dd className="font-semibold text-slate-700" data-testid="cr-visibility-visible">{m.visible ? "Sì" : "No"}</dd>
+        <dt>Modulo attivo</dt><dd className="font-semibold text-slate-700" data-testid="cr-visibility-active">{m.disabled ? "No (disattivato)" : m.active ? "Sì" : m.visible ? "No (nessun evento attivo)" : "No"}</dd>
+        <dt>Ultima modifica</dt><dd data-testid="cr-visibility-updated">{m.visibility_updated_at ? new Date(m.visibility_updated_at).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" }) : "—"}</dd>
+        <dt>Modificato da</dt><dd className="truncate" data-testid="cr-visibility-by">{m.visibility_updated_by || "—"}</dd>
+      </dl>
+      {!m.visible && <p className="text-xs text-slate-500">Riattivare il modulo o concedere un evento lo rende automaticamente visibile.</p>}
+    </div>
+  );
 }
 
 function CrGrant({ orgId, m, events, onDone }) {
@@ -77,7 +99,7 @@ export default function OrgModulesAdmin({ org }) {
         <div className="grid lg:grid-cols-3 gap-4">{data.modules.map((m) => (
           <div key={m.key} className="bg-white border border-slate-200 rounded-xl p-4 space-y-3" data-testid={`module-manage-${m.key}`}>
             <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">{m.name}</h3><StateToggle orgId={org.id} m={m} onDone={load} /></div>
-            {m.key === "controlroom" ? <CrGrant orgId={org.id} m={m} events={events} onDone={load} /> : addon?.[m.key] && <ProductPanel org={org} product={m.key} d={addon[m.key]} packages={pk} reload={load} />}
+            {m.key === "controlroom" ? <><CrVisibility orgId={org.id} m={m} onDone={load} /><CrGrant orgId={org.id} m={m} events={events} onDone={load} /></> : addon?.[m.key] && <ProductPanel org={org} product={m.key} d={addon[m.key]} packages={pk} reload={load} />}
           </div>))}</div>
       </section>
       <History rows={data.history} />
