@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import api from "@/lib/api";
+import { isRacePublic } from "@/lib/raceHost";
 import { getStored, isValid, saveConsent, OPEN_EVENT } from "@/lib/consent";
 import { CookiePreferences, BTN } from "./CookiePreferences";
 import { UI, FALLBACK, detectLang } from "./CookieContent";
@@ -36,7 +37,7 @@ export default function CookieBanner() {
   const src = prefs ? (show ? "preferences" : source) : "banner";
   return (
     <>
-      {show && !prefs && (
+      {show && !prefs && !isRacePublic() && (
         <div role="dialog" aria-modal="false" aria-labelledby="cookie-banner-title" data-testid="cookie-banner"
           className="fixed z-[10000] pointer-events-auto bottom-0 inset-x-0 sm:bottom-4 sm:left-4 sm:right-auto sm:max-w-[440px] bg-white sm:rounded-2xl border-t-4 sm:border-t-0 sm:border-l-4 border-[#0ABAB5] shadow-[0_12px_40px_rgba(15,23,42,0.18)] p-5 animate-in slide-in-from-bottom-4 fade-in duration-300">
           <div className="flex items-center justify-between gap-3 mb-3">

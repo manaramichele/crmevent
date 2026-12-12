@@ -1373,3 +1373,28 @@ Richiesta utente: nuovo modello commerciale a 3 abbonamenti (BRONZE €19/€182
 - Persone: menu «Email di accesso» (`people-mail-filter`: tutti / inviata / da inviare / indirizzo mancante, che include anche gli indirizzi non validi). Etichette: verde Inviata (e Accesso effettuato), grigio Da inviare, rosso Email mancante / Email non valida (`mailState` in AccessEmails.jsx); etichetta rossa cliccabile → anagrafica; invio bloccato senza indirizzo valido (toast + motivo «Indirizzo email non valido» in access-preview).
 - Tabelle: classe comune `.table-scroll` (index.css) su ~60 tabelle: altezza limitata allo schermo e intestazione fissa da 768px; `components/TableScrollProxy.jsx` (montato in App.js) mostra una barra orizzontale fissa in fondo allo schermo quando il fondo della tabella è fuori vista.
 - Test: testing agent iteration_231 senza bug (prima dell'aggiunta della barra fissa, verificata poi solo con controllo automatico a schermo); teamcount 22/22.
+
+## 2026-12-12 — CRMEvent Race, Blocco 1 senza Stripe Connect (solo sviluppo)
+- Backend `backend/race.py` (build(db, deps), montato in server.py): abilitazione Race per organizzazione dal Super Admin (`PUT /api/platform/race/orgs/{org_id}` active/race_only), `GET /api/race/status`, eventi Race (creazione guidata, percorsi, quote dinamiche, contatori, modulo personalizzabile, pubblicazione), API pubbliche di iscrizione (singola, multipla, famiglia, gruppo). Iscrizioni gratuite reali; quelle a pagamento sono SIMULATE (esito ok/fallito), struttura pronta per Stripe Connect. Abbonamenti Stripe CRMEvent non toccati.
+- Accessi: solo CRMEvent, CRMEvent + Race (voce «CRMEvent Race» nel menu e «Vai a CRMEvent»), Solo Race (le rotte CRMEvent reindirizzano a /race, «Scopri CRMEvent» → /race/scopri). Stato Race ricontrollato a ogni cambio pagina (cache 20s) e su 403 `crmevent_not_active` (`lib/api.js`, `lib/race.js`).
+- Frontend: `lib/race.js`, `components/race/*` (RaceLayout, Editors, FormBuilder, Panels, ui), `pages/race/*` (RaceHome, RaceEvent, RaceMisc, PublicRace). Pagina pubblica `/iscrizioni/{slug}`.
+- Christmas Run DEMO nell'organizzazione Demo: `/iscrizioni/christmas-run-demo`, seed idempotente `backend/scripts/race_demo_seed.py`.
+- Test: `tests/race_seed.py` 55/55; regressioni teamcount 22/22, area 20/20; testing agent iteration_232: backend 100%, 2 bug UI Solo Race (reindirizzamento e «Scopri CRMEvent») corretti e riverificati con controllo automatico a schermo, non ancora ripassati dal testing agent.
+- In attesa: Stripe Connect (da attivare in modalità test sul conto piattaforma) → onboarding ospitato, Direct Charges, application fee, sezione «Pagamenti e conto corrente».
+- Prossimi: Blocco 2 (codici sconto, prodotti, commissioni/simulatore, incassi, rimborsi); Blocco 3 (dashboard, statistiche, comunicazioni, pettorali/check-in, area partecipante, Race Super Admin).
+
+## 2026-12-12 — CRMEvent Race, Blocco 1: retest completo (solo sviluppo)
+- Aggiunti: duplicazione evento (`POST /api/race/events/{id}/duplicate`, pulsante `race-duplicate`); prevenzione iscrizioni duplicate con blocchi atomici (`race_locks`: stessa persona = nome+cognome+data di nascita → 409; due volte nello stesso ordine → 422; reinvio dello stesso ordine in attesa → stesso token `ripreso`); storico email accurato per indirizzi di prova; banner cookie nascosto sulle pagine pubbliche `/iscrizioni/*`; messaggio di errore consensi completo.
+- Test: `tests/race_seed.py` 55/55, `tests/race_block1_retest.py` 35/35, testing agent iteration_233 senza bug (backend 90/90, frontend 100%). Verifiche a schermo smartphone/tablet e pulsante «Prova CRMEvent gratis per 14 giorni» eseguite dal main agent.
+- Blocco 2 NON iniziato: in attesa di approvazione dell'utente. Stripe Connect in attesa di attivazione in modalità test.
+
+## 2026-12-12 — CRMEvent Race: validazione finale Blocco 1 e preparazione Beta (solo sviluppo)
+- Pagamenti: `RACE_PAYMENTS_MODE` (`off` predefinito = solo iscrizioni gratuite, pubblicazione di quote a pagamento bloccata, ordini a pagamento e simulazione rifiutati dal backend; `simulazione` solo in sviluppo).
+- Quote dinamiche: prezzo definitivo calcolato sulla prenotazione atomica (corretto con iscrizioni contemporanee).
+- Sottodomini: campo «Indirizzo web dedicato», `GET /api/race/subdomain/check`, `GET /api/public/race/host/{sub}`, `lib/raceHost.js`; `RACE_SUBDOMAIN_DOMAIN`, `RACE_SUBDOMAINS_ACTIVE=false` finché DNS/SSL wildcard non sono configurati su Aruba.
+- Super Admin: Event Race dentro «Moduli e Attivazioni» (sotto-scheda «Event Race · Beta» con monitoraggio `GET /api/platform/race/monitor`, colonna nella tabella organizzazioni); `/piattaforma/race` reindirizza lì. Registro errori `race_errors` senza dati personali.
+- Privacy: nessun tracciamento sulle pagine pubbliche di iscrizione (`public/consent.js`, flag RACE), piè di pagina con Privacy/Cookie, banner non mostrato lì.
+- UI: etichette Beta, numero ordine nella tabella iscritti, contatti facoltativi compressi per i partecipanti aggiuntivi, testi upload copertina.
+- Test: `tests/race_beta.py` 52/52 (+ `off` 9/9), race_seed 55/55, race_block1_retest 35/35, teamcount 22/22, area 20/20; testing agent iteration_234 senza bug; verifica a schermo di 32 pagine CRMEvent senza errori.
+- Piano di pubblicazione, backup, rollback, checklist: `/app/memory/RACE_BETA_PLAN.md`. In attesa di autorizzazione: nessun deploy, nessun salvataggio su GitHub. Blocco 2 non iniziato.
+- Aperti: formato del selettore data dipendente dal browser (bassa priorità); Stripe Connect non attivo; sottodomini non operativi finché non configurato il server.

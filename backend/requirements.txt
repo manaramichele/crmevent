@@ -142,3 +142,4 @@ websockets==16.1.1
 xlrd==2.0.2
 yarl==1.25.1
 zipp==4.1.0
+qrcode==8.2

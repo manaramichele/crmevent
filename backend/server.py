@@ -313,15 +313,24 @@ async def _track_login(user_id: str, method: str) -> None:
         logger.error(f"access login tracking error: {e}")
 
 
+import race  # noqa: E402
+RACE: dict = {}
+
+
 async def _enforce_plan(request: Request, org_id: str, org_role: str) -> None:
     """Funzionalità incluse nel piano + sola lettura a prova/abbonamento terminati (Super Admin escluso)."""
     if org_role == "superadmin" or not SAAS:
         return
+    tpl = getattr(request.scope.get("route"), "path", "") or ""
+    tpl = tpl[4:] if tpl.startswith("/api") else tpl
+    if RACE:
+        if tpl.startswith("/race"):
+            return  # CRMEvent Race: abilitazione indipendente dall'abbonamento CRMEvent
+        if await RACE["is_race_only"](org_id) and not tpl.startswith(race.RACE_ONLY_ALLOWED):
+            raise HTTPException(status_code=403, detail={"code": "crmevent_not_active", "message": "Questa sezione fa parte di CRMEvent. Il tuo account utilizza CRMEvent Race."})
     st = await SAAS["state_for"](org_id)
     if not st.get("enabled"):
         return
-    tpl = getattr(request.scope.get("route"), "path", "") or ""
-    tpl = tpl[4:] if tpl.startswith("/api") else tpl
     secs, _ = P.route_rule(tpl, request.method)
     SAAS["check"](st, P.plan_sections(secs), request.method, tpl)
 
@@ -14919,6 +14928,12 @@ ISCRITTI = iscritti.build(db, {"require_member": require_org_member, "require_su
                                "app_url": APP_URL, "cron_secret": WEBHOOK_CRON_SECRET})
 press.ISCRITTI.update({k: ISCRITTI[k] for k in ("is_active", "select_recipients", "unsub_url")})
 app.include_router(ISCRITTI["router"])
+RACE.update(race.build(db, {"require_member": require_org_member, "require_superadmin": require_superadmin, "record_audit": record_audit, "app_url": APP_URL,
+                            "send_email": email_utils.send_email, "logger": logger, "logo_url": _vg_mail_logo, "saas_config": SAAS["get_config"], "trial_doc": subscriptions.trial_doc,
+                            "payments_mode": os.environ.get("RACE_PAYMENTS_MODE"), "subdomain_domain": os.environ.get("RACE_SUBDOMAIN_DOMAIN"),
+                            "subdomains_active": os.environ.get("RACE_SUBDOMAINS_ACTIVE") == "true"}))
+app.include_router(RACE["router"])
+app.add_event_handler("startup", RACE["ensure_indexes"])
 app.add_event_handler("startup", ISCRITTI["ensure_indexes"])
 ASD = asd.build(db, {"require_member": require_org_member, "record_audit": record_audit, "cf_valid": _cf_valid, "normalize": TN.normalize_fields, "org_settings": _org_settings,
                      "person_scope": _person_scope, "link_visible": _link_visible, "prefs_for": lambda *a: AVP["prefs_for"](*a)})

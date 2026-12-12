@@ -13,6 +13,10 @@
     window.Brevo = window.Brevo || [];
     window.__crmTrackers = { ga: 'blocked', posthog: 'blocked', brevo: 'blocked' };
     var PROD = /(^|\.)crmevent\.it$/.test(location.hostname);
+    /* Pagine pubbliche di iscrizione (CRMEvent Race): solo cookie tecnici, nessuno strumento di tracciamento viene mai caricato. */
+    var SUB = /^([a-z0-9-]+)\.crmevent\.it$/.exec(location.hostname);
+    var RACE = location.pathname.indexOf('/iscrizioni/') === 0 || (!!SUB && ['www', 'app', 'api', 'admin', 'staging', 'stage', 'dev', 'test', 'demo', 'beta', 'preview'].indexOf(SUB[1]) < 0);
+    window.__crmRacePublic = RACE;
     function add(src) { var s = document.createElement('script'); s.async = true; s.src = src; document.head.appendChild(s); }
     var L = {
         ga: function () {
@@ -39,6 +43,7 @@
         }
     };
     window.__crmApplyConsent = function (c) {
+        if (RACE) return;
         gtag('consent', 'update', {
             analytics_storage: c.analytics ? 'granted' : 'denied',
             ad_storage: c.marketing ? 'granted' : 'denied',
@@ -66,5 +71,5 @@
         if (fresh) window.__crmApplyConsent(st.choices);
     } catch (e) {}
     window.addEventListener("error", function (e) { if (e.error instanceof DOMException && e.error.name === "DataCloneError" && e.message && e.message.includes("PerformanceServerTiming")) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
-    if (!PROD) { var em = document.createElement('script'); em.src = 'https://assets.emergent.sh/scripts/emergent-main.js'; document.head.appendChild(em); }
+    if (!PROD && !RACE) { var em = document.createElement('script'); em.src = 'https://assets.emergent.sh/scripts/emergent-main.js'; document.head.appendChild(em); }
 })();

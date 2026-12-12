@@ -69,7 +69,7 @@ def _live_enabled() -> bool:
 
 
 # Marketplace e moduli acquistati: indipendenti dal piano (restano utilizzabili con prova/abbonamento terminati)
-WRITE_EXEMPT = ("/saas", "/account", "/auth", "/notifications", "/my/", "/support", "/news", "/marketplace", "/addons", "/iscritti", "/press")
+WRITE_EXEMPT = ("/saas", "/account", "/auth", "/notifications", "/my/", "/support", "/news", "/marketplace", "/addons", "/iscritti", "/press", "/race")
 WRITE_EXEMPT_EXACT = ()
 SAFE = ("GET", "HEAD", "OPTIONS")
 GOLD_NOTICE_HOURS = 4
