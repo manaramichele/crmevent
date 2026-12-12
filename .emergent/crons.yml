@@ -84,3 +84,10 @@ crons:
     method: POST
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     enabled: true
+  - name: race-comms-tick
+    description: "CRMEvent Race: invia le comunicazioni programmate e le automazioni, riallinea i contatti con Brevo"
+    cron: "*/15 * * * *"
+    endpoint: "{{BASE_URL}}/api/cron/race-comms-tick"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true

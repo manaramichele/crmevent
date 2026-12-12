@@ -6101,6 +6101,10 @@ async def brevo_webhook(token: str, request: Request):
             continue
         await db.brevo_events.insert_one({"id": new_id(), "dedupe": dedupe, "event": norm, "email": email,
                                           "message_id": message_id, "created_at": now_iso()})
+        try:
+            await RACE["comms_on_event"](e)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("race comms webhook: %s", type(exc).__name__)
         if not email:
             continue
         flag = None
@@ -14934,6 +14938,7 @@ RACE.update(race.build(db, {"require_member": require_org_member, "require_super
                             "subdomains_active": os.environ.get("RACE_SUBDOMAINS_ACTIVE") == "true"}))
 app.include_router(RACE["router"])
 app.add_event_handler("startup", RACE["ensure_indexes"])
+app.add_event_handler("startup", RACE["comms_indexes"])
 app.add_event_handler("startup", ISCRITTI["ensure_indexes"])
 ASD = asd.build(db, {"require_member": require_org_member, "record_audit": record_audit, "cf_valid": _cf_valid, "normalize": TN.normalize_fields, "org_settings": _org_settings,
                      "person_scope": _person_scope, "link_visible": _link_visible, "prefs_for": lambda *a: AVP["prefs_for"](*a)})

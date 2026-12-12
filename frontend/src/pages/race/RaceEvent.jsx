@@ -1,3 +1,4 @@
+import { CommsPanel } from "@/components/race/Comms";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -8,6 +9,9 @@ import { Btn, Card, Pill, Meter, SaveState, DemoTag, Toggle } from "@/components
 import { EventInfo, EnrollSettings, CoursesEditor, PricesEditor } from "@/components/race/Editors";
 import { FormBuilder } from "@/components/race/FormBuilder";
 import { PaymentsInfo, PublishPanel, RegistrationsTable } from "@/components/race/Panels";
+import { BibsPanel } from "@/components/race/Bibs";
+import { ShopPanel } from "@/components/race/Shop";
+import { SitePanel } from "@/components/race/Site";
 
 const STEPS = ["Evento", "Iscrizioni", "Modulo", "Pagamenti", "Pubblica"];
 
@@ -31,7 +35,8 @@ function Shell({ ctx, children, right }) {
   const [dup, setDup] = useState(false);
   const duplicate = async () => {
     setDup(true);
-    try { const { data } = await api.post(`/race/events/${race.id}/duplicate`); toast.success("Evento duplicato: controlla date e quote prima di pubblicare"); navigate(`/race/eventi/${data.id}/guida`); }
+    const prodotti = (race.prodotti_catalogo || []).length > 0 && window.confirm("Vuoi copiare anche il catalogo di prodotti e servizi?\n\nOK = copia anche i prodotti · Annulla = duplica senza prodotti.\nOrdini, vendite e consegne non vengono mai copiati.");
+    try { const { data } = await api.post(`/race/events/${race.id}/duplicate`, null, { params: { prodotti, sponsor: window.confirm("Nuova edizione: vuoi copiare anche gli sponsor del sito?\n\nOK = copia (resteranno nascosti finché non li verifichi) · Annulla = non copiare.\nIscritti, ordini, pettorali e vendite non vengono mai copiati.") } }); toast.success("Evento duplicato: controlla date e quote prima di pubblicare"); navigate(`/race/eventi/${data.id}/guida`); }
     catch (e) { toast.error(formatApiError(e.response?.data?.detail)); }
     setDup(false);
   };
@@ -88,7 +93,7 @@ export function RaceWizard() {
   );
 }
 
-const TABS = [["panoramica", "Panoramica"], ["iscrizioni", "Iscrizioni"], ["percorsi", "Percorsi e categorie"], ["prezzi", "Prezzi e promozioni"], ["modulo", "Modulo di iscrizione"], ["configurazione", "Configurazione"]];
+const TABS = [["panoramica", "Panoramica"], ["iscrizioni", "Iscrizioni"], ["sito", "Sito web"], ["pettorali", "Pettorali"], ["comunicazioni", "Comunicazioni"], ["prodotti", "Prodotti e servizi"], ["percorsi", "Percorsi e categorie"], ["prezzi", "Prezzi e promozioni"], ["modulo", "Modulo di iscrizione"], ["configurazione", "Configurazione"]];
 
 export default function RaceEvent() {
   const { id } = useParams();
@@ -132,6 +137,10 @@ export default function RaceEvent() {
           <PublishPanel race={race} setRace={ctx.setRace} flush={ctx.flush} />
         </>}
         {tab === "iscrizioni" && <RegistrationsTable key={sp.get("stato") || "all"} raceId={id} percorsi={race.percorsi} initialStato={sp.get("stato") || ""} />}
+        {tab === "sito" && <SitePanel race={race} />}
+        {tab === "pettorali" && <BibsPanel race={race} />}
+        {tab === "comunicazioni" && <CommsPanel race={race} />}
+        {tab === "prodotti" && <ShopPanel race={race} onCatalogChange={ctx.reload} />}
         {tab === "percorsi" && <><CoursesEditor race={race} patch={patch} /><EnrollSettings race={race} patch={patch} /></>}
         {tab === "prezzi" && <><PricesEditor race={race} patch={patch} /><Card testid="race-promo-soon"><p className="flex items-center gap-2 text-sm text-slate-500"><SlidersHorizontal className="h-4 w-4" />I codici sconto e le promozioni saranno disponibili con il prossimo aggiornamento.</p></Card></>}
         {tab === "modulo" && <FormBuilder race={race} patch={patch} />}

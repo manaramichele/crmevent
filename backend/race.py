@@ -1,6 +1,10 @@
 """CRMEvent Race — iscrizioni online agli eventi (Blocco 1: senza Stripe Connect).
 Stessa anagrafica organizzazioni/eventi di CRMEvent; abilitazione indipendente (org_services service="race")."""
+import asyncio
+import os
+import csv
 import io
+import random
 import re
 import secrets
 import unicodedata
@@ -11,9 +15,14 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
-from pymongo import ReturnDocument
+from pymongo import ReturnDocument, UpdateOne
 from pymongo.errors import DuplicateKeyError
 
+import race_shop
+import race_site
+import race_comms
+
+BIB_MAX = 9999999
 RESERVED_SUBDOMAINS = set("www app api admin mail smtp imap pop pop3 ftp webmail staging stage dev test demo beta race crm crmevent support help blog status cdn static assets ns1 ns2 mx autodiscover autoconfig cpanel login secure pay payments billing shop docs news press partner partners iscrizioni piattaforma preview".split())
 SERVICE = "race"
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$")
@@ -123,6 +132,7 @@ class QuotaIn(BaseModel):
     eta_min: Optional[int] = Field(default=None, ge=0, le=120)
     eta_max: Optional[int] = Field(default=None, ge=0, le=120)
     attiva: bool = True
+    inclusi: List[str] = Field(default=[], max_length=20)
     fasce: List[FasciaIn] = Field(min_length=1, max_length=12)
 
 
@@ -181,6 +191,7 @@ class ItemIn(BaseModel):
     quota_id: str
     categoria_id: Optional[str] = None
     partecipanti: List[dict] = Field(min_length=1, max_length=100)
+    inclusi: List[dict] = Field(default=[], max_length=100)
 
 
 class OrderIn(BaseModel):
@@ -188,6 +199,50 @@ class OrderIn(BaseModel):
     items: List[ItemIn] = Field(min_length=1, max_length=50)
     gruppo: Optional[str] = Field(default=None, max_length=120)
     consents: dict = {}
+    prodotti: List[dict] = Field(default=[], max_length=100)
+
+
+class BibSerieIn(BaseModel):
+    da: int = Field(default=1, ge=1, le=BIB_MAX)
+    a: Optional[int] = Field(default=None, ge=1, le=BIB_MAX)
+    riservati: str = Field(default="", max_length=4000)
+    esclusi: str = Field(default="", max_length=4000)
+
+
+class BibConfigIn(BaseModel):
+    modo: str = Field(default="unica", pattern="^(unica|percorso)$")
+    serie: dict[str, BibSerieIn] = {}
+    ritiro: str = Field(default="", max_length=2000)
+
+
+class BibGenIn(BaseModel):
+    modo: str = Field(pattern="^(genera|mancanti|rigenera)$")
+    mantieni_manuali: bool = True
+    conferma: bool = False
+
+
+class BibSetIn(BaseModel):
+    pettorale: Optional[int] = Field(default=None, ge=1, le=BIB_MAX)
+    scambia: bool = False
+
+
+class BibPublishIn(BaseModel):
+    pubblica: bool = True
+
+
+def parse_nums(s: str, label: str) -> set:
+    """«1-10, 15, 20-25» → insieme di numeri."""
+    out = set()
+    for tok in re.split(r"[,;\s]+", (s or "").strip()):
+        if not tok:
+            continue
+        m = re.fullmatch(r"(\d{1,7})(?:-(\d{1,7}))?", tok)
+        if not m or int(m.group(1)) < 1 or (m.group(2) and int(m.group(2)) < int(m.group(1))):
+            raise HTTPException(status_code=422, detail=f"{label}: «{tok}» non è valido. Scrivi numeri separati da virgola o intervalli, ad esempio 1-10, 15, 20")
+        out.update(range(int(m.group(1)), int(m.group(2) or m.group(1)) + 1))
+        if len(out) > 100000:
+            raise HTTPException(status_code=422, detail=f"{label}: troppi numeri")
+    return out
 
 
 class SimIn(BaseModel):
@@ -252,6 +307,10 @@ def build(db, deps: dict):
         await db.race_orders.create_index("token", unique=True)
         await db.race_orders.create_index([("race_id", 1), ("stato", 1), ("hold_expires_at", 1)])
         await db.race_registrations.create_index([("org_id", 1), ("race_id", 1), ("created_at", -1)])
+        await db.race_registrations.create_index([("race_id", 1), ("pettorale", 1)], unique=True, partialFilterExpression={"pettorale": {"$type": "number"}})
+        await db.race_bib_log.create_index([("race_id", 1), ("at", -1)])
+        await shop["ensure_indexes"]()
+        await site["ensure_indexes"]()
 
     def _pkey(d: dict, fallback: str) -> str:
         n = lambda v: re.sub(r"\s+", " ", unicodedata.normalize("NFKD", str(v or "")).encode("ascii", "ignore").decode().lower().strip())
@@ -297,6 +356,19 @@ def build(db, deps: dict):
             raise HTTPException(status_code=404, detail="Evento non trovato")
         return x
 
+    shop = race_shop.build(db, {"editor": editor, "sa": sa, "race": _race, "reserve": _reserve, "release": _release, "audit": audit, "pay": PAY})
+    r.include_router(shop["router"])
+    site = race_site.build(db, {"editor": editor, "sa": sa, "race": _race, "event": _event, "audit": audit, "svc": svc, "app_url": (os.environ.get("FRONTEND_URL") or app_url).rstrip("/"), "public": lambda x: _public(x, False)})
+    r.include_router(site["router"])
+    comms = race_comms.build(db, {"editor": editor, "sa": sa, "race": _race, "event": _event, "audit": audit, "svc": svc, "logger": log, "app_url": (os.environ.get("FRONTEND_URL") or app_url).rstrip("/")})
+    r.include_router(comms["router"])
+    _bg = set()
+
+    def _after(coro):
+        t = asyncio.create_task(coro)
+        _bg.add(t)
+        t.add_done_callback(_bg.discard)
+
     def _paid(x: dict) -> bool:
         return any(float(f.get("prezzo") or 0) > 0 for q in x.get("quote") or [] if q.get("attiva", True) for f in q.get("fasce") or [])
 
@@ -341,6 +413,7 @@ def build(db, deps: dict):
         hold = await db.race_registrations.count_documents({"race_id": x["id"], "stato": "in_attesa"})
         return {**x, "evento": {k: ev.get(k) for k in EVENT_FIELDS}, "paid": _paid(x), "advanced_active": _advanced_active(x),
                 "public_url": _pub_url(x), "pagamenti_online": PAY,
+                "prodotti_catalogo": [{"id": p["id"], "nome": p["nome"], "attivo": p["attivo"]} for p in await shop["catalog"](x["id"])],
                 "sottodominio_info": {"dominio": SUBDOM, "attivo": SUB_ON}, "disponibilita": _avail(x, used),
                 "conteggi": {"confermate": conf, "in_attesa": hold},
                 "quote_stato": {q["id"]: {**tier_state(q, used.get(f"price|{q['id']}", 0)), "vendute": used.get(f"price|{q['id']}", 0)} for q in x.get("quote") or []}}
@@ -421,7 +494,7 @@ def build(db, deps: dict):
         return await _full(x)
 
     @r.post("/race/events/{rid}/duplicate")
-    async def duplicate_event(rid: str, user: dict = Depends(editor)):
+    async def duplicate_event(rid: str, prodotti: bool = False, sponsor: bool = False, user: dict = Depends(editor)):
         src = await _race(user, rid)
         old = await _event(user["org_id"], src["event_id"])
         ev = {**{k: old.get(k) for k in EVENT_FIELDS if old.get(k) is not None}, "id": uuid.uuid4().hex, "org_id": user["org_id"],
@@ -434,6 +507,16 @@ def build(db, deps: dict):
             slug = f"{base}-{secrets.token_hex(2)}"
         x = {**{k: v for k, v in src.items() if k not in ("demo", "pubblicato_at")}, "id": _id(), "event_id": ev["id"], "slug": slug, "stato": "bozza",
              "created_at": _iso(), "updated_at": _iso(), "created_by": user.get("email")}
+        x.pop("pettorali", None)
+        x.pop("site_slug", None)
+        if (x.get("sito") or {}).get("bozza"):  # nuova edizione: stessi contenuti e grafica, sito in bozza; sponsor copiati solo su richiesta e da verificare
+            c = {**x["sito"]["bozza"]}
+            c["sponsor"] = [{**p, "visibile": False} for p in c.get("sponsor") or []] if sponsor else []
+            x["sito"] = {"stato": "bozza", "bozza": c, "updated_at": _iso()}
+        else:
+            x.pop("sito", None)
+        ids = await shop["copy_catalog"](rid, x) if prodotti else {}
+        x["quote"] = [{**q, "inclusi": [ids[i] for i in q.get("inclusi") or [] if i in ids]} for q in x.get("quote") or []]
         await db.race_events.insert_one({**x})
         await audit(user, "race_event_duplicated", org_id=user["org_id"], detail=ev["nome"])
         return await _full(x)
@@ -500,6 +583,7 @@ def build(db, deps: dict):
         if body.quote is not None or body.percorsi is not None:
             src = [q.model_dump() for q in body.quote] if body.quote is not None else (x.get("quote") or [])
             pids, quote = {p["id"] for p in percorsi}, []
+            valid_prod = {p["id"] for p in await shop["catalog"](rid)}
             for q in src:
                 q = {**q, "id": q.get("id") or _id()}
                 if q["tipo"] not in ("singola", "pacchetto"):
@@ -517,6 +601,7 @@ def build(db, deps: dict):
                 dates = [f["fino_al"] for f in q["fasce"][:-1] if f.get("fino_al")]
                 if dates != sorted(dates):
                     raise HTTPException(status_code=422, detail=f"«{q['nome']}»: le date delle fasce di prezzo devono essere in ordine")
+                q["inclusi"] = [i for i in q.get("inclusi") or [] if i in valid_prod]
                 quote.append(q)
             gone = {q["id"] for q in x.get("quote") or []} - {q["id"] for q in quote}
             if gone and await db.race_registrations.find_one({"race_id": rid, "quota_id": {"$in": list(gone)}}, {"_id": 1}):
@@ -596,11 +681,22 @@ def build(db, deps: dict):
     # ---------------- iscritti ----------------
     @r.get("/race/registrations")
     async def registrations(race_id: Optional[str] = None, q: Optional[str] = None, stato: Optional[str] = None, percorso_id: Optional[str] = None,
+                            pettorale: Optional[str] = None, bib_da: Optional[int] = None, bib_a: Optional[int] = None, sort: Optional[str] = None,
                             limit: int = 500, user: dict = Depends(editor)):
         f = {"org_id": user["org_id"]}
+        pub_ids = await db.race_events.distinct("id", {"org_id": user["org_id"], "pettorali.pubblicati": True})
+        num = {"$type": "number"}
+        if bib_da is not None or bib_a is not None:
+            num = {**({"$gte": bib_da} if bib_da is not None else {}), **({"$lte": bib_a} if bib_a is not None else {})}
+        if pettorale == "mancante":
+            f["pettorale"] = None
+        elif pettorale in ("assegnato", "pubblicato") or bib_da is not None or bib_a is not None:
+            f["pettorale"] = num
+        if pettorale == "pubblicato":
+            f["race_id"] = {"$in": pub_ids}
         if race_id:
             await sweep(race_id)
-            f["race_id"] = race_id
+            f["race_id"] = race_id if pettorale != "pubblicato" or race_id in pub_ids else "-"
         if stato:
             f["stato"] = stato
         if percorso_id:
@@ -608,13 +704,21 @@ def build(db, deps: dict):
         if q and q.strip():
             rx = {"$regex": re.escape(q.strip()[:80]), "$options": "i"}
             f["$or"] = [{"nome": rx}, {"cognome": rx}, {"email": rx}, {"numero": rx}, {"gruppo": rx}, {"ordine": rx}, {"acquirente": rx}]
-        rows = await db.race_registrations.find(f, {"_id": 0, "token": 0}).sort("created_at", -1).to_list(min(max(limit, 1), 5000))
+            if q.strip().isdigit() and "pettorale" not in f:
+                f["$or"].append({"pettorale": int(q.strip())})
+        order = [("pettorale", 1 if sort == "pettorale_asc" else -1), ("cognome", 1)] if sort in ("pettorale_asc", "pettorale_desc") else [("created_at", -1)]
+        if sort == "pettorale_asc" and "pettorale" not in f:
+            f["pettorale"] = {"$type": "number"}  # in ordine crescente i partecipanti senza numero non vengono elencati
+        rows = await db.race_registrations.find(f, {"_id": 0, "token": 0}).sort(order).to_list(min(max(limit, 1), 5000))
+        for g in rows:
+            g["pettorale_pubblicato"] = g.get("pettorale") is not None and g["race_id"] in pub_ids
         return {"total": await db.race_registrations.count_documents(f), "items": rows}
 
     @r.post("/race/registrations/{reg_id}/cancel")
     async def cancel_reg(reg_id: str, user: dict = Depends(editor)):
         reg = await db.race_registrations.find_one_and_update({"org_id": user["org_id"], "id": reg_id, "stato": {"$in": ["confermata", "in_attesa"]}},
-                                                              {"$set": {"stato": "annullata", "motivo": "annullata dall'organizzatore", "annullata_at": _iso(), "annullata_da": user.get("email")}})
+                                                              {"$set": {"stato": "annullata", "motivo": "annullata dall'organizzatore", "annullata_at": _iso(), "annullata_da": user.get("email")},
+                                                               "$unset": {"pettorale": "", "pettorale_manuale": ""}})
         if not reg:
             raise HTTPException(status_code=404, detail="Iscrizione non trovata o già annullata")
         await db.race_locks.delete_one({"_id": f"{reg['race_id']}|{_pkey(reg.get('dati') or reg, reg.get('email') or '')}"})
@@ -622,8 +726,272 @@ def build(db, deps: dict):
         await _release(f"{reg['race_id']}|course|{reg['percorso_id']}", 1)
         await db.race_orders.update_one({"id": reg["order_id"]}, {"$inc": {"riserve.event": -1, f"riserve.course|{reg['percorso_id']}": -1},
                                                                   "$push": {"storico": {"at": _iso(), "da": user.get("email"), "azione": f"Annullata iscrizione {reg['numero']}"}}})
+        if reg.get("pettorale") is not None:
+            await _bib_log(reg["org_id"], reg["race_id"], user, "Pettorale liberato", f"Iscrizione {reg['numero']} annullata: il pettorale {reg['pettorale']} torna disponibile")
         await audit(user, "race_registration_cancelled", org_id=user["org_id"], detail=reg["numero"])
+        _after(comms["touch_order"](reg["order_id"]))
         return {"ok": True}
+
+
+    # ---------------- pettorali ----------------
+    async def _bib_log(org_id: str, race_id: str, user: dict, azione: str, dettaglio: str = ""):
+        await db.race_bib_log.insert_one({"org_id": org_id, "race_id": race_id, "at": _iso(), "da": user.get("email"), "azione": azione, "dettaglio": dettaglio})
+
+    def _bib_cfg(x: dict) -> dict:
+        c = x.get("pettorali") or {}
+        modo = c.get("modo") if c.get("modo") in ("unica", "percorso") else "unica"
+        keys = [(p["id"], p["nome"]) for p in x.get("percorsi") or []] if modo == "percorso" else [("evento", "Tutto l'evento")]
+        serie = {k: {"nome": nome, "da": 1, "a": None, "riservati": "", "esclusi": "", **((c.get("serie") or {}).get(k) or {})} for k, nome in keys}
+        return {"modo": modo, "serie": serie, "ritiro": c.get("ritiro") or "", "pubblicati": bool(c.get("pubblicati")), "pubblicati_at": c.get("pubblicati_at"),
+                "generati_at": c.get("generati_at"), "invio": c.get("invio")}
+
+    def _bib_sets(sr: dict) -> tuple:
+        return parse_nums(sr.get("riservati"), "Numeri riservati"), parse_nums(sr.get("esclusi"), "Numeri esclusi")
+
+    def _bib_key(cfg: dict, g: dict) -> str:
+        return g["percorso_id"] if cfg["modo"] == "percorso" else "evento"
+
+    def _bib_check(sr: dict, n: int) -> Optional[str]:
+        ris, esc = _bib_sets(sr)
+        if n in esc:
+            return f"Il numero {n} è tra quelli esclusi dalla numerazione"
+        if n in ris or (n >= sr["da"] and (sr["a"] is None or n <= sr["a"])):
+            return None
+        rng = f"da {sr['da']}" + (f" a {sr['a']}" if sr["a"] is not None else " in poi")
+        return f"Il numero {n} è fuori dalla numerazione di «{sr['nome']}» ({rng}). Amplia l'intervallo oppure aggiungilo ai numeri riservati"
+
+    async def _bib_summary(x: dict) -> dict:
+        cfg = _bib_cfg(x)
+        regs = await db.race_registrations.find({"race_id": x["id"], "stato": "confermata"}, {"_id": 0, "percorso_id": 1, "pettorale": 1}).to_list(200000)
+        taken = {g["pettorale"] for g in regs if g.get("pettorale") is not None}
+        out = []
+        for k, sr in cfg["serie"].items():
+            mine = [g for g in regs if _bib_key(cfg, g) == k]
+            nums = sorted(g["pettorale"] for g in mine if g.get("pettorale") is not None)
+            ris, esc = _bib_sets(sr)
+            libera = None if sr["a"] is None else max(0, sr["a"] - sr["da"] + 1 - sum(1 for n in (ris | esc | taken) if sr["da"] <= n <= sr["a"]))
+            out.append({"key": k, **sr, "iscritti": len(mine), "assegnati": len(nums), "mancanti": len(mine) - len(nums), "disponibili": libera,
+                        "primo": nums[0] if nums else None, "ultimo": nums[-1] if nums else None,
+                        "insufficienti": libera is not None and libera < len(mine) - len(nums)})
+        allnums = sorted(taken)
+        ass = len(allnums)
+        return {"config": cfg, "serie": out, "stato": "pubblicati" if cfg["pubblicati"] and ass else "assegnati" if ass else "da_assegnare",
+                "confermati": len(regs), "assegnati": ass, "da_assegnare": len(regs) - ass,
+                "disponibili": None if any(s_["disponibili"] is None for s_ in out) else sum(s_["disponibili"] for s_ in out),
+                "primo": allnums[0] if allnums else None, "ultimo": allnums[-1] if allnums else None,
+                "manuali": await db.race_registrations.count_documents({"race_id": x["id"], "stato": "confermata", "pettorale_manuale": True, "pettorale": {"$type": "number"}}),
+                "da_comunicare": await db.race_registrations.count_documents({"race_id": x["id"], "stato": "confermata", "pettorale": {"$type": "number"}, "$expr": {"$ne": ["$pettorale", "$pettorale_comunicato"]}}),
+                "storico": await db.race_bib_log.find({"race_id": x["id"]}, {"_id": 0, "org_id": 0, "race_id": 0}).sort("at", -1).to_list(40)}
+
+    @r.get("/race/events/{rid}/bibs")
+    async def bibs(rid: str, user: dict = Depends(editor)):
+        return await _bib_summary(await _race(user, rid))
+
+    @r.put("/race/events/{rid}/bibs/config")
+    async def bibs_config(rid: str, body: BibConfigIn, user: dict = Depends(editor)):
+        x = await _race(user, rid)
+        names = {p["id"]: p["nome"] for p in x.get("percorsi") or []} if body.modo == "percorso" else {"evento": "Tutto l'evento"}
+        serie = {}
+        for k, nome in names.items():
+            sr = (body.serie.get(k) or BibSerieIn()).model_dump()
+            if sr["a"] is not None and sr["a"] < sr["da"]:
+                raise HTTPException(status_code=422, detail=f"«{nome}»: il numero finale deve essere uguale o superiore al numero iniziale")
+            parse_nums(sr["riservati"], f"«{nome}» · numeri riservati")
+            parse_nums(sr["esclusi"], f"«{nome}» · numeri esclusi")
+            serie[k] = sr
+        ks = list(serie)
+        for i, a in enumerate(ks):
+            for b in ks[i + 1:]:
+                if serie[a]["da"] <= (serie[b]["a"] or BIB_MAX) and serie[b]["da"] <= (serie[a]["a"] or BIB_MAX):
+                    raise HTTPException(status_code=422, detail=f"Le numerazioni di «{names[a]}» e «{names[b]}» si sovrappongono: indica un numero finale oppure sposta il numero iniziale")
+        await db.race_events.update_one({"id": rid}, {"$set": {"pettorali.modo": body.modo, "pettorali.serie": serie, "pettorali.ritiro": body.ritiro.strip(), "updated_at": _iso()}})
+        desc = "; ".join(f"{names[k]}: da {v['da']}" + (f" a {v['a']}" if v["a"] else "") for k, v in serie.items())
+        await _bib_log(x["org_id"], rid, user, "Numerazione configurata", ("Numerazione unica" if body.modo == "unica" else "Numerazione per percorso") + f" · {desc}")
+        return await _bib_summary(await _race(user, rid))
+
+    @r.post("/race/events/{rid}/bibs/generate")
+    async def bibs_generate(rid: str, body: BibGenIn, user: dict = Depends(editor)):
+        x = await _race(user, rid)
+        if body.modo == "rigenera" and not body.conferma:
+            raise HTTPException(status_code=422, detail="La rigenerazione richiede una conferma esplicita")
+        limit = _iso(_now() - timedelta(minutes=5))
+        got = await db.race_events.update_one({"id": rid, "$or": [{"pettorali.lock": None}, {"pettorali.lock": {"$lt": limit}}]}, {"$set": {"pettorali.lock": _iso()}})
+        if not got.modified_count:
+            raise HTTPException(status_code=409, detail="È già in corso un'assegnazione dei pettorali per questo evento: attendi qualche secondo e riprova")
+        try:
+            cfg = _bib_cfg(x)
+            regs = await db.race_registrations.find({"race_id": rid, "stato": "confermata"}, {"_id": 0, "id": 1, "percorso_id": 1, "pettorale": 1, "pettorale_manuale": 1}).to_list(200000)
+            has = [g for g in regs if g.get("pettorale") is not None]
+            if body.modo == "genera" and has:
+                raise HTTPException(status_code=409, detail="I pettorali sono già stati generati: usa «Assegna pettorali mancanti» per i nuovi iscritti oppure rigenera tutto dalle impostazioni avanzate")
+            if body.modo == "rigenera":
+                keep = [g for g in has if body.mantieni_manuali and g.get("pettorale_manuale")]
+                kept = {g["id"] for g in keep}
+                targets = [g for g in regs if g["id"] not in kept]
+            else:
+                keep, targets = has, [g for g in regs if g.get("pettorale") is None]
+            if not targets:
+                raise HTTPException(status_code=409, detail="Non ci sono iscritti confermati senza pettorale" if regs else "Non ci sono ancora iscritti confermati")
+            taken = {g["pettorale"] for g in keep}
+            rnd, ops, now = random.SystemRandom(), [], _iso()
+            for k, sr in cfg["serie"].items():
+                mine = [g for g in targets if _bib_key(cfg, g) == k]
+                if not mine:
+                    continue
+                skip = set().union(*_bib_sets(sr)) | taken
+                nums, n = [], sr["da"]
+                while len(nums) < len(mine) and (sr["a"] is None or n <= sr["a"]) and n <= BIB_MAX:
+                    if n not in skip:
+                        nums.append(n)
+                    n += 1
+                if len(nums) < len(mine):
+                    raise HTTPException(status_code=409, detail=f"Numeri insufficienti per «{sr['nome']}»: servono {len(mine)} pettorali ma ne restano {len(nums)}. Amplia l'intervallo in «Configura numerazione»")
+                rnd.shuffle(nums)  # distribuzione casuale: nessun legame con ordine di iscrizione, alfabetico o tempo dichiarato
+                taken.update(nums)
+                ops += [UpdateOne({"id": g["id"], "race_id": rid}, {"$set": {"pettorale": num, "pettorale_manuale": False, "pettorale_at": now}}) for g, num in zip(mine, nums)]
+            orphan = [g for g in targets if _bib_key(cfg, g) not in cfg["serie"]]
+            if orphan:
+                raise HTTPException(status_code=409, detail="Alcuni iscritti appartengono a un percorso non più presente: controlla i percorsi dell'evento")
+            if body.modo == "rigenera":
+                await db.race_registrations.update_many({"race_id": rid, "id": {"$in": [g["id"] for g in targets]}}, {"$unset": {"pettorale": ""}})
+            await db.race_registrations.bulk_write(ops, ordered=False)
+            await db.race_events.update_one({"id": rid}, {"$set": {"pettorali.generati_at": now}})
+            lab = {"genera": "Pettorali generati", "mancanti": "Pettorali mancanti assegnati", "rigenera": "Pettorali rigenerati"}[body.modo]
+            await _bib_log(x["org_id"], rid, user, lab, f"{len(ops)} partecipanti, assegnazione casuale" + (f" · {len(keep)} pettorali manuali mantenuti" if body.modo == "rigenera" and keep else ""))
+            await audit(user, "race_bibs_" + body.modo, org_id=x["org_id"], detail=f"{len(ops)} pettorali")
+        finally:
+            await db.race_events.update_one({"id": rid}, {"$set": {"pettorali.lock": None}})
+        return {"assegnati_ora": len(ops), **(await _bib_summary(await _race(user, rid)))}
+
+    @r.put("/race/registrations/{reg_id}/bib")
+    async def bib_set(reg_id: str, body: BibSetIn, user: dict = Depends(editor)):
+        g = await db.race_registrations.find_one({"org_id": user["org_id"], "id": reg_id}, {"_id": 0})
+        if not g:
+            raise HTTPException(status_code=404, detail="Iscrizione non trovata")
+        x = await _race(user, g["race_id"])
+        who, old, n = f"{g['nome']} {g['cognome']}", g.get("pettorale"), body.pettorale
+        warn = "I pettorali sono già pubblicati: se hai inviato la comunicazione, avvisa il partecipante del nuovo numero." if (x.get("pettorali") or {}).get("pubblicati") else None
+        if n is None:
+            await db.race_registrations.update_one({"id": reg_id}, {"$unset": {"pettorale": "", "pettorale_manuale": ""}})
+            if old is not None:
+                await _bib_log(x["org_id"], x["id"], user, "Pettorale rimosso", f"{who}: rimosso il {old}")
+            return {"ok": True, "pettorale": None, "avviso": warn}
+        if g["stato"] != "confermata":
+            raise HTTPException(status_code=409, detail="Il pettorale si può assegnare solo a un'iscrizione confermata")
+        if n == old:
+            return {"ok": True, "pettorale": n, "avviso": None}
+        cfg = _bib_cfg(x)
+        sr = cfg["serie"].get(_bib_key(cfg, g))
+        why = _bib_check(sr, n) if sr else "Il percorso di questo iscritto non è più presente nell'evento"
+        h = await db.race_registrations.find_one({"race_id": x["id"], "pettorale": n, "id": {"$ne": reg_id}}, {"_id": 0})
+        if why and not h:
+            raise HTTPException(status_code=422, detail=why)
+        st = {"pettorale_manuale": True, "pettorale_at": _iso()}
+        if h:
+            hwho = f"{h['nome']} {h['cognome']}"
+            hsr = cfg["serie"].get(_bib_key(cfg, h))
+            can = old is not None and not why and h["stato"] == "confermata" and bool(hsr) and _bib_check(hsr, old) is None
+            if not body.scambia or not can:
+                msg = f"Il pettorale {n} è già assegnato a {hwho}." + ("" if can else " Lo scambio non è possibile: " + ("questo partecipante non ha ancora un numero da cedere." if old is None else "i due partecipanti hanno numerazioni diverse."))
+                raise HTTPException(status_code=409, detail={"message": msg, "holder": {"id": h["id"], "nome": h["nome"], "cognome": h["cognome"], "pettorale": n, "percorso": h.get("percorso")}, "can_swap": can})
+            await db.race_registrations.update_one({"id": h["id"]}, {"$unset": {"pettorale": ""}})
+            await db.race_registrations.update_one({"id": reg_id}, {"$set": {"pettorale": n, **st}})
+            await db.race_registrations.update_one({"id": h["id"]}, {"$set": {"pettorale": old, **st}})
+            await _bib_log(x["org_id"], x["id"], user, "Pettorali scambiati", f"{who}: {old} → {n} · {hwho}: {n} → {old}")
+            return {"ok": True, "pettorale": n, "scambiato_con": hwho, "avviso": warn}
+        try:
+            await db.race_registrations.update_one({"id": reg_id}, {"$set": {"pettorale": n, **st}})
+        except DuplicateKeyError:
+            raise HTTPException(status_code=409, detail=f"Il pettorale {n} è appena stato assegnato a un altro partecipante")
+        ris = n in _bib_sets(sr)[0]
+        await _bib_log(x["org_id"], x["id"], user, "Pettorale modificato" if old is not None else "Pettorale assegnato a mano",
+                       f"{who}: {old if old is not None else 'nessuno'} → {n}" + (" (numero riservato)" if ris else ""))
+        return {"ok": True, "pettorale": n, "avviso": warn}
+
+    @r.post("/race/events/{rid}/bibs/publish")
+    async def bibs_publish(rid: str, body: BibPublishIn, user: dict = Depends(editor)):
+        x = await _race(user, rid)
+        if body.pubblica and not await db.race_registrations.count_documents({"race_id": rid, "stato": "confermata", "pettorale": {"$type": "number"}}):
+            raise HTTPException(status_code=409, detail="Non ci sono pettorali da pubblicare: genera prima i pettorali")
+        await db.race_events.update_one({"id": rid}, {"$set": {"pettorali.pubblicati": body.pubblica, "pettorali.pubblicati_at": _iso() if body.pubblica else None}})
+        await _bib_log(x["org_id"], rid, user, "Pettorali pubblicati" if body.pubblica else "Pubblicazione ritirata", "I partecipanti vedono il proprio numero nella pagina dell'iscrizione" if body.pubblica else "I numeri non sono più visibili ai partecipanti")
+        await audit(user, "race_bibs_pubblicati" if body.pubblica else "race_bibs_nascosti", org_id=x["org_id"])
+        return await _bib_summary(await _race(user, rid))
+
+    async def _bib_send(x: dict, ev: dict, orders: dict, user: dict):
+        sent = skipped = 0
+        ritiro = (x.get("pettorali") or {}).get("ritiro") or ""
+        for oid, regs in orders.items():
+            try:
+                o = await db.race_orders.find_one({"id": oid}, {"_id": 0, "buyer": 1, "token": 1, "numero": 1})
+                to = ((o or {}).get("buyer") or {}).get("email") or ""
+                rows = "".join(f"<tr><td style='padding:8px 0;border-bottom:1px solid #eee'><b>{escape(g['nome'])} {escape(g['cognome'])}</b><br><span style='color:#64748b;font-size:13px'>{escape(g['percorso'])} · codice {escape(g['numero'])}</span></td>"
+                               f"<td style='padding:8px 0;border-bottom:1px solid #eee;text-align:right;font-size:22px;font-weight:bold'>{g['pettorale']}</td></tr>" for g in regs)
+                html = ("<div style='font-family:Arial,sans-serif;max-width:560px;margin:auto;background:#fff;color:#0f172a'>"
+                        f"<h2 style='margin:8px 0'>Il tuo pettorale per {escape(ev.get('nome') or '')}</h2><p>Ciao {escape(o['buyer'].get('nome') or '')}, ecco i numeri di pettorale assegnati.</p>"
+                        f"<table style='width:100%;border-collapse:collapse;font-size:14px'>{rows}</table>"
+                        + (f"<h3 style='margin:20px 0 6px'>Ritiro del pettorale</h3><p style='white-space:pre-line'>{escape(ritiro)}</p>" if ritiro else "")
+                        + f"<p style='margin:20px 0'><a href='{app_url}/iscrizioni/ordine/{o['token']}' style='background:#0ea5a4;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none'>Vedi la tua iscrizione</a></p>"
+                        f"<p style='font-size:12px;color:#94a3b8'>Ordine {escape(o['numero'])} · Iscrizioni gestite con CRMEvent Race</p></div>")
+                mid = None if x.get("demo") or not to else await send_email(to=to, subject=f"Il tuo pettorale – {ev.get('nome')}", html=html)
+                sent, skipped = sent + (1 if mid else 0), skipped + (0 if mid else 1)
+                for g in regs:
+                    await db.race_registrations.update_one({"id": g["id"]}, {"$set": {"pettorale_comunicato": g["pettorale"], "pettorale_comunicato_at": _iso()}})
+            except Exception as e:
+                skipped += 1
+                log.warning("race bib mail failed: %s", type(e).__name__)
+            await db.race_events.update_one({"id": x["id"]}, {"$set": {"pettorali.invio.inviate": sent, "pettorali.invio.non_spedite": skipped}})
+        await db.race_events.update_one({"id": x["id"]}, {"$set": {"pettorali.invio.stato": "completato", "pettorali.invio.fine": _iso()}})
+        await _bib_log(x["org_id"], x["id"], user, "Comunicazione pettorali inviata", f"{sent} email inviate" + (f", {skipped} non spedite (indirizzi di prova o mancanti)" if skipped else ""))
+
+    @r.post("/race/events/{rid}/bibs/notify")
+    async def bibs_notify(rid: str, user: dict = Depends(editor)):
+        x = await _race(user, rid)
+        c = x.get("pettorali") or {}
+        if not c.get("pubblicati"):
+            raise HTTPException(status_code=409, detail="Pubblica i pettorali prima di inviare la comunicazione")
+        if (c.get("invio") or {}).get("stato") == "in_corso" and (c["invio"].get("inizio") or "") > _iso(_now() - timedelta(minutes=30)):
+            raise HTTPException(status_code=409, detail="Un invio è già in corso")
+        orders = {}
+        async for g in db.race_registrations.find({"race_id": rid, "stato": "confermata", "pettorale": {"$type": "number"}, "$expr": {"$ne": ["$pettorale", "$pettorale_comunicato"]}}, {"_id": 0}).sort("pettorale", 1):
+            orders.setdefault(g["order_id"], []).append(g)
+        if not orders:
+            raise HTTPException(status_code=409, detail="Tutti i partecipanti hanno già ricevuto il proprio numero di pettorale")
+        await db.race_events.update_one({"id": rid}, {"$set": {"pettorali.invio": {"stato": "in_corso", "inizio": _iso(), "totale": len(orders), "inviate": 0, "non_spedite": 0}}})
+        asyncio.create_task(_bib_send(x, await _event(x["org_id"], x["event_id"]), orders, user))
+        return {"ok": True, "ordini": len(orders)}
+
+    @r.get("/race/events/{rid}/bibs/export")
+    async def bibs_export(rid: str, formato: str = "xlsx", stato: str = "confermata", user: dict = Depends(editor)):
+        x = await _race(user, rid)
+        f = {"race_id": rid, **({"stato": stato} if stato in ("confermata", "in_attesa", "annullata") else {})}
+        regs = await db.race_registrations.find(f, {"_id": 0}).to_list(200000)
+        regs.sort(key=lambda g: (g.get("pettorale") is None, g.get("pettorale") or 0, g["cognome"].lower(), g["nome"].lower()))
+        tempo = next((c["key"] for c in x.get("modulo") or [] if "tempo" in (c.get("label") or "").lower()), None)
+        st = {"confermata": "Confermata", "in_attesa": "In attesa di pagamento", "annullata": "Annullata"}
+        head = ["Pettorale", "Nome", "Cognome", "Data di nascita", "Sesso", "Percorso", "Categoria", "Società sportiva", "Gruppo", "Tempo dichiarato", "Codice iscrizione", "Numero ordine", "Stato iscrizione"]
+        def row(g):
+            d = g.get("dati") or {}
+            dn = d.get("data_nascita") or ""
+            return [g.get("pettorale") if g.get("pettorale") is not None else "", g["nome"], g["cognome"], f"{dn[8:10]}/{dn[5:7]}/{dn[:4]}" if len(dn) == 10 else dn,
+                    d.get("genere") or "", g.get("percorso") or "", g.get("categoria") or "", d.get("societa") or "", g.get("gruppo") or "", (d.get(tempo) if tempo else "") or "",
+                    g["numero"], g.get("ordine") or "", st.get(g["stato"], g["stato"])]
+        name = f"pettorali-{x['slug']}"
+        if formato == "csv":
+            buf = io.StringIO()
+            w = csv.writer(buf, delimiter=";")
+            w.writerow(head)
+            w.writerows(row(g) for g in regs)
+            return Response(content=("\ufeff" + buf.getvalue()).encode("utf-8"), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{name}.csv"'})
+        from openpyxl import Workbook
+        wb = Workbook(write_only=True)
+        ws = wb.create_sheet("Pettorali")
+        ws.append(head)
+        for g in regs:
+            ws.append(row(g))
+        out = io.BytesIO()
+        wb.save(out)
+        return Response(content=out.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": f'attachment; filename="{name}.xlsx"'})
 
     # ---------------- pagina pubblica ----------------
     async def _pub_race(slug: str) -> dict:
@@ -632,13 +1000,14 @@ def build(db, deps: dict):
             raise HTTPException(status_code=404, detail="Pagina di iscrizione non trovata")
         return x
 
-    async def _public(x: dict) -> dict:
+    async def _public(x: dict, brand: bool = True) -> dict:
         await sweep(x["id"])
         ev, used = await _event(x["org_id"], x["event_id"]), await _used(x["id"])
         org = await db.organizations.find_one({"id": x["org_id"]}, {"_id": 0, "nome": 1}) or {}
         ok, why = _open_state(x, used)
         av = _avail(x, used)
-        return {"slug": x["slug"], "aperte": ok, "motivo": why, "prova": PAY == "simulazione" and _paid(x), "pagamenti_online": PAY != "off", "demo": bool(x.get("demo")),
+        sh = await shop["public"](x)
+        return {**(await site["branding"](x) if brand else {}), "prodotti": sh["prodotti"], "slug": x["slug"], "aperte": ok, "motivo": why, "prova": PAY == "simulazione" and _paid(x), "pagamenti_online": PAY != "off", "demo": bool(x.get("demo")),
                 "evento": {**{k: ev.get(k) for k in EVENT_FIELDS if k != "logo_url"}, "logo_url": await deps["logo_url"](x["org_id"], ev) if ev.get("logo_url") else None},
                 "cover_url": x.get("cover_url"), "colore": x.get("colore"), "descrizione": x.get("descrizione"), "regolamento_url": x.get("regolamento_url"),
                 "organizzatore": {"nome": (x.get("contatti") or {}).get("nome") or org.get("nome"), "email": (x.get("contatti") or {}).get("email"), "telefono": (x.get("contatti") or {}).get("telefono")},
@@ -647,7 +1016,7 @@ def build(db, deps: dict):
                 "percorsi": [{**{k: p.get(k) for k in ("id", "nome", "distanza_km", "dislivello_m", "partenza", "competitivo", "eta_min", "eta_max", "categorie")},
                               "disponibili": av["percorsi"][p["id"]]["disponibili"]} for p in x.get("percorsi") or [] if p.get("aperto", True)],
                 "quote": [{**{k: q.get(k) for k in ("id", "nome", "descrizione", "percorso_id", "categoria_id", "tipo", "persone", "eta_min", "eta_max")},
-                           **tier_state(q, used.get(f"price|{q['id']}", 0))} for q in x.get("quote") or [] if q.get("attiva", True) and (PAY != "off" or not _q_paid(q))],
+                           **tier_state(q, used.get(f"price|{q['id']}", 0)), "inclusi": sh["inclusi"].get(q["id"]) or []} for q in x.get("quote") or [] if q.get("attiva", True) and (PAY != "off" or not _q_paid(q))],
                 "modulo": [c for c in x.get("modulo") or [] if c.get("enabled")]}
 
     @r.get("/public/race/host/{sub}")
@@ -705,14 +1074,18 @@ def build(db, deps: dict):
         logo = await deps["logo_url"](x["org_id"], ev) if ev.get("logo_url") else None
         rows = "".join(f"<tr><td style='padding:6px 0;border-bottom:1px solid #eee'>{escape(g['nome'])} {escape(g['cognome'])}</td>"
                        f"<td style='padding:6px 0;border-bottom:1px solid #eee'>{escape(g['percorso'])}</td>"
-                       f"<td style='padding:6px 0;border-bottom:1px solid #eee;text-align:right'>N. {escape(g['numero'])}</td></tr>" for g in regs)
+                       f"<td style='padding:6px 0;border-bottom:1px solid #eee;text-align:right'>Codice {escape(g['numero'])}</td></tr>" for g in regs)
         prova = "<p style='background:#fef3c7;padding:10px;border-radius:8px;font-size:13px'><b>Iscrizione di prova:</b> nessun pagamento reale è stato effettuato.</p>" if o.get("simulato") else ""
         html = ("<div style='font-family:Arial,sans-serif;max-width:560px;margin:auto;background:#fff;color:#0f172a'>"
                 + (f"<div style='text-align:center;padding:16px;background:#fff'><img src='{escape(logo)}' alt='' style='max-height:80px'></div>" if logo else "")
                 + f"<h2 style='margin:8px 0'>Iscrizione confermata</h2><p>Ciao {escape(o['buyer'].get('nome') or '')}, la tua iscrizione a <b>{escape(ev.get('nome') or '')}</b> è confermata.</p>{prova}"
                 f"<p style='font-size:13px;color:#475569'>Ordine {escape(o['numero'])} · Totale {o['totale']:.2f} €</p>"
                 f"<table style='width:100%;border-collapse:collapse;font-size:14px'>{rows}</table>"
-                f"<p style='margin:20px 0'><a href='{app_url}/iscrizioni/ordine/{o['token']}' style='background:#0ea5a4;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none'>Vedi la tua iscrizione</a></p>"
+                + ("<h3 style='margin:18px 0 4px;font-size:15px'>Prodotti e servizi</h3><table style='width:100%;border-collapse:collapse;font-size:14px'>" + "".join(
+                    f"<tr><td style='padding:6px 0;border-bottom:1px solid #eee'>{ln['quantita']} × {escape(ln['nome'])}{' · ' + escape(ln['variante']) if ln.get('variante') else ''}"
+                    f"{' (' + escape(ln['partecipante']) + ')' if ln.get('partecipante') else ''}</td><td style='padding:6px 0;border-bottom:1px solid #eee;text-align:right'>"
+                    + ("incluso" if ln.get("incluso") else f"{ln['totale']:.2f} €") + "</td></tr>" for ln in o["prodotti"]) + "</table>" if o.get("prodotti") else "")
+                + f"<p style='margin:20px 0'><a href='{app_url}/iscrizioni/ordine/{o['token']}' style='background:#0ea5a4;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none'>Vedi la tua iscrizione</a></p>"
                 f"<p style='font-size:12px;color:#94a3b8'>Iscrizioni gestite con CRMEvent Race</p></div>")
         try:
             mid = await send_email(to=to, subject=f"Iscrizione confermata – {ev.get('nome')}", html=html)
@@ -731,6 +1104,7 @@ def build(db, deps: dict):
                                                 {"$set": {"stato": "confermata", "pagamento": "pagato" if o["totale"] > 0 else "non_dovuto", "confermata_at": _iso()}})
         regs = await db.race_registrations.find({"order_id": o["id"]}, {"_id": 0}).to_list(500)
         await _mail(x, await _event(x["org_id"], x["event_id"]), res, regs)
+        _after(comms["touch_order"](o["id"]))
         return res
 
     @r.post("/public/race/{slug}/orders")
@@ -797,6 +1171,8 @@ def build(db, deps: dict):
             raise HTTPException(status_code=422, detail=f"Puoi iscrivere al massimo {isc.get('max_per_ordine') or 10} persone per volta")
         if minors and not body.consents.get("minori"):
             raise HTTPException(status_code=422, detail="Per i partecipanti minorenni serve la dichiarazione del genitore o tutore")
+        plines, pneed, pcaps, plabels = await shop["cart"](x, body, people)
+        need.update(pneed)
         if PAY != "simulazione" and any(_q_paid(quote[it.quota_id]) for it in body.items):
             raise HTTPException(status_code=409, detail="Le iscrizioni a pagamento non sono ancora disponibili per questo evento")
         keys = [_pkey(pp["dati"], buyer["email"]) for pp in people]
@@ -816,7 +1192,7 @@ def build(db, deps: dict):
                 raise HTTPException(status_code=409, detail=f"{pp['dati']['nome']} {pp['dati']['cognome']} risulta già iscritto a questo evento"
                                     + (" con un pagamento ancora in corso" if other and other["stato"] == "in_attesa" else ""))
         need["event"] = n
-        caps = {"event": isc.get("max_totale"), **{f"course|{pid}": pp.get("max") for pid, pp in percorsi.items()}}
+        caps = {"event": isc.get("max_totale"), **{f"course|{pid}": pp.get("max") for pid, pp in percorsi.items()}, **pcaps}
         done, got = [], {}
         for key, qty in need.items():
             got[key] = await _reserve(f"{x['id']}|{key}", qty, caps.get(key))
@@ -824,7 +1200,8 @@ def build(db, deps: dict):
                 for k2, q2 in done:
                     await _release(f"{x['id']}|{k2}", q2)
                 await db.race_locks.delete_many({"order_id": oid})
-                raise HTTPException(status_code=409, detail="Posti esauriti: non ci sono abbastanza posti disponibili per questa iscrizione")
+                raise HTTPException(status_code=409, detail=f"«{plabels[key]}» non è più disponibile nella quantità richiesta: riduci la quantità o scegli un'altra variante" if key in plabels
+                                    else "Posti esauriti: non ci sono abbastanza posti disponibili per questa iscrizione")
             done.append((key, qty))
         # prezzo definitivo: fascia calcolata sul numero progressivo assegnato dalla prenotazione atomica (corretto anche con iscrizioni contemporanee)
         totale = 0.0
@@ -835,18 +1212,27 @@ def build(db, deps: dict):
             totale += ln["totale"]
         for pp in people:
             pp["importo"] = round(next(ln["prezzo"] for ln in lines if ln["quota_id"] == pp["quota"]["id"]) / pp["quota"]["persone"], 2)
-        totale = round(totale, 2)
+        quote_tot = round(totale, 2)
+        rids = [uuid.uuid4().hex for _ in people]
+        for ln in plines:
+            i = ln.pop("reg_index")
+            ln["reg_id"] = rids[i] if i is not None else None
+            ln["partecipante"] = f"{people[i]['dati']['nome']} {people[i]['dati']['cognome']}" if i is not None else None
+        prod_tot = round(sum(ln["totale"] for ln in plines if ln["tipo"] != "servizio"), 2)
+        serv_tot = round(sum(ln["totale"] for ln in plines if ln["tipo"] == "servizio"), 2)
+        totale = round(quote_tot + prod_tot + serv_tot, 2)
         seq = (await db.race_counters.find_one_and_update({"_id": f"{x['id']}|seq"}, {"$inc": {"used": n}}, upsert=True, return_document=ReturnDocument.AFTER))["used"] - n
         o = {"id": oid, "chiavi": keys, "org_id": x["org_id"], "race_id": x["id"], "numero": f"{x['slug'][:3].upper()}-{secrets.token_hex(3).upper()}", "token": secrets.token_urlsafe(24),
-             "buyer": buyer, "gruppo": (body.gruppo or "").strip() or None if isc.get("gruppi") else None, "righe": lines, "partecipanti": n, "totale": totale, "valuta": "EUR",
+             "buyer": buyer, "gruppo": (body.gruppo or "").strip() or None if isc.get("gruppi") else None, "righe": lines, "prodotti": plines, "partecipanti": n, "totale": totale, "valuta": "EUR",
+             "totali": {"iscrizioni": quote_tot, "prodotti": prod_tot, "servizi": serv_tot, "sconti": 0.0, "commissioni": 0.0, "totale": totale},
              "stato": "in_attesa", "simulato": totale > 0, "riserve": need,
-             "pagamento": {"stato": "in_attesa" if totale > 0 else "non_dovuto", "metodo": None, "provider": None, "provider_ref": None, "commissione": None,
+             "pagamento": {"stato": "in_attesa" if totale > 0 else "non_dovuto", "metodo": None, "provider": None, "provider_ref": None, "commissione": None, "rimborsato": 0.0, "commissioni_previste": await shop["expected_fees"](quote_tot, round(prod_tot + serv_tot, 2)),
                            "commissioni_a_carico": (x.get("pagamenti") or {}).get("commissioni_a_carico")},
              "consensi": {"privacy": True, "regolamento": True, "marketing": bool(body.consents.get("marketing")), "minori": bool(body.consents.get("minori")), "at": _iso()},
              "hold_expires_at": _iso(_now() + timedelta(minutes=isc.get("hold_minuti") or 15)), "storico": [{"at": _iso(), "azione": "Ordine creato"}], "created_at": _iso(), "updated_at": _iso()}
         await db.race_orders.insert_one({**o})
         await db.race_registrations.insert_many([{
-            "id": uuid.uuid4().hex, "org_id": x["org_id"], "race_id": x["id"], "event_id": x["event_id"], "order_id": oid, "ordine": o["numero"], "numero": f"{seq + i + 1:05d}",
+            "id": rids[i], "org_id": x["org_id"], "race_id": x["id"], "event_id": x["event_id"], "order_id": oid, "ordine": o["numero"], "numero": f"{seq + i + 1:05d}",
             "nome": pp["dati"]["nome"], "cognome": pp["dati"]["cognome"], "email": pp["dati"].get("email") or (buyer["email"] if i == 0 else ""), "cellulare": pp["dati"].get("cellulare") or "",
             "dati": pp["dati"], "percorso_id": pp["percorso"]["id"], "percorso": pp["percorso"]["nome"], "categoria_id": pp["categoria_id"],
             "categoria": next((c["nome"] for c in pp["percorso"].get("categorie") or [] if c["id"] == pp["categoria_id"]), None),
@@ -860,7 +1246,11 @@ def build(db, deps: dict):
         return {"numero": o["numero"], "stato": o["stato"], "totale": o["totale"], "simulato": o.get("simulato"), "pagamento": o["pagamento"]["stato"], "righe": o["righe"],
                 "buyer": {"nome": o["buyer"]["nome"], "email": o["buyer"]["email"]}, "gruppo": o.get("gruppo"), "hold_expires_at": o.get("hold_expires_at"),
                 "evento": {k: ev.get(k) for k in ("nome", "data_inizio", "ora_inizio", "localita", "citta")}, "slug": x["slug"], "colore": x.get("colore"), "demo": bool(x.get("demo")),
-                "partecipanti": [{k: g.get(k) for k in ("numero", "nome", "cognome", "percorso", "categoria", "quota", "stato")} for g in regs]}
+                "prodotti": [{k: ln.get(k) for k in ("nome", "variante", "tipo", "prezzo", "quantita", "totale", "incluso", "partecipante", "consegnati", "annullati", "ritiro")} for ln in o.get("prodotti") or []],
+                "totali": o.get("totali") or {"iscrizioni": o["totale"], "prodotti": 0, "servizi": 0, "sconti": 0, "commissioni": 0, "totale": o["totale"]},
+                "pettorali": {"pubblicati": bool((x.get("pettorali") or {}).get("pubblicati")), "ritiro": (x.get("pettorali") or {}).get("ritiro") or ""},
+                "partecipanti": [{**{k: g.get(k) for k in ("numero", "nome", "cognome", "percorso", "categoria", "quota", "stato")},
+                                  "pettorale": g.get("pettorale") if (x.get("pettorali") or {}).get("pubblicati") and g.get("stato") == "confermata" else None} for g in regs]}
 
     async def _order(token: str) -> tuple:
         o = await db.race_orders.find_one({"token": token}, {"_id": 0})
@@ -948,4 +1338,4 @@ def build(db, deps: dict):
                              "email": "servizio email di CRMEvent"},
             "pagine": pages, "operazioni": ops}
 
-    return {"router": r, "ensure_indexes": ensure_indexes, "is_race_only": is_race_only, "svc": svc}
+    return {"router": r, "ensure_indexes": ensure_indexes, "is_race_only": is_race_only, "svc": svc, "comms_on_event": comms["on_event"], "comms_indexes": comms["ensure_indexes"]}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Copy, ExternalLink, QrCode, Code2, Rocket, Lock, Unlock, CreditCard, Info, Download, Search, Ban } from "lucide-react";
+import { Copy, ExternalLink, QrCode, Code2, Rocket, Lock, Unlock, CreditCard, Info, Download, Search, Ban, Pencil, Check, X } from "lucide-react";
 import api, { formatApiError } from "@/lib/api";
 import { eur, itDate } from "@/lib/race";
 import { Card, Btn, Pill, inputCls, selCls } from "@/components/race/ui";
@@ -101,7 +101,46 @@ export function PublishPanel({ race, setRace, flush }) {
   );
 }
 
-export function RegistrationsTable({ raceId, percorsi = [], showEvent, events = [], initialStato = "" }) {
+function BibCell({ g, onDone }) {
+  const [edit, setEdit] = useState(false);
+  const [v, setV] = useState("");
+  const [busy, setBusy] = useState(false);
+  const who = `${g.nome} ${g.cognome}`;
+  const send = async (pettorale, scambia = false) => {
+    setBusy(true);
+    try {
+      const { data } = await api.put(`/race/registrations/${g.id}/bib`, { pettorale, scambia });
+      toast.success(pettorale == null ? "Pettorale rimosso" : data.scambiato_con ? `Pettorali scambiati con ${data.scambiato_con}` : `Pettorale ${pettorale} assegnato a ${who}`);
+      if (data.avviso) toast.warning(data.avviso, { duration: 8000 });
+      setEdit(false); onDone();
+    } catch (e) {
+      const d = e.response?.data?.detail;
+      if (d?.holder && d.can_swap) { if (window.confirm(`${d.message}\n\nVuoi scambiare i due numeri? ${who} avrà il ${pettorale} e ${d.holder.nome} ${d.holder.cognome} il ${g.pettorale}.`)) { setBusy(false); return send(pettorale, true); } }
+      else toast.error(formatApiError(d), { duration: 8000 });
+    }
+    setBusy(false);
+    return null;
+  };
+  if (g.stato !== "confermata") return <span className="text-slate-300">—</span>;
+  if (!edit) return (
+    <span className="inline-flex items-center gap-1.5">
+      {g.pettorale != null ? <span className="rounded-lg bg-slate-900 px-2 py-0.5 font-mono text-sm font-bold text-white" data-testid={`bib-value-${g.numero}`}>{g.pettorale}</span> : <span className="text-xs text-slate-400" data-testid={`bib-value-${g.numero}`}>Da assegnare</span>}
+      {g.pettorale_manuale && g.pettorale != null && <span className="rounded bg-slate-100 px-1 text-[10px] font-bold uppercase text-slate-500" title="Assegnato o modificato a mano">M</span>}
+      <button type="button" onClick={() => { setV(g.pettorale ?? ""); setEdit(true); }} title="Modifica pettorale" aria-label={`Modifica pettorale di ${who}`} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700" data-testid={`bib-edit-${g.numero}`}><Pencil className="h-3.5 w-3.5" /></button>
+    </span>);
+  return (
+    <form className="inline-flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); if (String(v).trim() === "") send(null); else send(Number(v)); }}>
+      <input autoFocus type="number" min="1" value={v} onChange={(e) => setV(e.target.value)} aria-label={`Numero di pettorale di ${who}`} className="h-8 w-20 rounded-lg border border-slate-300 px-2 font-mono text-sm" data-testid={`bib-input-${g.numero}`} />
+      <button type="submit" disabled={busy} title="Salva" className="rounded p-1.5 text-emerald-600 hover:bg-emerald-50" data-testid={`bib-save-${g.numero}`}><Check className="h-4 w-4" /></button>
+      {g.pettorale != null && <button type="button" disabled={busy} onClick={() => window.confirm(`Rimuovere il pettorale ${g.pettorale} da ${who}?`) && send(null)} title="Rimuovi pettorale" className="rounded p-1.5 text-red-500 hover:bg-red-50" data-testid={`bib-remove-${g.numero}`}><Ban className="h-4 w-4" /></button>}
+      <button type="button" onClick={() => setEdit(false)} title="Annulla" className="rounded p-1.5 text-slate-400 hover:bg-slate-100" data-testid={`bib-cancel-${g.numero}`}><X className="h-4 w-4" /></button>
+    </form>);
+}
+
+export function RegistrationsTable({ raceId, percorsi = [], showEvent, events = [], initialStato = "", bibs = false, onBibChange }) {
+  const [bib, setBib] = useState("");
+  const [range, setRange] = useState({ da: "", a: "" });
+  const [sort, setSort] = useState("");
   const [rows, setRows] = useState(null);
   const [total, setTotal] = useState(0);
   const [q, setQ] = useState("");
@@ -109,10 +148,11 @@ export function RegistrationsTable({ raceId, percorsi = [], showEvent, events = 
   const [percorso, setPercorso] = useState("");
   const [tick, setTick] = useState(0);
   useEffect(() => {
-    const t = setTimeout(() => api.get("/race/registrations", { params: { race_id: raceId || undefined, q: q || undefined, stato: stato || undefined, percorso_id: percorso || undefined } })
+    const t = setTimeout(() => api.get("/race/registrations", { params: { race_id: raceId || undefined, q: q || undefined, stato: stato || undefined, percorso_id: percorso || undefined, pettorale: bib || undefined, bib_da: range.da || undefined, bib_a: range.a || undefined, sort: sort || undefined } })
       .then(({ data }) => { setRows(data.items); setTotal(data.total); }).catch(() => setRows([])), q ? 300 : 0);
     return () => clearTimeout(t);
-  }, [raceId, q, stato, percorso, tick]);
+  }, [raceId, q, stato, percorso, tick, bib, range.da, range.a, sort]);
+  const bibDone = () => { setTick((t) => t + 1); onBibChange?.(); };
   const cancel = async (g) => {
     if (!window.confirm(`Annullare l'iscrizione di ${g.nome} ${g.cognome}? Il posto tornerà disponibile.`)) return;
     try { await api.post(`/race/registrations/${g.id}/cancel`); toast.success("Iscrizione annullata"); setTick((t) => t + 1); } catch (e) { toast.error(formatApiError(e.response?.data?.detail)); }
@@ -121,20 +161,24 @@ export function RegistrationsTable({ raceId, percorsi = [], showEvent, events = 
   return (
     <div data-testid="race-registrations">
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="relative w-full sm:w-72"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input className={`${inputCls} pl-9`} placeholder="Cerca per nome, email o numero…" value={q} onChange={(e) => setQ(e.target.value)} data-testid="race-reg-search" /></div>
+        <div className="relative w-full sm:w-72"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input className={`${inputCls} pl-9`} placeholder="Cerca per nome, email, codice o pettorale…" value={q} onChange={(e) => setQ(e.target.value)} data-testid="race-reg-search" /></div>
         <select className={selCls} value={stato} onChange={(e) => setStato(e.target.value)} aria-label="Stato" data-testid="race-reg-stato"><option value="">Tutti gli stati</option><option value="confermata">Confermate</option><option value="in_attesa">In attesa di pagamento</option><option value="annullata">Annullate</option></select>
         {percorsi.length > 1 && <select className={selCls} value={percorso} onChange={(e) => setPercorso(e.target.value)} aria-label="Percorso" data-testid="race-reg-percorso"><option value="">Tutti i percorsi</option>{percorsi.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}</select>}
+        <select className={selCls} value={bib} onChange={(e) => setBib(e.target.value)} aria-label="Pettorale" data-testid="race-reg-bib"><option value="">Tutti i pettorali</option><option value="assegnato">Pettorale assegnato</option><option value="mancante">Pettorale mancante</option><option value="pubblicato">Pettorale pubblicato</option></select>
+        <span className="inline-flex items-center gap-1 text-sm text-slate-500">Dal n.<input type="number" min="1" value={range.da} onChange={(e) => setRange((r) => ({ ...r, da: e.target.value }))} aria-label="Pettorale da" className={`${inputCls} !w-20`} data-testid="race-reg-bib-da" />al<input type="number" min="1" value={range.a} onChange={(e) => setRange((r) => ({ ...r, a: e.target.value }))} aria-label="Pettorale a" className={`${inputCls} !w-20`} data-testid="race-reg-bib-a" /></span>
+        <select className={selCls} value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Ordinamento" data-testid="race-reg-sort"><option value="">Più recenti</option><option value="pettorale_asc">Pettorale crescente</option><option value="pettorale_desc">Pettorale decrescente</option></select>
         <span className="ml-auto text-sm text-slate-500" data-testid="race-reg-total">{total} {total === 1 ? "iscrizione" : "iscrizioni"}</span>
       </div>
       {rows === null ? <div className="h-40 animate-pulse rounded-2xl bg-slate-100" /> : rows.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500" data-testid="race-reg-empty">{q || stato || percorso ? "Nessuna iscrizione corrisponde alla ricerca." : "Non ci sono ancora iscrizioni. Condividi il link della pagina di iscrizione per iniziare."}</div>
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500" data-testid="race-reg-empty">{q || stato || percorso || bib || range.da || range.a || sort ? "Nessuna iscrizione corrisponde alla ricerca." : "Non ci sono ancora iscrizioni. Condividi il link della pagina di iscrizione per iniziare."}</div>
       ) : (<>
         <div className="hidden overflow-x-auto rounded-2xl border border-slate-200 bg-white md:block table-scroll">
           <table className="w-full text-sm">
             <thead><tr className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-              {["N.", "Partecipante", showEvent && "Evento", "Percorso", "Quota", "Importo", "Stato", "Iscritto il", ""].filter((h) => h !== false).map((h) => <th key={h} className="whitespace-nowrap px-4 py-3">{h}</th>)}</tr></thead>
+              {["Pettorale", "Codice", "Partecipante", showEvent ? "Evento" : null, "Percorso", "Quota", "Importo", "Stato", "Iscritto il", ""].filter((h) => h != null).map((h) => <th key={h} className="whitespace-nowrap px-4 py-3">{h}</th>)}</tr></thead>
             <tbody>{rows.map((g) => (
               <tr key={g.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/60" data-testid={`race-reg-row-${g.numero}`}>
+                <td className="whitespace-nowrap px-4 py-3"><BibCell g={g} onDone={bibDone} /></td>
                 <td className="px-4 py-3 font-mono text-xs text-slate-500">{g.numero}</td>
                 <td className="px-4 py-3"><div className="font-semibold text-slate-900">{g.cognome} {g.nome}{g.minore && <span className="ml-1.5 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-sky-700">Minore</span>}</div><div className="text-xs text-slate-500">{g.email || `Iscritto da ${g.acquirente}`}{g.gruppo ? ` · ${g.gruppo}` : ""}</div><button type="button" onClick={() => setQ(g.ordine)} title="Mostra tutti i partecipanti di questo ordine" className="font-mono text-[11px] text-slate-400 hover:text-slate-700 hover:underline" data-testid={`race-reg-order-${g.numero}`}>Ordine {g.ordine}</button></td>
                 {showEvent && <td className="px-4 py-3 text-slate-700">{evName(g.race_id)}</td>}
@@ -149,7 +193,7 @@ export function RegistrationsTable({ raceId, percorsi = [], showEvent, events = 
         </div>
         <ul className="space-y-2 md:hidden">{rows.map((g) => (
           <li key={g.id} className="rounded-xl border border-slate-200 bg-white p-3" data-testid={`race-reg-card-${g.numero}`}>
-            <div className="flex items-start justify-between gap-2"><div><div className="font-semibold text-slate-900">{g.cognome} {g.nome}</div><div className="text-xs text-slate-500">N. {g.numero} · {g.percorso} · {g.quota}</div><div className="font-mono text-[11px] text-slate-400">Ordine {g.ordine}{g.gruppo ? ` · ${g.gruppo}` : ""}</div></div><Pill value={g.stato} /></div>
+            <div className="flex items-start justify-between gap-2"><div><div className="font-semibold text-slate-900">{g.cognome} {g.nome}</div><div className="text-xs text-slate-500">Codice {g.numero} · {g.percorso} · {g.quota}</div><div className="mt-1"><BibCell g={g} onDone={bibDone} /></div><div className="font-mono text-[11px] text-slate-400">Ordine {g.ordine}{g.gruppo ? ` · ${g.gruppo}` : ""}</div></div><Pill value={g.stato} /></div>
             <div className="mt-2 flex items-center justify-between text-sm text-slate-600"><span>{eur(g.importo)}{showEvent ? ` · ${evName(g.race_id)}` : ""}</span>{g.stato !== "annullata" && <button type="button" onClick={() => cancel(g)} className="text-xs font-semibold text-red-600">Annulla</button>}</div>
           </li>))}</ul>
       </>)}

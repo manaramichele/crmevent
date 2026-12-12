@@ -16,6 +16,10 @@
     /* Pagine pubbliche di iscrizione (CRMEvent Race): solo cookie tecnici, nessuno strumento di tracciamento viene mai caricato. */
     var SUB = /^([a-z0-9-]+)\.crmevent\.it$/.exec(location.hostname);
     var RACE = location.pathname.indexOf('/iscrizioni/') === 0 || (!!SUB && ['www', 'app', 'api', 'admin', 'staging', 'stage', 'dev', 'test', 'demo', 'beta', 'preview'].indexOf(SUB[1]) < 0);
+    /* Siti pubblici degli organizzatori (crmevent.it/organizzazione/…): stesse regole, solo cookie tecnici. */
+    var SEG = location.pathname.split('/')[1] || '';
+    var PLATFORM = ' abbonamento accesso accesso-evento account account-sicurezza app assistenza associazione attiva attivita audit aziende azioni-rapide completa-organizzazione completa-profilo comunicati-stampa control-room cookie cookie-policy cr demo-crmevent event-map event-planner eventi evento faq followup funzionalita gantt importazione impostazioni invito iscritti lead login marketing marketplace miei-eventi novita organizzatori organizzazione ospitalita partecipa permessi persone piattaforma pipeline prezzi privacy privacy-policy profilo race registrati reset-password segnalazioni sponsor staff-volontari supporto termini video ';
+    if (SEG && SEG !== 'iscrizioni' && PLATFORM.indexOf(' ' + SEG + ' ') < 0) RACE = true;
     window.__crmRacePublic = RACE;
     function add(src) { var s = document.createElement('script'); s.async = true; s.src = src; document.head.appendChild(s); }
     var L = {

@@ -6,10 +6,12 @@ import { Toaster } from "sonner";
 import { TableScrollProxy } from "@/components/TableScrollProxy";
 import { useRaceStatus } from "@/lib/race";
 import { raceHost } from "@/lib/raceHost";
+import PublicSite from "@/pages/race/PublicSite";
 import { RaceLayout } from "@/components/race/RaceLayout";
 import RaceHome from "@/pages/race/RaceHome";
 import RaceEvent, { RaceWizard } from "@/pages/race/RaceEvent";
 import { RaceRegistrations, RaceSettings, RaceDiscover } from "@/pages/race/RaceMisc";
+import { RaceContacts } from "@/components/race/Comms";
 import PublicRace, { PublicOrder } from "@/pages/race/PublicRace";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import Layout from "@/components/Layout";
@@ -209,7 +211,7 @@ function Shell() {
       <CookieBanner />
       <Routes>
         <Route path="/" element={raceHost() ? <PublicRace host={raceHost()} /> : <LandingPage />} />
-        <Route path="/demo" element={<DemoPage />} />
+        <Route path="/demo-crmevent" element={<DemoPage />} />
         <Route path="/video/:slug" element={<PromoVideo />} />
         <Route path="/partecipa/:code" element={<Partecipa />} />
         <Route path="/prezzi" element={<Pricing />} />
@@ -280,6 +282,7 @@ function Shell() {
         <Route path="/race/eventi/:id" element={<Protected><RaceEvent /></Protected>} />
         <Route path="/race/eventi/:id/guida" element={<Protected><RaceWizard /></Protected>} />
         <Route path="/race/iscritti" element={<Protected><RaceRegistrations /></Protected>} />
+        <Route path="/race/partecipanti" element={<Protected><RaceContacts /></Protected>} />
         <Route path="/race/impostazioni" element={<Protected><RaceSettings /></Protected>} />
         <Route path="/race/scopri" element={<Protected><RaceDiscover /></Protected>} />
         <Route path="/piattaforma/race" element={<Navigate to="/piattaforma?sezione=moduli&tab=race" replace />} />
@@ -316,6 +319,9 @@ function Shell() {
         <Route path="/organizzazione" element={<Navigate to="/organizzazione/moduli" replace />} />
         <Route path="/organizzazione/moduli" element={<Protected><Perm s="admin"><OrgHub key="moduli" section="moduli" /></Perm></Protected>} />
         <Route path="/organizzazione/utenti" element={<Protected><Perm s="admin"><OrgHub key="utenti" section="utenti" /></Perm></Protected>} />
+        <Route path="/:org" element={<PublicSite />} />
+        <Route path="/:org/:evento" element={<PublicSite />} />
+        <Route path="/:org/:evento/:pagina" element={<PublicSite />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </>

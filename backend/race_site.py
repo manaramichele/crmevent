@@ -1,0 +1,407 @@
+"""CRMEvent Race — identità digitale dell'organizzatore e siti web degli eventi (crmevent.it/organizzazione/evento)."""
+import re
+import secrets
+import uuid
+from datetime import date, datetime, timezone
+from html import escape
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, Field
+from pymongo.errors import DuplicateKeyError
+
+# Primo livello: tutti gli indirizzi usati dalla piattaforma (route del frontend e nomi tecnici).
+RESERVED_ORG = set("""abbonamento accesso accesso-evento account account-sicurezza admin api app assets assistenza associazione attiva attivita audit aziende azioni-rapide
+completa-organizzazione completa-profilo comunicati-stampa control-room cookie cookie-policy cr crmevent dashboard demo event-map event-planner eventi evento faq favicon followup funzionalita
+gantt importazione impostazioni index invito iscritti iscrizioni lead login logout manifest marketing marketplace miei-eventi novita organizzatori organizzazione ospitalita partecipa permessi
+persone piattaforma pipeline prezzi privacy privacy-policy profilo race registrati registrazione reset-password robots segnalazioni sitemap sponsor staff-volontari static supporto termini
+video www""".split())
+# Secondo livello: pagine dell'organizzazione e sotto-pagine dei siti evento.
+RESERVED_EVENT = set("eventi iscrizioni contatti sponsor chi-siamo news privacy cookie admin api login impostazioni percorso regolamento programma informazioni risultati galleria ordine".split())
+SLUG_RX = re.compile(r"[a-z0-9](?:[a-z0-9-]{1,48})[a-z0-9]")
+URL_RX = re.compile(r"^(https?://[^\s<>\"']+|/api/[^\s<>\"']+)$")
+SECTIONS = [("info", "Informazioni principali"), ("presentazione", "L'evento"), ("percorsi", "Percorsi"), ("iscrizioni", "Iscrizioni"), ("programma", "Programma"), ("pacco_gara", "Pacco gara"),
+            ("merchandising", "Merchandising"), ("ritiro_pettorali", "Ritiro pettorali"), ("regolamento", "Regolamento"), ("info_utili", "Informazioni utili"), ("faq", "Domande frequenti"),
+            ("news", "News"), ("galleria", "Galleria fotografica"), ("risultati", "Risultati"), ("sponsor", "Sponsor e partner"), ("contatti", "Contatti")]
+SPONSOR_CATS = ["Title Sponsor", "Main Sponsor", "Gold Sponsor", "Silver Sponsor", "Bronze Sponsor", "Official Partner", "Official Supplier", "Technical Partner", "Media Partner", "Local Partner",
+                "Charity Partner", "Partner istituzionali", "Coorganizzatori"]
+IDENTITY = ("nome_pubblico", "logo_url", "favicon_url", "cover_url", "descrizione", "colore", "colore2", "email", "telefono", "indirizzo", "sito_web", "facebook", "instagram", "youtube", "tiktok",
+            "dati_legali", "privacy_url", "dominio")
+
+
+def _iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def clean(v, key: str = "", depth: int = 0):
+    """Solo testo semplice e indirizzi verificati: nessun HTML o JavaScript viene mai interpretato."""
+    if depth > 6:
+        return None
+    if isinstance(v, str):
+        v = v.replace("\x00", "").strip()[:6000]
+        if key.endswith("url") or key in ("link", "immagini", "sito_web", "facebook", "instagram", "youtube", "tiktok"):
+            return v if URL_RX.match(v) else ""
+        return v
+    if isinstance(v, bool) or v is None:
+        return v
+    if isinstance(v, (int, float)):
+        return v
+    if isinstance(v, list):
+        return [c for c in (clean(i, key, depth + 1) for i in v[:80]) if c not in (None, "")]
+    if isinstance(v, dict):
+        return {str(k)[:40]: clean(val, str(k), depth + 1) for k, val in list(v.items())[:60]}
+    return None
+
+
+class IdentityIn(BaseModel):
+    slug: Optional[str] = Field(default=None, max_length=50)
+    home_attiva: Optional[bool] = None
+    dati: dict = {}
+
+
+class SiteIn(BaseModel):
+    slug: Optional[str] = Field(default=None, max_length=50)
+    contenuto: dict
+
+
+class SiteStateIn(BaseModel):
+    azione: str = Field(pattern="^(pubblica|sospendi|archivia|riattiva)$")
+
+
+class AdminSiteIn(BaseModel):
+    sospeso: bool
+
+
+def build(db, ctx: dict):
+    r = APIRouter()
+    editor, sa, get_race, get_event, audit, svc, app_url = ctx["editor"], ctx["sa"], ctx["race"], ctx["event"], ctx["audit"], ctx["svc"], ctx["app_url"]
+
+    async def ensure_indexes():
+        await db.organizations.create_index("sito.slug", unique=True, partialFilterExpression={"sito.slug": {"$type": "string"}})
+        await db.race_events.create_index([("org_id", 1), ("site_slug", 1)], unique=True, partialFilterExpression={"site_slug": {"$type": "string"}})
+        await db.race_slug_history.create_index([("kind", 1), ("old", 1), ("org_id", 1)])
+
+    # ---------------- slug ----------------
+    async def org_slug_problem(name: str, org: dict) -> Optional[str]:
+        if not SLUG_RX.fullmatch(name) or "--" in name:
+            return "Usa da 3 a 50 caratteri: lettere minuscole, numeri e trattini (non all'inizio o alla fine)"
+        if name in RESERVED_ORG and not (name == "demo" and org.get("is_demo_official")):
+            return "Questo indirizzo è riservato alla piattaforma: scegline un altro"
+        if await db.organizations.find_one({"sito.slug": name, "id": {"$ne": org["id"]}}, {"_id": 1}) or await db.race_slug_history.find_one({"kind": "org", "old": name, "annullato": {"$ne": True}, "org_id": {"$ne": org["id"]}}, {"_id": 1}):
+            return "Questo indirizzo è già utilizzato da un'altra organizzazione"
+        return None
+
+    async def event_slug_problem(name: str, org_id: str, rid: Optional[str]) -> Optional[str]:
+        if not SLUG_RX.fullmatch(name) or "--" in name:
+            return "Usa da 3 a 50 caratteri: lettere minuscole, numeri e trattini (non all'inizio o alla fine)"
+        if name in RESERVED_EVENT:
+            return "Questo indirizzo è riservato: scegline un altro"
+        if await db.race_events.find_one({"org_id": org_id, "site_slug": name, "id": {"$ne": rid}}, {"_id": 1}) or await db.race_slug_history.find_one({"kind": "evento", "org_id": org_id, "old": name, "annullato": {"$ne": True}, "race_id": {"$ne": rid}}, {"_id": 1}):
+            return "Hai già un evento con questo indirizzo"
+        return None
+
+    async def _org(org_id: str) -> dict:
+        return await db.organizations.find_one({"id": org_id}, {"_id": 0}) or {}
+
+    def identity(o: dict) -> dict:
+        s = o.get("sito") or {}
+        return {"slug": s.get("slug"), "home_attiva": bool(s.get("home_attiva")), **{k: s.get(k) or "" for k in IDENTITY}, "nome_pubblico": s.get("nome_pubblico") or o.get("nome") or "",
+                "logo_url": s.get("logo_url") or o.get("logo_url") or "", "colore": s.get("colore") or "#0f766e", "colore2": s.get("colore2") or "#0b1220"}
+
+    @r.get("/race/slug/check")
+    async def slug_check(kind: str, name: str, rid: Optional[str] = None, user: dict = Depends(editor)):
+        name = name.strip().lower()
+        why = await org_slug_problem(name, await _org(user["org_id"])) if kind == "org" else await event_slug_problem(name, user["org_id"], rid)
+        return {"name": name, "available": why is None, "reason": why}
+
+    @r.get("/race/identity")
+    async def identity_get(user: dict = Depends(editor)):
+        return {**identity(await _org(user["org_id"])), "base_url": app_url}
+
+    @r.put("/race/identity")
+    async def identity_put(body: IdentityIn, user: dict = Depends(editor)):
+        o = await _org(user["org_id"])
+        upd = {f"sito.{k}": v for k, v in clean({k: body.dati[k] for k in IDENTITY if k in body.dati}).items()}
+        for k in ("colore", "colore2"):
+            if f"sito.{k}" in upd and not re.fullmatch(r"#[0-9a-fA-F]{6}", upd[f"sito.{k}"] or ""):
+                upd.pop(f"sito.{k}")
+        if body.home_attiva is not None:
+            upd["sito.home_attiva"] = body.home_attiva
+        old = (o.get("sito") or {}).get("slug")
+        if body.slug is not None:
+            new = body.slug.strip().lower()
+            if new != (old or ""):
+                why = await org_slug_problem(new, o)
+                if why:
+                    raise HTTPException(status_code=409 if "già" in why else 422, detail=why)
+                upd["sito.slug"] = new
+                if old:
+                    await db.race_slug_history.update_one({"kind": "org", "old": old, "org_id": o["id"]}, {"$set": {"at": _iso(), "annullato": False}}, upsert=True)
+                await db.race_slug_history.update_many({"kind": "org", "old": new, "org_id": o["id"]}, {"$set": {"annullato": True}})
+        if (upd.get("sito.home_attiva") or (o.get("sito") or {}).get("home_attiva")) and not (upd.get("sito.slug") or old):
+            raise HTTPException(status_code=422, detail="Scegli l'indirizzo della tua organizzazione prima di attivare la homepage")
+        if upd:
+            try:
+                await db.organizations.update_one({"id": o["id"]}, {"$set": upd})
+            except DuplicateKeyError:
+                raise HTTPException(status_code=409, detail="Questo indirizzo è già utilizzato da un'altra organizzazione")
+            await audit(user, "race_identity_updated", org_id=o["id"])
+        return {**identity(await _org(o["id"])), "base_url": app_url}
+
+    # ---------------- sito evento ----------------
+    def default_content(x: dict, ev: dict) -> dict:
+        return {"grafica": {"logo_url": "", "favicon_url": "", "hero_url": x.get("cover_url") or "", "hero_mobile_url": "", "colore": x.get("colore") or "#c8102e", "colore2": "#0b1220", "colore_btn": "",
+                            "sfondo": "#ffffff", "titolo": ev.get("nome") or "", "sottotitolo": "", "cta": "Iscriviti", "countdown": True, "mostra_posti": False},
+                "sezioni": [{"id": t, "tipo": t, "titolo": lab, "attiva": True, "menu": t in ("percorsi", "iscrizioni", "programma", "regolamento", "faq", "contatti"),
+                             "dati": {"testo": x.get("descrizione") or ""} if t == "presentazione" else {}} for t, lab in SECTIONS],
+                "sponsor_categorie": SPONSOR_CATS, "sponsor": [], "seo": {"titolo": "", "descrizione": "", "immagine_url": ""}, "dominio": ""}
+
+    def site_url(o: dict, x: dict) -> Optional[str]:
+        s = (o.get("sito") or {}).get("slug")
+        return f"{app_url}/{s}/{x['site_slug']}" if s and x.get("site_slug") else None
+
+    def canonical_path(o: dict, x: dict) -> Optional[str]:
+        s = (o.get("sito") or {}).get("slug")
+        live = (x.get("sito") or {}).get("stato") == "pubblicato" and not (x.get("sito") or {}).get("sospeso_admin")
+        return f"/{s}/{x['site_slug']}" if s and x.get("site_slug") and live else None
+
+    async def crm_sponsors(x: dict) -> list:
+        """Sponsor confermati in CRMEvent per questo evento: proposti, mai pubblicati in automatico."""
+        out = []
+        async for d in db.deals.find({"org_id": x["org_id"], "evento_id": x["event_id"], "tipo": "sponsor", "stato": "confermato"}, {"_id": 0, "azienda_id": 1, "livello": 1}):
+            c = await db.companies.find_one({"org_id": x["org_id"], "id": d.get("azienda_id")}, {"_id": 0, "id": 1, "nome": 1, "logo_url": 1, "sito_web": 1})
+            if c:
+                out.append({"company_id": c["id"], "nome": c["nome"], "logo_url": c.get("logo_url") or "", "url": c.get("sito_web") or "", "categoria": d.get("livello") or ""})
+        return out
+
+    async def _view(x: dict) -> dict:
+        o, ev, s = await _org(x["org_id"]), await get_event(x["org_id"], x["event_id"]), x.get("sito") or {}
+        return {"stato": s.get("stato") or "bozza", "sospeso_admin": bool(s.get("sospeso_admin")), "slug": x.get("site_slug") or "", "org_slug": (o.get("sito") or {}).get("slug") or "",
+                "contenuto": s.get("bozza") or default_content(x, ev), "ha_pubblicato": bool(s.get("pubblicato")), "modificato": bool(s.get("pubblicato")) and s.get("bozza") != s.get("pubblicato"),
+                "url": site_url(o, x), "base_url": app_url, "preview_token": s.get("preview_token"), "published_at": s.get("published_at"), "crm_sponsor": await crm_sponsors(x),
+                "tipi_sezione": [{"tipo": t, "titolo": lab} for t, lab in SECTIONS]}
+
+    @r.get("/race/events/{rid}/site")
+    async def site_get(rid: str, user: dict = Depends(editor)):
+        x = await get_race(user, rid)
+        if not (x.get("sito") or {}).get("preview_token"):
+            await db.race_events.update_one({"id": rid}, {"$set": {"sito.preview_token": secrets.token_urlsafe(18)}})
+            x = await get_race(user, rid)
+        return await _view(x)
+
+    @r.put("/race/events/{rid}/site")
+    async def site_put(rid: str, body: SiteIn, user: dict = Depends(editor)):
+        x = await get_race(user, rid)
+        c = clean(body.contenuto)
+        base = default_content(x, await get_event(x["org_id"], x["event_id"]))
+        g = {**base["grafica"], **{k: v for k, v in (c.get("grafica") or {}).items() if k in base["grafica"]}}
+        for k in ("colore", "colore2", "colore_btn", "sfondo"):
+            if g[k] and not re.fullmatch(r"#[0-9a-fA-F]{6}", str(g[k])):
+                g[k] = base["grafica"][k]
+        types = {t for t, _ in SECTIONS} | {"custom"}
+        sez, seen = [], set()
+        for s in (c.get("sezioni") or [])[:40]:
+            if not isinstance(s, dict) or s.get("tipo") not in types:
+                continue
+            sid = s["id"] if s.get("tipo") != "custom" else (s.get("id") if str(s.get("id") or "").startswith("c_") else "c_" + uuid.uuid4().hex[:8])
+            if sid in seen:
+                continue
+            seen.add(sid)
+            sez.append({"id": sid, "tipo": s["tipo"], "titolo": str(s.get("titolo") or "")[:80], "attiva": bool(s.get("attiva")), "menu": bool(s.get("menu")), "dati": s.get("dati") if isinstance(s.get("dati"), dict) else {}})
+        cats = [str(k)[:40] for k in (c.get("sponsor_categorie") or []) if k][:30] or SPONSOR_CATS
+        sp = [{"id": str(p.get("id") or uuid.uuid4().hex[:8])[:12], "company_id": p.get("company_id") or None, "nome": str(p.get("nome") or "")[:120], "logo_url": p.get("logo_url") or "", "categoria": p.get("categoria") if p.get("categoria") in cats else cats[-1],
+               "descrizione": str(p.get("descrizione") or "")[:300], "url": p.get("url") or "", "visibile": bool(p.get("visibile")), "hero": bool(p.get("hero")), "posizioni": [q for q in (p.get("posizioni") or []) if q in ("home", "iscrizioni", "footer", "conferma", "email")],
+               "dal": p.get("dal") or None, "al": p.get("al") or None} for p in (c.get("sponsor") or [])[:150] if isinstance(p, dict) and p.get("nome")]
+        dom = re.sub(r"^https?://", "", str(c.get("dominio") or "").strip().lower()).strip("/")[:120]
+        content = {"grafica": g, "sezioni": sez or base["sezioni"], "sponsor_categorie": cats, "sponsor": sp, "seo": {k: (c.get("seo") or {}).get(k) or "" for k in ("titolo", "descrizione", "immagine_url")},
+                   "dominio": dom if re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", dom) else ""}
+        upd = {"sito.bozza": content, "sito.updated_at": _iso(), "updated_at": _iso()}
+        if not (x.get("sito") or {}).get("stato"):
+            upd["sito.stato"] = "bozza"
+        if body.slug is not None:
+            new = body.slug.strip().lower()
+            if new != (x.get("site_slug") or ""):
+                why = await event_slug_problem(new, x["org_id"], rid)
+                if why:
+                    raise HTTPException(status_code=409 if "già" in why else 422, detail=why)
+                upd["site_slug"] = new
+                if x.get("site_slug"):
+                    await db.race_slug_history.update_one({"kind": "evento", "org_id": x["org_id"], "old": x["site_slug"]}, {"$set": {"race_id": rid, "at": _iso(), "annullato": False}}, upsert=True)
+                await db.race_slug_history.update_many({"kind": "evento", "org_id": x["org_id"], "old": new, "race_id": rid}, {"$set": {"annullato": True}})
+        try:
+            await db.race_events.update_one({"id": rid}, {"$set": upd})
+        except DuplicateKeyError:
+            raise HTTPException(status_code=409, detail="Hai già un evento con questo indirizzo")
+        return await _view(await get_race(user, rid))
+
+    @r.post("/race/events/{rid}/site/stato")
+    async def site_state(rid: str, body: SiteStateIn, user: dict = Depends(editor)):
+        x = await get_race(user, rid)
+        s, o = x.get("sito") or {}, await _org(x["org_id"])
+        if body.azione == "pubblica":
+            miss = [m for m, ok in (("scegli l'indirizzo della tua organizzazione in «Identità digitale»", (o.get("sito") or {}).get("slug")), ("scegli l'indirizzo del sito", x.get("site_slug")), ("salva almeno una volta i contenuti", s.get("bozza"))) if not ok]
+            if miss:
+                raise HTTPException(status_code=422, detail="Per pubblicare: " + "; ".join(miss))
+            upd = {"sito.stato": "pubblicato", "sito.pubblicato": s["bozza"], "sito.published_at": _iso()}
+        elif body.azione == "riattiva":
+            if not s.get("pubblicato"):
+                raise HTTPException(status_code=409, detail="Il sito non è mai stato pubblicato")
+            upd = {"sito.stato": "pubblicato"}
+        else:
+            upd = {"sito.stato": "sospeso" if body.azione == "sospendi" else "archiviato"}
+        await db.race_events.update_one({"id": rid}, {"$set": {**upd, "updated_at": _iso()}})
+        await audit(user, f"race_site_{body.azione}", org_id=x["org_id"], detail=x.get("site_slug") or "")
+        return await _view(await get_race(user, rid))
+
+    # ---------------- pagine pubbliche ----------------
+    def enroll_state(x: dict, pub: dict) -> str:
+        isc, av = x.get("iscrizioni") or {}, pub.get("disponibilita") or {}
+        if x.get("stato") == "bozza" or (isc.get("apertura") and isc["apertura"] > date.today().isoformat()):
+            return "non_aperte"
+        if pub.get("aperte"):
+            return "ultimi_posti" if av.get("disponibili") is not None and (av.get("percento") or 0) >= 90 else "aperte"
+        return "sold_out" if av.get("disponibili") == 0 else "chiuse"
+
+    def org_public(o: dict) -> dict:
+        i = identity(o)
+        return {k: i[k] for k in ("slug", "nome_pubblico", "logo_url", "favicon_url", "cover_url", "descrizione", "colore", "colore2", "email", "telefono", "indirizzo", "sito_web", "facebook", "instagram", "youtube", "tiktok", "dati_legali", "privacy_url")}
+
+    async def find_org(slug: str) -> tuple:
+        slug = slug.strip().lower()
+        o = await db.organizations.find_one({"sito.slug": slug}, {"_id": 0})
+        if o:
+            return o, None
+        h = await db.race_slug_history.find_one({"kind": "org", "old": slug, "annullato": {"$ne": True}})
+        o = await _org(h["org_id"]) if h else None
+        return (o, (o.get("sito") or {}).get("slug")) if o and (o.get("sito") or {}).get("slug") else (None, None)
+
+    def sponsors_live(c: dict) -> list:
+        t, order = date.today().isoformat(), {k: i for i, k in enumerate(c.get("sponsor_categorie") or [])}
+        live = [p for p in c.get("sponsor") or [] if p.get("visibile") and (not p.get("dal") or p["dal"] <= t) and (not p.get("al") or t <= p["al"])]
+        return sorted(({k: p.get(k) for k in ("id", "nome", "logo_url", "categoria", "descrizione", "url", "hero", "posizioni")} for p in live), key=lambda p: order.get(p["categoria"], 99))
+
+    async def card(o: dict, x: dict) -> dict:
+        ev, c = await get_event(x["org_id"], x["event_id"]), x["sito"]["pubblicato"]
+        pub = await ctx["public"](x)
+        return {"slug": x["site_slug"], "nome": c["grafica"].get("titolo") or ev.get("nome"), "data": ev.get("data_inizio"), "citta": ev.get("citta") or ev.get("localita"), "cover_url": c["grafica"].get("hero_url"),
+                "colore": c["grafica"].get("colore"), "iscrizioni": enroll_state(x, pub), "passato": bool(ev.get("data_inizio") and ev["data_inizio"] < date.today().isoformat())}
+
+    async def live_sites(org_id: str) -> list:
+        return await db.race_events.find({"org_id": org_id, "sito.stato": "pubblicato", "sito.sospeso_admin": {"$ne": True}, "site_slug": {"$type": "string"}}, {"_id": 0}).to_list(300)
+
+    @r.get("/public/site/{org_slug}")
+    async def public_org(org_slug: str):
+        o, moved = await find_org(org_slug)
+        if not o or not (await svc(o["id"]))["active"]:
+            raise HTTPException(status_code=404, detail="Pagina non trovata")
+        if moved:
+            return {"redirect": f"/{moved}"}
+        cards = sorted([await card(o, x) for x in await live_sites(o["id"])], key=lambda e: e["data"] or "")
+        return {"org": org_public(o), "home_attiva": bool((o.get("sito") or {}).get("home_attiva")), "eventi": cards, "canonical": f"{app_url}/{o['sito']['slug']}"}
+
+    @r.get("/public/site/{org_slug}/{event_slug}")
+    async def public_event(org_slug: str, event_slug: str, anteprima: Optional[str] = None):
+        o, moved = await find_org(org_slug)
+        nf = HTTPException(status_code=404, detail="Pagina non trovata")
+        if not o or not (await svc(o["id"]))["active"]:
+            raise nf
+        event_slug = event_slug.strip().lower()
+        x = await db.race_events.find_one({"org_id": o["id"], "site_slug": event_slug}, {"_id": 0})
+        if not x:
+            h = await db.race_slug_history.find_one({"kind": "evento", "org_id": o["id"], "old": event_slug, "annullato": {"$ne": True}})
+            x = await db.race_events.find_one({"org_id": o["id"], "id": h["race_id"]}, {"_id": 0}) if h else None
+            if not x or not x.get("site_slug"):
+                raise nf
+            return {"redirect": f"/{o['sito']['slug']}/{x['site_slug']}"}
+        if moved:
+            return {"redirect": f"/{moved}/{x['site_slug']}"}
+        s = x.get("sito") or {}
+        preview = bool(anteprima) and secrets.compare_digest(anteprima, s.get("preview_token") or "-")
+        if preview:
+            c = s.get("bozza") or default_content(x, await get_event(x["org_id"], x["event_id"]))
+        elif s.get("sospeso_admin") or s.get("stato") in ("sospeso", "bozza", None) or not s.get("pubblicato"):
+            raise nf
+        else:
+            c = s["pubblicato"]
+        pub = await ctx["public"](x)
+        url = f"{app_url}/{o['sito']['slug']}/{x['site_slug']}"
+        return {"org": org_public(o), "slug": x["site_slug"], "race_slug": x["slug"], "stato": "anteprima" if preview else s.get("stato"), "archiviato": s.get("stato") == "archiviato", "noindex": preview,
+                "grafica": c["grafica"], "sezioni": [z for z in c["sezioni"] if z.get("attiva")], "sponsor": sponsors_live(c), "sponsor_categorie": c.get("sponsor_categorie") or [], "seo": c.get("seo") or {},
+                "race": pub, "iscrizioni_stato": "chiuse" if s.get("stato") == "archiviato" else enroll_state(x, pub), "apertura": (x.get("iscrizioni") or {}).get("apertura"), "canonical": url,
+                "pettorali": {"pubblicati": bool((x.get("pettorali") or {}).get("pubblicati")), "ritiro": (x.get("pettorali") or {}).get("ritiro") or ""}, "json_ld": json_ld(d0 := {"race": pub, "grafica": c["grafica"], "seo": c.get("seo") or {}, "org": org_public(o), "canonical": url}, enroll_state(x, pub))}
+
+    def json_ld(d: dict, stato: str) -> dict:
+        ev, g = d["race"]["evento"], d["grafica"]
+        img = d["seo"].get("immagine_url") or g.get("hero_url") or ""
+        prezzi = [q["prezzo"] for q in d["race"].get("quote") or [] if isinstance(q.get("prezzo"), (int, float))]
+        ld = {"@context": "https://schema.org", "@type": "SportsEvent", "name": g.get("titolo") or ev.get("nome"), "description": d["seo"].get("descrizione") or g.get("sottotitolo") or "", "startDate": ev.get("data_inizio"),
+              "endDate": ev.get("data_fine") or ev.get("data_inizio"), "eventStatus": "https://schema.org/EventScheduled", "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode", "url": d["canonical"],
+              "image": (app_url + img if img.startswith("/") else img) or None, "location": {"@type": "Place", "name": ev.get("localita") or ev.get("citta") or "", "address": ev.get("citta") or ""},
+              "organizer": {"@type": "Organization", "name": d["org"]["nome_pubblico"], "url": f"{app_url}/{d['org']['slug']}"}}
+        if prezzi:
+            ld["offers"] = {"@type": "AggregateOffer", "priceCurrency": "EUR", "lowPrice": min(prezzi), "highPrice": max(prezzi), "url": d["canonical"] + "/iscrizioni",
+                            "availability": "https://schema.org/" + ("InStock" if stato in ("aperte", "ultimi_posti") else "SoldOut" if stato == "sold_out" else "PreOrder" if stato == "non_aperte" else "Discontinued")}
+        return {k: v for k, v in ld.items() if v not in (None, "")}
+
+    async def branding(x: dict) -> dict:
+        """Dati del sito usati dalla pagina di iscrizione: indirizzo canonico, grafica, sponsor autorizzati."""
+        o = await _org(x["org_id"])
+        path = canonical_path(o, x)
+        if not path:
+            return {"canonical_path": None}
+        c = x["sito"]["pubblicato"]
+        return {"canonical_path": path, "sito": {"logo_url": c["grafica"].get("logo_url"), "colore": c["grafica"].get("colore_btn") or c["grafica"].get("colore"), "titolo": c["grafica"].get("titolo"),
+                                                  "org": (o.get("sito") or {}).get("nome_pubblico") or o.get("nome"), "sponsor": [p for p in sponsors_live(c) if "iscrizioni" in (p.get("posizioni") or [])]}}
+
+    @r.get("/public/race-sitemap.xml")
+    async def sitemap():
+        urls = []
+        async for o in db.organizations.find({"sito.slug": {"$type": "string"}}, {"_id": 0, "id": 1, "sito": 1}):
+            if not (await svc(o["id"]))["active"]:
+                continue
+            sites = [x for x in await live_sites(o["id"])]
+            if o["sito"].get("home_attiva"):
+                urls.append((f"{app_url}/{o['sito']['slug']}", None))
+            urls += [(f"{app_url}/{o['sito']['slug']}/{x['site_slug']}", (x["sito"].get("published_at") or "")[:10]) for x in sites]
+        body = "".join(f"<url><loc>{escape(u)}</loc>{f'<lastmod>{d}</lastmod>' if d else ''}</url>" for u, d in urls)
+        return Response(content=f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{body}</urlset>', media_type="application/xml")
+
+    @r.get("/public/site-meta/{org_slug}/{event_slug}")
+    async def site_meta(org_slug: str, event_slug: str):
+        """Pagina minima con titolo, descrizione, Open Graph e Schema.org per i lettori che non eseguono JavaScript (anteprime social)."""
+        d = await public_event(org_slug, event_slug)
+        if d.get("redirect"):
+            return Response(status_code=301, headers={"Location": app_url + d["redirect"]})
+        ev, g = d["race"]["evento"], d["grafica"]
+        title = d["seo"].get("titolo") or f"{g.get('titolo') or ev.get('nome')} – {d['org']['nome_pubblico']}"
+        desc = d["seo"].get("descrizione") or g.get("sottotitolo") or f"{ev.get('nome')} · {ev.get('citta') or ''} · iscrizioni online"
+        img = d["seo"].get("immagine_url") or g.get("hero_url") or ""
+        img = app_url + img if img.startswith("/") else img
+        import json
+        ld = d["json_ld"]
+        html = (f'<!doctype html><html lang="it"><head><meta charset="utf-8"><title>{escape(title)}</title><meta name="description" content="{escape(desc)}"><link rel="canonical" href="{escape(d["canonical"])}">'
+                f'<meta property="og:type" content="website"><meta property="og:title" content="{escape(title)}"><meta property="og:description" content="{escape(desc)}"><meta property="og:url" content="{escape(d["canonical"])}">'
+                + (f'<meta property="og:image" content="{escape(img)}">' if img else "") + '<script type="application/ld+json">' + json.dumps(ld).replace("</", "<\\/") + "</script></head>"
+                f'<body><h1>{escape(title)}</h1><p>{escape(desc)}</p><a href="{escape(d["canonical"])}">{escape(d["canonical"])}</a></body></html>')
+        return Response(content=html, media_type="text/html; charset=utf-8")
+
+    # ---------------- Super Admin ----------------
+    @r.get("/platform/race/sites")
+    async def sa_sites(admin: dict = Depends(sa)):
+        names = {o["id"]: o async for o in db.organizations.find({}, {"_id": 0, "id": 1, "nome": 1, "sito": 1})}
+        rows = []
+        async for x in db.race_events.find({"sito.stato": {"$exists": True}}, {"_id": 0, "id": 1, "org_id": 1, "event_id": 1, "site_slug": 1, "sito.stato": 1, "sito.sospeso_admin": 1, "sito.updated_at": 1}).sort("sito.updated_at", -1).limit(300):
+            o = names.get(x["org_id"]) or {}
+            rows.append({"id": x["id"], "org": o.get("nome"), "evento": (await get_event(x["org_id"], x["event_id"])).get("nome"), "url": site_url(o, x), "stato": x["sito"].get("stato"),
+                         "sospeso_admin": bool(x["sito"].get("sospeso_admin")), "updated_at": x["sito"].get("updated_at")})
+        return {"organizzazioni_con_home": sum(1 for o in names.values() if (o.get("sito") or {}).get("home_attiva")), "creati": len(rows), "pubblicati": sum(1 for s in rows if s["stato"] == "pubblicato" and not s["sospeso_admin"]), "siti": rows}
+
+    @r.put("/platform/race/sites/{rid}")
+    async def sa_site_suspend(rid: str, body: AdminSiteIn, admin: dict = Depends(sa)):
+        res = await db.race_events.update_one({"id": rid, "sito.stato": {"$exists": True}}, {"$set": {"sito.sospeso_admin": body.sospeso}})
+        if not res.matched_count:
+            raise HTTPException(status_code=404, detail="Sito non trovato")
+        await audit(admin, "race_site_sospeso_admin" if body.sospeso else "race_site_riattivato_admin", detail=rid)
+        return {"ok": True}
+
+    return {"router": r, "ensure_indexes": ensure_indexes, "branding": branding}

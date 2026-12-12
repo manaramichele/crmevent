@@ -1,3 +1,4 @@
+import { IdentityCard } from "@/components/race/Site";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -29,6 +30,7 @@ export function RaceSettings() {
   return (
     <div data-testid="race-settings-page">
       <H1 title="Impostazioni" />
+      <div className="mb-6"><IdentityCard /></div>
       <Card title="Pagamenti e conto corrente" subtitle="Collega il conto su cui ricevere gli incassi delle iscrizioni." testid="race-bank">
         <div className="flex flex-wrap items-center gap-4">
           <div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-slate-100 text-slate-500"><Landmark className="h-7 w-7" /></div>
