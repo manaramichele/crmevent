@@ -20,7 +20,7 @@ def cleanup():
     for x in db.race_events.find({'org_id': ORG, 'slug': {'$regex': '^comms-test'}}):
         emails |= {(g.get('email') or '').lower() for g in db.race_registrations.find({'race_id': x['id']}, {'email': 1})}
         for c in ('race_registrations', 'race_orders', 'race_locks', 'race_messages', 'race_message_log'): db[c].delete_many({'race_id': x['id']})
-        db.race_brevo_map.delete_many({'org_id': ORG, 'ref': x['id']}); db.race_counters.delete_many({'_id': {'$regex': '^' + x['id']}})
+        db.race_slug_history.delete_many({'org_id': ORG, 'race_id': x['id']}); db.race_brevo_map.delete_many({'org_id': ORG, 'ref': x['id']}); db.race_counters.delete_many({'_id': {'$regex': '^' + x['id']}})
         db.events.delete_one({'id': x['event_id'], 'origine': 'race'}); db.race_events.delete_one({'id': x['id']})
     emails = [e for e in emails if e.endswith('@example.com')]
     db.race_contacts.delete_many({'org_id': ORG, 'email': {'$in': emails}}); db.race_contacts.delete_many({'org_id': 'org_comms_altra_test'})
@@ -126,7 +126,7 @@ def main():
     ck('statistiche di consegna, apertura e clic senza doppi conteggi', d['stats'].get('delivered') == 1 and d['stats'].get('opened') == 1 and d['stats'].get('clicked') == 1 and set(row['eventi']) == {'delivered', 'opened', 'clicked'}, str(d['stats']))
     ck('webhook protetto', requests.post(f'{API}/brevo/webhook/sbagliato', json={}).status_code == 401)
     # ---- promozionale, disiscrizione, mancato recapito ----
-    pm = adm.post(f'{API}/race/events/{rid}/comms', json=M(tipo='promozionale', oggetto='Novità', testo='Ciao {nome}', pulsante='nessuno')).json()
+    pm = adm.post(f'{API}/race/events/{rid}/comms', json=M(tipo='promozionale', oggetto='Novità', testo='Ciao {nome}', pulsante='nessuno', filtri={'solo_evento': True})).json()
     tok = db.race_contacts.find_one({'org_id': ORG, 'email': E('dino')})['unsub_token']
     g = requests.get(f'{API}/public/race/disiscrizione/{tok}'); p_ = requests.post(f'{API}/public/race/disiscrizione/{tok}')
     ck('disiscrizione in due passaggi', 'Conferma disiscrizione' in g.text and db.race_contacts.find_one({'unsub_token': tok})['disiscritto'] is True and 'confermata' in p_.text and 'non è più valido' in requests.get(f'{API}/public/race/disiscrizione/inesistente').text)
@@ -151,6 +151,16 @@ def main():
     db.race_events.update_one({'id': rid}, {'$set': {'comunicazioni.automazioni.promemoria.giorni': 200}}); requests.post(f'{API}/cron/race-comms-tick', headers=CRON)
     am = wait(lambda: db.race_messages.find_one({'race_id': rid, 'automazione': 'promemoria', 'stato': 'inviato'})); requests.post(f'{API}/cron/race-comms-tick', headers=CRON); time.sleep(2)
     ck('promemoria automatico inviato una sola volta', am is not None and am['stats']['simulati'] == 2 and db.race_messages.count_documents({'race_id': rid, 'automazione': 'promemoria'}) == 1, str(am and am.get('stats')))
+    # ---- pettorali pubblicati: sito e variabile {pettorale} ----
+    adm.put(f'{API}/race/events/{rid}/bibs/config', json={'modo': 'unica', 'serie': {'evento': {'da': 1}}, 'ritiro': 'Sabato al villaggio'}); adm.post(f'{API}/race/events/{rid}/bibs/generate', json={'modo': 'genera'})
+    pvb = adm.post(f'{API}/race/events/{rid}/comms/preview', json=M(testo='Numero {pettorale}.')).json(); ck('pettorale non ancora pubblicato: non compare nelle email', 'Numero .' in pvb['html'])
+    adm.post(f'{API}/race/events/{rid}/bibs/publish', json={'pubblica': True}); pvb = adm.post(f'{API}/race/events/{rid}/comms/preview', json=M(testo='Numero {pettorale}.')).json()
+    ck('pettorale pubblicato: compare nelle email', 'Numero .' not in pvb['html'] and 'Numero ' in pvb['html'])
+    sv = adm.get(f'{API}/race/events/{rid}/site').json(); osl = adm.get(f'{API}/race/identity').json()['slug']
+    adm.put(f'{API}/race/events/{rid}/site', json={'slug': 'commstest' + U, 'contenuto': sv['contenuto']}); adm.post(f'{API}/race/events/{rid}/site/stato', json={'azione': 'pubblica'})
+    ps = requests.get(f'{API}/public/site/{osl}/commstest{U}').json() if osl else {}
+    ck('sito: avviso pettorali pubblicati, nessun nome o numero esposto', not osl or (ps['pettorali'] == {'pubblicati': True, 'ritiro': 'Sabato al villaggio'} and ('Uno' + U) not in str(ps) and E('anna') not in str(ps)))
+    ck('sito sospeso dalla piattaforma: non raggiungibile', not osl or (sa.put(f'{API}/platform/race/sites/{rid}', json={'sospeso': True}).status_code == 200 and requests.get(f'{API}/public/site/{osl}/commstest{U}').status_code == 404 and sa.put(f'{API}/platform/race/sites/{rid}', json={'sospeso': False}).status_code == 200))
     # ---- limiti e sospensione (Super Admin) ----
     sa.put(f'{API}/platform/race/comms/orgs/{ORG}', json={'limite_giornaliero': 1}); s3 = adm.post(f'{API}/race/events/{rid}/comms', json=M(oggetto='Oltre limite')).json()
     ck('limite giornaliero per organizzazione', adm.post(f'{API}/race/comms/{s3["id"]}/send', json={'dichiarazione_servizio': True}).status_code == 429)
