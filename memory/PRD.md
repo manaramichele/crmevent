@@ -1382,3 +1382,8 @@ Richiesta utente: nuovo modello commerciale a 3 abbonamenti (BRONZE €19/€182
 - Test: `tests/race_seed.py` 55/55; regressioni teamcount 22/22, area 20/20; testing agent iteration_232: backend 100%, 2 bug UI Solo Race (reindirizzamento e «Scopri CRMEvent») corretti e riverificati con controllo automatico a schermo, non ancora ripassati dal testing agent.
 - In attesa: Stripe Connect (da attivare in modalità test sul conto piattaforma) → onboarding ospitato, Direct Charges, application fee, sezione «Pagamenti e conto corrente».
 - Prossimi: Blocco 2 (codici sconto, prodotti, commissioni/simulatore, incassi, rimborsi); Blocco 3 (dashboard, statistiche, comunicazioni, pettorali/check-in, area partecipante, Race Super Admin).
+
+## 2026-12-12 — CRMEvent Race, Blocco 1: retest completo (solo sviluppo)
+- Aggiunti: duplicazione evento (`POST /api/race/events/{id}/duplicate`, pulsante `race-duplicate`); prevenzione iscrizioni duplicate con blocchi atomici (`race_locks`: stessa persona = nome+cognome+data di nascita → 409; due volte nello stesso ordine → 422; reinvio dello stesso ordine in attesa → stesso token `ripreso`); storico email accurato per indirizzi di prova; banner cookie nascosto sulle pagine pubbliche `/iscrizioni/*`; messaggio di errore consensi completo.
+- Test: `tests/race_seed.py` 55/55, `tests/race_block1_retest.py` 35/35, testing agent iteration_233 senza bug (backend 90/90, frontend 100%). Verifiche a schermo smartphone/tablet e pulsante «Prova CRMEvent gratis per 14 giorni» eseguite dal main agent.
+- Blocco 2 NON iniziato: in attesa di approvazione dell'utente. Stripe Connect in attesa di attivazione in modalità test.

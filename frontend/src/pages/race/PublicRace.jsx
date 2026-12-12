@@ -87,7 +87,7 @@ export default function PublicRace() {
       if (!derived) { if (!buyer.nome) e["b.nome"] = "Campo obbligatorio"; if (!buyer.cognome) e["b.cognome"] = "Campo obbligatorio"; if (!EMAIL.test(buyer.email || "")) e["b.email"] = "Inserisci un'email valida"; }
       else if (!EMAIL.test(first.email || "")) e[`${slots[0].id}.email`] = "Serve un'email valida per inviarti la conferma";
     }
-    if (step === 2) { if (!cons.ok) e.ok = "Per iscriverti devi accettare"; if (minors && !cons.minori) e.minori = "Dichiarazione necessaria per i minorenni"; }
+    if (step === 2) { if (!cons.ok) e.ok = "Per iscriverti devi accettare l'informativa privacy e il regolamento"; if (minors && !cons.minori) e.minori = "Dichiarazione necessaria per i minorenni"; }
     setErrors(e);
     if (Object.keys(e).length) setTimeout(() => document.querySelector("[role=alert]")?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
     return !Object.keys(e).length;

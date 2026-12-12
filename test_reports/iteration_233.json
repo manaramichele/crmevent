@@ -1,0 +1,31 @@
+{
+  "summary": "Retest completo Blocco 1 CRMEvent Race (no Stripe Connect). BACKEND: 55/55 race_seed.py + 35/35 nuovo race_block1_retest.py = 90/90 PASS. Copertura regression + nuove feature: duplicate event, duplicate prevention (same participant 409, double-in-order 422, ripreso:true con stesso token, concorrenza 5x -> un solo ordine, simulate replay 409, re-register dopo cancel, storico 'Email di conferma non spedita (indirizzo di prova)' per @example.com), discover_trial idempotente (secondo call 400, counts users/orgs/race_events/race_regs invariate, CRMEvent aperto dopo trial), tenant isolation (hosptest NON vede christmas-run-demo), 403 per Collaboratore e Volontaria. FRONTEND (1440x900): Login hosptest.admin (BOTH): sidebar-link-race=True, click -> /race, race-layout monta, race-to-crmevent=True, race-discover=False, click to-crmevent -> /app (sessione mantenuta). Event duplicate: aperto /race/eventi/<id>, race-duplicate presente, POST /api/race/events/{id}/duplicate=200, redirect a /race/eventi/<new>/guida con titolo 'Camminata Test Race (copia)' in Bozza (stesso Pisa/2027-06-06), toast 'Evento duplicato: controlla date e quote prima di pubblicare'. Super Admin: /piattaforma/race carica, 'Hosp Test' listata, selects presenti. Dopo PUT race_only=true via API: login hosptest.admin lands /race. Direct GET /app -> /race, /eventi -> /race, /staff-volontari -> /race (i 2 bug HIGH di iter_232 ORA RISOLTI). Sidebar race-only: race-discover=True, race-to-crmevent=False. Click race-discover -> /race/scopri con race-discover-trial presente. GET /api/persons = 403 (API CRMEvent rifiutate). Restore: race_only=false (both services), duplicato UI ripulito, christmas-run-demo intatto.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/race_seed.py",
+    "/app/backend/tests/race_block1_retest.py"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "race.py create_order: la logica di ripresa ordine (ripreso:true) copre correttamente l'equivalenza buyer+chiavi+totale e difende da race condition (DuplicateKeyError su race_locks). Verificato in test di concorrenza: 5 richieste identiche -> 1 ordine, token unico.",
+    "race.py simulate: doppia conferma restituisce 409 SENZA creare registrazioni/email duplicate (confermato: count('Concorrente')==1 dopo retry).",
+    "race.py discover_trial: idempotente, non duplica users/orgs/events/registrations; secondo invoke -> 400. Buona guardia.",
+    "App.js/Protected: il fix plan-aware guard introdotto dopo iter_232 funziona: CRMEvent routes redirigono a /race per org race_only entro ~3-4s dalla navigazione, come promesso (cache 20s + check su 403 crmevent_not_active).",
+    "RaceLayout.jsx: switcher mostra correttamente race-discover per race_only e race-to-crmevent per 'both'. Ottimo."
+  ],
+  "updated_files": [
+    "/app/backend/tests/race_block1_retest.py (NEW - 35 tests nuove feature)"
+  ],
+  "success_rate": {"backend": "100% (90/90)", "frontend": "100% (tutti i 2 bug HIGH di iter_232 risolti; duplicate UI, SA mgmt, both-services, race-only redirect+sidebar, trial button tutti OK)"},
+  "test_credentials": "manara.michele.pro@gmail.com / CrmEvent2026! (SA); hosptest.admin@example.com / HospTest2026! (admin); hosptest.gb@example.com / HospTest2026! (collab); hosptest.verdi@example.com / HospTest2026! (volont)",
+  "seed_data_creation": "Creato e poi RIMOSSO 'TEST_Duplicate_Retest' + sua copia duplicata (via race_block1_retest.py cleanup). Rimosso anche l'evento duplicato d25407fcd7a6 creato durante UI test. Hosp Test lasciato con Race attivo + race_only=false + solo 'Camminata Test Race' (lascito di race_seed.py come da brief). christmas-run-demo intatto.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Entry page login è /login (NON /accedi, che è la homepage). Testids verificati: sidebar-link-race, race-layout, race-to-crmevent, race-discover, race-discover-trial, race-duplicate (header evento race). Backend tests: `python3 /app/backend/tests/race_seed.py test` (55/55) + `python3 /app/backend/tests/race_block1_retest.py` (35/35). Entrambi auto-puliti. Cookie banner 'Reject non-essential' va dismesso prima di cercare input email.",
+  "rca of the issue": "Nessun bug trovato. I 2 bug HIGH di iter_232 (CRMEvent routes non redirigono a /race per race_only; sidebar mancava race-discover) risultano risolti: il Protected() in App.js ora controlla il piano via race/status (cache 20s + invalidazione su 403 crmevent_not_active) e redirige a /race; RaceLayout mostra race-discover al posto di race-to-crmevent quando race_only=true. Verificato end-to-end sui 3 path /app /eventi /staff-volontari."
+}
