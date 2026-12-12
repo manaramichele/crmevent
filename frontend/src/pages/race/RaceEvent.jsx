@@ -1,3 +1,4 @@
+import { CommsPanel } from "@/components/race/Comms";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -92,7 +93,7 @@ export function RaceWizard() {
   );
 }
 
-const TABS = [["panoramica", "Panoramica"], ["iscrizioni", "Iscrizioni"], ["sito", "Sito web"], ["pettorali", "Pettorali"], ["prodotti", "Prodotti e servizi"], ["percorsi", "Percorsi e categorie"], ["prezzi", "Prezzi e promozioni"], ["modulo", "Modulo di iscrizione"], ["configurazione", "Configurazione"]];
+const TABS = [["panoramica", "Panoramica"], ["iscrizioni", "Iscrizioni"], ["sito", "Sito web"], ["pettorali", "Pettorali"], ["comunicazioni", "Comunicazioni"], ["prodotti", "Prodotti e servizi"], ["percorsi", "Percorsi e categorie"], ["prezzi", "Prezzi e promozioni"], ["modulo", "Modulo di iscrizione"], ["configurazione", "Configurazione"]];
 
 export default function RaceEvent() {
   const { id } = useParams();
@@ -138,6 +139,7 @@ export default function RaceEvent() {
         {tab === "iscrizioni" && <RegistrationsTable key={sp.get("stato") || "all"} raceId={id} percorsi={race.percorsi} initialStato={sp.get("stato") || ""} />}
         {tab === "sito" && <SitePanel race={race} />}
         {tab === "pettorali" && <BibsPanel race={race} />}
+        {tab === "comunicazioni" && <CommsPanel race={race} />}
         {tab === "prodotti" && <ShopPanel race={race} onCatalogChange={ctx.reload} />}
         {tab === "percorsi" && <><CoursesEditor race={race} patch={patch} /><EnrollSettings race={race} patch={patch} /></>}
         {tab === "prezzi" && <><PricesEditor race={race} patch={patch} /><Card testid="race-promo-soon"><p className="flex items-center gap-2 text-sm text-slate-500"><SlidersHorizontal className="h-4 w-4" />I codici sconto e le promozioni saranno disponibili con il prossimo aggiornamento.</p></Card></>}

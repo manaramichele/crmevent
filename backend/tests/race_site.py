@@ -15,6 +15,8 @@ def cleanup():
     db.race_slug_history.delete_many({'org_id': ORG}); db.organizations.update_one({'id': ORG}, {'$unset': {'sito': ''}})
 def main():
     sa = login('manara.michele.pro@gmail.com', 'CrmEvent2026!'); adm = login('hosptest.admin@example.com')
+    keep_sito = (db.organizations.find_one({'id': ORG}) or {}).get('sito'); keep_ev = [(x['id'], x['site_slug']) for x in db.race_events.find({'org_id': ORG, 'site_slug': {'$type': 'string'}, 'slug': {'$not': {'$regex': '^site-test'}}})]
+    for i_, _ in keep_ev: db.race_events.update_one({'id': i_}, {'$unset': {'site_slug': ''}})
     sa.put(f'{API}/platform/race/orgs/{ORG}', json={'active': True}); cleanup()
     demo = db.organizations.find_one({'sito.slug': 'demo'}); dslug = 'demo' if demo else None
     chk = lambda kind, name, rid=None: adm.get(f'{API}/race/slug/check', params={'kind': kind, 'name': name, 'rid': rid}).json()
@@ -103,6 +105,9 @@ def main():
     sa.put(f'{API}/platform/race/orgs/{ORG}', json={'active': True})
     for e in (d1, d2, x2):
         db.events.delete_one({'id': e['event_id']}); db.race_events.delete_one({'id': e['id']})
-    cleanup(); print(f'RISULTATO: {sum(R)}/{len(R)} PASS')
+    cleanup()
+    for i_, sl in keep_ev: db.race_events.update_one({'id': i_}, {'$set': {'site_slug': sl}})
+    if keep_sito: db.organizations.update_one({'id': ORG}, {'$set': {'sito': keep_sito}})
+    print(f'RISULTATO: {sum(R)}/{len(R)} PASS')
 if __name__ == '__main__':
     main()

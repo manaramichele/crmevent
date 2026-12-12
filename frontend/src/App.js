@@ -11,6 +11,7 @@ import { RaceLayout } from "@/components/race/RaceLayout";
 import RaceHome from "@/pages/race/RaceHome";
 import RaceEvent, { RaceWizard } from "@/pages/race/RaceEvent";
 import { RaceRegistrations, RaceSettings, RaceDiscover } from "@/pages/race/RaceMisc";
+import { RaceContacts } from "@/components/race/Comms";
 import PublicRace, { PublicOrder } from "@/pages/race/PublicRace";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import Layout from "@/components/Layout";
@@ -281,6 +282,7 @@ function Shell() {
         <Route path="/race/eventi/:id" element={<Protected><RaceEvent /></Protected>} />
         <Route path="/race/eventi/:id/guida" element={<Protected><RaceWizard /></Protected>} />
         <Route path="/race/iscritti" element={<Protected><RaceRegistrations /></Protected>} />
+        <Route path="/race/partecipanti" element={<Protected><RaceContacts /></Protected>} />
         <Route path="/race/impostazioni" element={<Protected><RaceSettings /></Protected>} />
         <Route path="/race/scopri" element={<Protected><RaceDiscover /></Protected>} />
         <Route path="/piattaforma/race" element={<Navigate to="/piattaforma?sezione=moduli&tab=race" replace />} />

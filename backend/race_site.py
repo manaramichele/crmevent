@@ -327,7 +327,21 @@ def build(db, ctx: dict):
         url = f"{app_url}/{o['sito']['slug']}/{x['site_slug']}"
         return {"org": org_public(o), "slug": x["site_slug"], "race_slug": x["slug"], "stato": "anteprima" if preview else s.get("stato"), "archiviato": s.get("stato") == "archiviato", "noindex": preview,
                 "grafica": c["grafica"], "sezioni": [z for z in c["sezioni"] if z.get("attiva")], "sponsor": sponsors_live(c), "sponsor_categorie": c.get("sponsor_categorie") or [], "seo": c.get("seo") or {},
-                "race": pub, "iscrizioni_stato": "chiuse" if s.get("stato") == "archiviato" else enroll_state(x, pub), "apertura": (x.get("iscrizioni") or {}).get("apertura"), "canonical": url}
+                "race": pub, "iscrizioni_stato": "chiuse" if s.get("stato") == "archiviato" else enroll_state(x, pub), "apertura": (x.get("iscrizioni") or {}).get("apertura"), "canonical": url,
+                "pettorali": {"pubblicati": bool((x.get("pettorali") or {}).get("pubblicati")), "ritiro": (x.get("pettorali") or {}).get("ritiro") or ""}, "json_ld": json_ld(d0 := {"race": pub, "grafica": c["grafica"], "seo": c.get("seo") or {}, "org": org_public(o), "canonical": url}, enroll_state(x, pub))}
+
+    def json_ld(d: dict, stato: str) -> dict:
+        ev, g = d["race"]["evento"], d["grafica"]
+        img = d["seo"].get("immagine_url") or g.get("hero_url") or ""
+        prezzi = [q["prezzo"] for q in d["race"].get("quote") or [] if isinstance(q.get("prezzo"), (int, float))]
+        ld = {"@context": "https://schema.org", "@type": "SportsEvent", "name": g.get("titolo") or ev.get("nome"), "description": d["seo"].get("descrizione") or g.get("sottotitolo") or "", "startDate": ev.get("data_inizio"),
+              "endDate": ev.get("data_fine") or ev.get("data_inizio"), "eventStatus": "https://schema.org/EventScheduled", "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode", "url": d["canonical"],
+              "image": (app_url + img if img.startswith("/") else img) or None, "location": {"@type": "Place", "name": ev.get("localita") or ev.get("citta") or "", "address": ev.get("citta") or ""},
+              "organizer": {"@type": "Organization", "name": d["org"]["nome_pubblico"], "url": f"{app_url}/{d['org']['slug']}"}}
+        if prezzi:
+            ld["offers"] = {"@type": "AggregateOffer", "priceCurrency": "EUR", "lowPrice": min(prezzi), "highPrice": max(prezzi), "url": d["canonical"] + "/iscrizioni",
+                            "availability": "https://schema.org/" + ("InStock" if stato in ("aperte", "ultimi_posti") else "SoldOut" if stato == "sold_out" else "PreOrder" if stato == "non_aperte" else "Discontinued")}
+        return {k: v for k, v in ld.items() if v not in (None, "")}
 
     async def branding(x: dict) -> dict:
         """Dati del sito usati dalla pagina di iscrizione: indirizzo canonico, grafica, sponsor autorizzati."""
@@ -364,8 +378,7 @@ def build(db, ctx: dict):
         img = d["seo"].get("immagine_url") or g.get("hero_url") or ""
         img = app_url + img if img.startswith("/") else img
         import json
-        ld = {"@context": "https://schema.org", "@type": "SportsEvent", "name": g.get("titolo") or ev.get("nome"), "startDate": ev.get("data_inizio"), "url": d["canonical"], "image": img or None,
-              "location": {"@type": "Place", "name": ev.get("localita") or ev.get("citta") or "", "address": ev.get("citta") or ""}, "organizer": {"@type": "Organization", "name": d["org"]["nome_pubblico"]}}
+        ld = d["json_ld"]
         html = (f'<!doctype html><html lang="it"><head><meta charset="utf-8"><title>{escape(title)}</title><meta name="description" content="{escape(desc)}"><link rel="canonical" href="{escape(d["canonical"])}">'
                 f'<meta property="og:type" content="website"><meta property="og:title" content="{escape(title)}"><meta property="og:description" content="{escape(desc)}"><meta property="og:url" content="{escape(d["canonical"])}">'
                 + (f'<meta property="og:image" content="{escape(img)}">' if img else "") + '<script type="application/ld+json">' + json.dumps(ld).replace("</", "<\\/") + "</script></head>"

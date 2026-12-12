@@ -1,6 +1,7 @@
 """CRMEvent Race — iscrizioni online agli eventi (Blocco 1: senza Stripe Connect).
 Stessa anagrafica organizzazioni/eventi di CRMEvent; abilitazione indipendente (org_services service="race")."""
 import asyncio
+import os
 import csv
 import io
 import random
@@ -19,6 +20,7 @@ from pymongo.errors import DuplicateKeyError
 
 import race_shop
 import race_site
+import race_comms
 
 BIB_MAX = 9999999
 RESERVED_SUBDOMAINS = set("www app api admin mail smtp imap pop pop3 ftp webmail staging stage dev test demo beta race crm crmevent support help blog status cdn static assets ns1 ns2 mx autodiscover autoconfig cpanel login secure pay payments billing shop docs news press partner partners iscrizioni piattaforma preview".split())
@@ -356,8 +358,16 @@ def build(db, deps: dict):
 
     shop = race_shop.build(db, {"editor": editor, "sa": sa, "race": _race, "reserve": _reserve, "release": _release, "audit": audit, "pay": PAY})
     r.include_router(shop["router"])
-    site = race_site.build(db, {"editor": editor, "sa": sa, "race": _race, "event": _event, "audit": audit, "svc": svc, "app_url": app_url, "public": lambda x: _public(x, False)})
+    site = race_site.build(db, {"editor": editor, "sa": sa, "race": _race, "event": _event, "audit": audit, "svc": svc, "app_url": (os.environ.get("FRONTEND_URL") or app_url).rstrip("/"), "public": lambda x: _public(x, False)})
     r.include_router(site["router"])
+    comms = race_comms.build(db, {"editor": editor, "sa": sa, "race": _race, "event": _event, "audit": audit, "svc": svc, "logger": log, "app_url": (os.environ.get("FRONTEND_URL") or app_url).rstrip("/")})
+    r.include_router(comms["router"])
+    _bg = set()
+
+    def _after(coro):
+        t = asyncio.create_task(coro)
+        _bg.add(t)
+        t.add_done_callback(_bg.discard)
 
     def _paid(x: dict) -> bool:
         return any(float(f.get("prezzo") or 0) > 0 for q in x.get("quote") or [] if q.get("attiva", True) for f in q.get("fasce") or [])
@@ -719,6 +729,7 @@ def build(db, deps: dict):
         if reg.get("pettorale") is not None:
             await _bib_log(reg["org_id"], reg["race_id"], user, "Pettorale liberato", f"Iscrizione {reg['numero']} annullata: il pettorale {reg['pettorale']} torna disponibile")
         await audit(user, "race_registration_cancelled", org_id=user["org_id"], detail=reg["numero"])
+        _after(comms["touch_order"](reg["order_id"]))
         return {"ok": True}
 
 
@@ -1093,6 +1104,7 @@ def build(db, deps: dict):
                                                 {"$set": {"stato": "confermata", "pagamento": "pagato" if o["totale"] > 0 else "non_dovuto", "confermata_at": _iso()}})
         regs = await db.race_registrations.find({"order_id": o["id"]}, {"_id": 0}).to_list(500)
         await _mail(x, await _event(x["org_id"], x["event_id"]), res, regs)
+        _after(comms["touch_order"](o["id"]))
         return res
 
     @r.post("/public/race/{slug}/orders")
@@ -1326,4 +1338,4 @@ def build(db, deps: dict):
                              "email": "servizio email di CRMEvent"},
             "pagine": pages, "operazioni": ops}
 
-    return {"router": r, "ensure_indexes": ensure_indexes, "is_race_only": is_race_only, "svc": svc}
+    return {"router": r, "ensure_indexes": ensure_indexes, "is_race_only": is_race_only, "svc": svc, "comms_on_event": comms["on_event"], "comms_indexes": comms["ensure_indexes"]}

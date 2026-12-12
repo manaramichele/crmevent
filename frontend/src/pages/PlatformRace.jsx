@@ -1,3 +1,4 @@
+import { CommsAdmin } from "@/components/race/Comms";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Flag, Search, ExternalLink } from "lucide-react";
@@ -117,6 +118,7 @@ export default function PlatformRace() {
           </table>
         </div>
       </div>
+      <CommsAdmin />
     </div>
   );
 }
