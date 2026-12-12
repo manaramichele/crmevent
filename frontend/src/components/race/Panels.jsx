@@ -175,7 +175,7 @@ export function RegistrationsTable({ raceId, percorsi = [], showEvent, events = 
         <div className="hidden overflow-x-auto rounded-2xl border border-slate-200 bg-white md:block table-scroll">
           <table className="w-full text-sm">
             <thead><tr className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-              {["Pettorale", "Codice", "Partecipante", showEvent && "Evento", "Percorso", "Quota", "Importo", "Stato", "Iscritto il", ""].filter((h) => h !== false).map((h) => <th key={h} className="whitespace-nowrap px-4 py-3">{h}</th>)}</tr></thead>
+              {["Pettorale", "Codice", "Partecipante", showEvent ? "Evento" : null, "Percorso", "Quota", "Importo", "Stato", "Iscritto il", ""].filter((h) => h != null).map((h) => <th key={h} className="whitespace-nowrap px-4 py-3">{h}</th>)}</tr></thead>
             <tbody>{rows.map((g) => (
               <tr key={g.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/60" data-testid={`race-reg-row-${g.numero}`}>
                 <td className="whitespace-nowrap px-4 py-3"><BibCell g={g} onDone={bibDone} /></td>

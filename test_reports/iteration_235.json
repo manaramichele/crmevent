@@ -1,0 +1,41 @@
+{
+  "summary": "Validazione modulo 'Pettorali' CRMEvent Race. Backend: race_bibs.py 83/83 PASS (config unica/percorso, validazioni, generate random, mancanti, rigenera con/senza mantieni_manuali, scambi, rimozione, cancellazione iscrizione, pubblicazione+notify, export CSV/XLSX, 6000 iscritti, lock concorrenza, permessi collab/volont/anon, tenant isolation, demo:true 404, modulo disattivato). Regressione: race_seed 55/55, race_block1_retest 35/35, race_beta 52/52, teamcount_seed 22/22, area_seed 20/20 (184/184). UI organizer Hosp Test su evento c17f54124355 (Camminata Test Race - unico evento Race in org_hosptest, 4 confermati su 1 percorso): tab Pettorali carica con tutti i testid principali (bibs-confermati, bibs-assegnati, bibs-da-assegnare, bibs-disponibili, bibs-primo, bibs-ultimo, bibs-stato, bibs-btn-config, bibs-btn-generate, bibs-btn-publish, bibs-btn-export, bibs-btn-export-csv, bibs-config-toggle, bibs-advanced-toggle); config salvataggio con riservati/esclusi/range/ritiro funzionante; Genera pettorali assegna randomicamente 1..4 rispettando esclusi(13) e riservati(50); Pubblicazione cambia stato in 'Pubblicati', appare banner di avviso timestamp e bibs-btn-unpublish; Impostazioni avanzate espone bibs-btn-notify, bibs-keep-manual, bibs-btn-regenerate, bibs-log. Inline edit in tabella (bib-value-{codice}, bib-edit/input/save/cancel/remove): toast errore italiano chiaro per fuori range ('Il numero 999 è fuori dalla numerazione di «Tutto l'evento» (da 1 a 100). Amplia l'intervallo oppure aggiungilo ai numeri riservati') e numeri esclusi ('Il numero 13 è tra quelli esclusi dalla numerazione'). Public order page /iscrizioni/ordine/{token}: mostra 'Codice NNNNN' sempre e 'Pettorale N' con order-bib-{codice} + order-bib-pickup SOLO quando pubblicato; dopo 'Ritira pubblicazione' il bib non è più visibile al partecipante (verificato tramite DB reset finale). Dati modificati per i test sono stati completamente ripristinati (pettorali, config e log cancellati).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "RegistrationsTable (components/race/Panels.jsx)", "issue": "React console warning: 'Each child in a list should have a unique key prop. Check the render method of RegistrationsTable'. Non impedisce il funzionamento, ma indica una key mancante su una map() nella tabella iscrizioni (visibile nella tab Pettorali e Iscrizioni).", "selector": "RegistrationsTable render", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/race_bibs.py",
+    "/app/backend/tests/race_seed.py",
+    "/app/backend/tests/race_block1_retest.py",
+    "/app/backend/tests/race_beta.py",
+    "/app/backend/tests/teamcount_seed.py",
+    "/app/backend/tests/area_seed.py"
+  ],
+  "action_items": [
+    "LOW: aggiungere key univoca ai figli mappati in RegistrationsTable (components/race/Panels.jsx) per rimuovere il warning React.",
+    "INFO: la briefing menziona l'evento 'Gara Pettorali TEST' con id b9cc167594bf e 65 confermati su 2 percorsi, ma in DB non esiste (gli unici race_events sono race_demo_xmas e c17f54124355). I test backend (race_bibs.py 83/83) coprono comunque tutti i casi richiesti (500 e 6000 iscritti, 2 percorsi, concorrenza, permessi, tenant isolation, demo). Se il main agent intendeva mantenere un evento 'seed' persistente per il QA UI del modulo Pettorali, lo ricrei (e lo lasci in place) in org_hosptest."
+  ],
+  "critical_code_review_comments": [
+    "race.py bibs_generate: lock a 5 minuti su pettorali.lock con compare-and-set atomico tramite update_one con $or null/<limit>, garantisce una sola generazione per evento in caso di click concorrenti (coperto da test 'generazioni contemporanee').",
+    "race.py bib_set: 409 structured detail {message, holder, can_swap} usato dalla UI per proporre lo scambio con window.confirm; swap tra numerazioni diverse correttamente rifiutato con can_swap=false e messaggio esplicativo.",
+    "race.py _bib_summary: calcolo disponibili tiene conto di riservati, esclusi e taken; stato derivato da (pubblicati && ass) coerente con la UI.",
+    "race.py bibs_config: validazione overlap tra serie di percorsi diversi con messaggio chiaro; usa BIB_MAX come limite superiore per range aperti, parse_nums valida riservati/esclusi.",
+    "indice unique partial su (race_id, pettorale) in ensure_indexes impedisce duplicati a livello DB e intercetta race conditions su assegnazioni manuali concorrenti (DuplicateKeyError -> 409).",
+    "cancel_reg libera correttamente il pettorale (unset), verificato dal test 'annullamento iscrizione libera il pettorale'.",
+    "Bibs.jsx: toast.error con duration 8s per errori di validazione; messaggio italiano chiaro e completo con contesto (serie, range, suggerimento azione).",
+    "PublicRace.jsx PublicOrder: order-bib-{codice} e order-bib-pickup renderizzati solo se pettorali pubblicati e bib presente; dopo 'Ritira pubblicazione' nascosti correttamente."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (83/83 pettorali + 184/184 regressione = 267/267)", "frontend": "100% sui testid elencati nel brief (tutti i bibs-* principali, bib-*, order-bib-*)"},
+  "test_credentials": "manara.michele.pro@gmail.com / CrmEvent2026! (SA); hosptest.admin@example.com / HospTest2026! (organizer); hosptest.gb@example.com / HospTest2026! (collab); hosptest.verdi@example.com / HospTest2026! (volont)",
+  "seed_data_creation": "Nessuna creazione persistente. Durante il test UI sono stati generati pettorali e config sull'evento c17f54124355 (Camminata Test Race): tutto ripristinato a stato originale tramite $unset su race_events.pettorali, race_registrations.pettorale*, e delete_many su race_bib_log. L'evento resta senza config pettorali, nessun bib assegnato, nessun log. Hosp Test lasciato con Race Attivo e race_only=false.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Evento di riferimento del brief 'b9cc167594bf' (Gara Pettorali TEST) non presente in DB; unico race event di org_hosptest è c17f54124355 (1 percorso '5 km', 4 confermati). Per testare UI avanzata (2 percorsi, 'Assegna pettorali mancanti', esaurimento numeri) usare race_bibs.py seed() o chiedere al main agent di ricreare l'evento seed. Toast di validazione Sonner si legge con selettori [data-sonner-toast]. Native window.confirm() è usato per: scambio pettorali (con messaggio personalizzato con nomi e numeri), rimozione pettorale, rigenerazione (doppia conferma).",
+  "rca of the issue": "Nessun bug funzionale. Unico rilievo LOW: key prop warning React in RegistrationsTable (fix: aggiungere key={g.id} o key={g.numero} nel map che renderizza le righe)."
+}
