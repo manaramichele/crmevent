@@ -1,0 +1,41 @@
+{
+  "summary": "Validazione modulo 'Prodotti e servizi' CRMEvent Race (Block 2). Backend regressioni COMPLETE: race_shop.py 74/74 (eseguito 2 volte, prima e dopo UI test), race_seed.py 55/55, race_block1_retest.py 35/35, race_beta.py 52/52, race_bibs.py 83/83, teamcount_seed.py 22/22, area_seed.py 20/20 — totale 341/341 PASS. Test permessi/tenancy aggiuntivo (/tmp/perm_check.py) 19/19 PASS su hosptest.admin/gb/verdi, anonimo, SA e cross-org (hosptest admin → Demo event/products/orders = 404; /api/platform/race/fees solo SA). UI public /iscrizioni/christmas-run-shop-test a 1440 px: step 1 Scegli (3 quote: standard 10€, con cappello 13€, con vestito 20€) con public-plus-<quota>, step 2 I tuoi dati con pN-nome/cognome/data_nascita/email/cellulare e select taglie incluse (public-incl-N-Vestito Babbo Natale) con 'Scegli un'opzione' come errore inline in italiano quando omessa, step 3 Personalizza (public-step-shop, 5 cards: Cappello/Vestito/Medaglia/Pasta party/Donazione), shop-variant-Vestito mostra prezzi varianti, shop-who nascosto con 1 partecipante, shop-plus/shop-add/shop-cart-line funzionanti, step 4 Conferma con public-subtotal-quote=10,00€, public-subtotal-shop=6,00€, public-total=16,00€. Pulsante 'Indietro' preserva il carrello (verificato). Ordine confermato: order-sim-fail e order-sim-ok presenti; dopo fallimento il bottone OK resta disponibile; dopo successo pagina mostra order-products e order-qr con QR Code dell'iscrizione. Organizer UI (hosptest.admin) su Christmas Run Shop TEST → tab 'Prodotti e servizi' (race-tab-prodotti) mostra shop-panel con 4 viste (shop-view-catalogo/ordini/consegna/riepilogo), shop-new, 5 righe prodotto con shop-row/toggle/edit/dup/del. Consegna: shop-pickup-search per 'Mario' trova l'ordine CHR-C74F87 con prodotti elencati e pulsante Consegna. Riepilogo: shop-sum-venduti=2, shop-sum-merch=6,00€, shop-sum-servizi=Gratis, shop-sum-da=2, shop-sum-ok=0 + tabella vendite + Esporta ordini/quantità CSV. Ordini: shop-order-state-<numero> e shop-order-pay-<numero> presenti. race-duplicate button presente. Nessuna anomalia funzionale rilevata.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Cookie banner su pagine organizer (CRMEvent Race)", "issues": ["Il cookie banner copre parte della sidebar/contenuto a sinistra (z-index alto) durante la navigazione in /race/eventi e /race/eventi/<rid>. Dismiss con 'Reject non-essential' come da brief; non blocca i click sui testid principali ma degrada UX. LOW."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/race_shop.py",
+    "/app/backend/tests/race_seed.py",
+    "/app/backend/tests/race_block1_retest.py",
+    "/app/backend/tests/race_beta.py",
+    "/app/backend/tests/race_bibs.py",
+    "/app/backend/tests/teamcount_seed.py",
+    "/app/backend/tests/area_seed.py",
+    "/tmp/perm_check.py"
+  ],
+  "action_items": [
+    "LOW: valutare z-index/posizionamento del cookie banner nelle pagine Race organizer per non sovrapporsi alla sidebar."
+  ],
+  "critical_code_review_comments": [
+    "race_shop.py 486 righe: catalogo, stock atomico (race_counters), prenotazioni, consegne/rimborsi/export/fees in un singolo modulo focalizzato — organizzazione corretta.",
+    "race_shop.py tests 74/74: copre negativi (nome obbligatorio, varianti duplicate, date incoerenti, max_per_ordine, variante obbligatoria, prodotto non in vendita, prodotto venduto non eliminabile, variante venduta non eliminabile, prodotto incluso in quota non eliminabile, oltre disponibilità con messaggio chiaro), concorrenza (acquisti simultanei: venduto solo il residuo; consegna duplicata bloccata), scadenza ordine libera prodotti e varianti, cross-org non raggiungibile, pubblica senza org_id/disponibilita interni.",
+    "Permessi e tenancy verificati su tutti gli endpoint /api/race/events/{rid}/products, /api/race/products/*, /api/race/events/{rid}/shop/*, /api/race/shop/orders/*, /api/platform/race/fees (19/19 PASS).",
+    "Public step shop opzionale: skippato quando il carrello potenziale è vuoto o nessun prodotto attivo in vendita — comportamento coerente con la UX richiesta.",
+    "Prezzi: subtotal-quote e subtotal-shop separati nel riepilogo, public-total somma corretta; commissioni mai aggiunte al totale pagante (verificato dai test backend).",
+    "QR Code (order-qr) renderizzato solo dopo conferma pagamento; order-sim-fail/ok permette il re-try in modalità prova.",
+    "race_shop_demo.py idempotente: elimina e ricrea 'christmas-run-shop-test' con 5 prodotti (1 con 6 varianti), quote con prodotti inclusi (cappello/vestito)."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (74/74 race_shop + 267/267 regressione + 19/19 permessi = 360/360)", "frontend": "100% sui testid principali del brief (public-plus, public-incl, public-step-shop, shop-card/variant/plus/add, shop-cart-line, public-subtotal-quote/shop/total, public-submit, order-sim-fail/ok, order-products, order-qr, shop-panel, shop-view-*, shop-row/toggle/edit/dup/del, shop-pickup-search, shop-sum-*, shop-order-state/pay, race-duplicate)"},
+  "test_credentials": "manara.michele.pro@gmail.com / CrmEvent2026! (SA); hosptest.admin@example.com / HospTest2026! (organizer); hosptest.gb@example.com / HospTest2026! (collab); hosptest.verdi@example.com / HospTest2026! (volont)",
+  "seed_data_creation": "Ricreato evento 'Christmas Run Shop TEST' (slug christmas-run-shop-test, org_hosptest) via scripts/race_shop_demo.py DOPO aver eseguito race_seed.py test (che svuota gli eventi Race di org_hosptest). Durante UI test è stato generato 1 ordine confermato con 2× Cappello e 1 iscrizione (Mario TESTShop12): entrambi rimossi, stock 'venduti' decrementato di 2 nel contatore race_counters prima di finire. Stato finale: evento pubblicato, 5 prodotti attivi, 0 iscrizioni, 0 ordini. race_settings.fees ripristinato con valori vuoti (percentuale/fisso = None) dal test.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Evento di riferimento 'Christmas Run Shop TEST' sempre presente in org_hosptest (il suo id cambia a ogni run di race_shop_demo.py). Prodotti: Cappello Babbo Natale (3€, taglia unica, 300 disp, al ritiro pettorali), Vestito Babbo Natale (da 8€, 6 varianti tra cui Adulto XXL con solo 3 pezzi), Medaglia personalizzata (5€), Pasta party (servizio 7€), Donazione (servizio 2€). Quote incluse: 'Iscrizione con cappello' include Cappello, 'Iscrizione con vestito completo' include Vestito. Cookie banner su pagine non-public: chiudere con 'Reject non-essential' prima di interagire con sidebar/tabs. order-sim-fail/ok disponibili solo in dev (RACE_PAYMENTS_MODE != off). Per testare 'esaurito' sulla variante Adulto XXL serve acquistare 3 Vestiti Adulto XXL prima.",
+  "rca of the issue": "Nessun bug rilevato. Il modulo CRMEvent Race Prodotti e Servizi (Block 2) è completo, coerente con il brief e robusto su permessi, tenancy, concorrenza, totali, consegne, rimborsi, export e carrello."
+}
