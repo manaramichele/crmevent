@@ -1,0 +1,62 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import api, { formatApiError } from "@/lib/api";
+
+let cache = { key: null, data: null };
+const NONE = { active: false, race_only: false, can_manage: false };
+
+// Stato del servizio CRMEvent Race per l'organizzazione attiva: { active, race_only, can_manage }
+export function useRaceStatus(user, actingOrgId) {
+  const key = user ? `${user.user_id || user.id}|${user.role === "superadmin" ? actingOrgId || "" : user.org_id || ""}` : null;
+  const [st, setSt] = useState({ key, data: cache.key === key ? cache.data : null });
+  useEffect(() => {
+    if (!key) return;
+    if (["staff", "volunteer", "event_user"].includes(user?.role)) { setSt({ key, data: NONE }); return; }
+    if (cache.key === key && cache.data) { setSt({ key, data: cache.data }); return; }
+    let on = true;
+    api.get("/race/status").then(({ data }) => { cache = { key, data }; if (on) setSt({ key, data }); })
+      .catch(() => { if (on) setSt({ key, data: NONE }); });
+    return () => { on = false; };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (st.key !== key) return cache.key === key ? cache.data : null;
+  return st.data;
+}
+export const resetRaceStatus = () => { cache = { key: null, data: null }; };
+
+export const rid = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, "0")).join("");
+export const eur = (n) => (Number(n) === 0 ? "Gratis" : new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" }).format(Number(n || 0)));
+export const itDate = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : "");
+export const longDate = (d) => { try { return new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long", year: "numeric" }); } catch { return ""; } };
+
+// Evento Race con salvataggio automatico: patch(campo, valore) aggiorna subito lo schermo e salva dopo una breve pausa.
+export function useRaceEvent(id) {
+  const [race, setRace] = useState(null);
+  const [state, setState] = useState({ saving: false, error: null, savedAt: null });
+  const dirty = useRef({});
+  const timer = useRef(null);
+  const load = useCallback(() => api.get(`/race/events/${id}`).then(({ data }) => setRace(data)).catch((e) => setState((s) => ({ ...s, error: formatApiError(e.response?.data?.detail) }))), [id]);
+  useEffect(() => { setRace(null); load(); }, [load]);
+  const flush = useCallback(async () => {
+    clearTimeout(timer.current);
+    const body = dirty.current;
+    if (!Object.keys(body).length) return true;
+    dirty.current = {};
+    setState((s) => ({ ...s, saving: true }));
+    try {
+      const { data } = await api.put(`/race/events/${id}`, body);
+      if (!Object.keys(dirty.current).length) setRace(data);
+      setState({ saving: false, error: null, savedAt: Date.now() });
+      return true;
+    } catch (e) {
+      setState({ saving: false, error: formatApiError(e.response?.data?.detail) || "Salvataggio non riuscito", savedAt: null });
+      return false;
+    }
+  }, [id]);
+  const patch = useCallback((key, value) => {
+    setRace((r) => (key === "evento" ? { ...r, evento: { ...r.evento, ...value } } : { ...r, [key]: value }));
+    dirty.current = key === "evento" ? { ...dirty.current, evento: { ...(dirty.current.evento || {}), ...value } } : { ...dirty.current, [key]: value };
+    clearTimeout(timer.current);
+    timer.current = setTimeout(flush, 700);
+  }, [flush]);
+  useEffect(() => () => { flush(); }, [flush]);
+  return { race, setRace, patch, flush, reload: load, ...state };
+}

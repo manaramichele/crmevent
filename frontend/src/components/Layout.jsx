@@ -6,7 +6,9 @@ import { useArea, setArea } from "@/lib/area";
 import {
   LayoutDashboard, Headset, Lock, Zap, Store, Video, CalendarDays, Building2, Users, UserCog, RadioTower, Handshake, Contact,
   ListChecks, BellRing, Settings, ChevronLeft, Search, LogOut, Menu, X, CircleUserRound, Inbox, LifeBuoy, BedDouble, CreditCard, Sparkles, AlertTriangle, ShieldCheck, ScrollText, Megaphone, CalendarRange, SlidersHorizontal, BadgeEuro, Coins, MailCheck, LayoutTemplate, HelpCircle, Cookie, MessageSquareWarning, Map as MapIcon, Film, Boxes, ReceiptText, Home, Trophy,
+  Flag,
 } from "lucide-react";
+import { useRaceStatus } from "@/lib/race";
 import { can, isOrgAdmin, planBlocks } from "@/lib/perms";
 import { StatusBadge } from "@/components/crm";
 import SupportChat from "@/components/SupportChat";
@@ -86,6 +88,7 @@ const PLATFORM_NAV = [
   { to: "/piattaforma/demo", label: "Prenotazioni demo", icon: CalendarDays, id: "piattaforma-demo", badge: "demo" },
   { to: "/piattaforma/richieste-demo", label: "Richieste demo", icon: Inbox, id: "piattaforma-richieste-demo" },
   { to: "/piattaforma/marketplace", label: "Marketplace", icon: Store, id: "piattaforma-marketplace" },
+  { to: "/piattaforma/race", label: "CRMEvent Race", icon: Flag, id: "piattaforma-race" },
   { to: "/piattaforma/modelli-pipeline", label: "Modelli Cronoprogramma", icon: LayoutTemplate, id: "modelli-pipeline" },
   { to: "/piattaforma/messaggi", label: "Messaggi", icon: BellRing, id: "messaggi" },
   { to: "/piattaforma/novita", label: "Novità", icon: Sparkles, id: "piattaforma-novita" },
@@ -101,6 +104,7 @@ const PLATFORM_NAV = [
 ];
 
 const PLATFORM_PATHS = ["/piattaforma", "/supporto", "/audit"];
+const RACE_NAV = { to: "/race", label: "CRMEvent Race", icon: Flag, id: "race", perm: "*" };
 
 const MARKETING_NAV = [
   { to: "/marketing/organizzatori", label: "Lead organizzatori", icon: Building2, id: "organizzatori" },
@@ -406,9 +410,11 @@ export default function Layout({ children }) {
     };
   }, [mobileOpen]);
 
-  const navGroups = isSuper
+  const race = useRaceStatus(user, actingOrgId);
+  const withRace = (gs) => (race?.can_manage && gs.length ? [{ ...gs[0], items: [...gs[0].items, RACE_NAV] }, ...gs.slice(1)] : gs);
+  const navGroups = withRace(isSuper
     ? [...orgGroups(superSaas?.enabled ? { ...user, saas: { ...superSaas, enabled: true } } : user, access, iscrittiOn, true, asdOn, !!superSaas?.enabled), { title: "Dashboard piattaforma", id: "platform", items: PLATFORM_NAV }, { title: "Marketing & Admin", id: "marketing-admin", items: MARKETING_NAV }]
-    : orgGroups(user, access, iscrittiOn, false, asdOn);
+    : orgGroups(user, access, iscrittiOn, false, asdOn));
 
   const isPlatformRoute = PLATFORM_PATHS.some((p) => location.pathname.startsWith(p));
   const gateForOrg = isSuper && !isPlatformRoute && (!orgsLoaded || !validActing);

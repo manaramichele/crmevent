@@ -4,6 +4,13 @@ import { useEffect } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from "react-router-dom";
 import { Toaster } from "sonner";
 import { TableScrollProxy } from "@/components/TableScrollProxy";
+import { useRaceStatus } from "@/lib/race";
+import { RaceLayout } from "@/components/race/RaceLayout";
+import RaceHome from "@/pages/race/RaceHome";
+import RaceEvent, { RaceWizard } from "@/pages/race/RaceEvent";
+import { RaceRegistrations, RaceSettings, RaceDiscover } from "@/pages/race/RaceMisc";
+import PublicRace, { PublicOrder } from "@/pages/race/PublicRace";
+import PlatformRace from "@/pages/PlatformRace";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import Layout from "@/components/Layout";
 import VolunteerLayout from "@/components/VolunteerLayout";
@@ -102,8 +109,11 @@ const isSuper = (u) => u && u.role === "superadmin";
 
 const PERSONAL_PATH = /^\/(app|evento\/[^/]+(\/briefing)?)\/?$/;
 
+const RACE_ONLY_OK = /^\/(race|profilo|account-sicurezza|abbonamento|segnalazioni|novita|assistenza)(\/|$)/;
+
 function Protected({ children }) {
-  const { user, loading } = useAuth();
+  const { user, loading, actingOrgId } = useAuth();
+  const race = useRaceStatus(user || null, actingOrgId);
   const { pathname } = useLocation();
   const { personal } = useArea(user || null);
   const personalMode = personal && PERSONAL_PATH.test(pathname);
@@ -116,6 +126,12 @@ function Protected({ children }) {
   if (isEventUser(user)) return <Navigate to="/miei-eventi" replace />;
   if (!isSuper(user) && user.needs_org) return <Navigate to="/completa-organizzazione" replace />;
   if (!isSuper(user) && !user.needs_org && user.needs_phone) return <Navigate to="/completa-profilo" replace />;
+  const onRace = pathname.startsWith("/race");
+  const raceOnly = !!race?.race_only && !isSuper(user);
+  if (onRace && race === null) return <div className="min-h-screen flex items-center justify-center text-slate-400">Caricamento...</div>;
+  if (onRace && !race.can_manage) return <Navigate to="/app" replace />;
+  if (raceOnly && !RACE_ONLY_OK.test(pathname)) return <Navigate to="/race" replace />;
+  if (onRace || raceOnly) return <RaceLayout raceOnly={raceOnly}>{children}</RaceLayout>;
   if (personalMode && !isVol(user) && !user.support) return <VolunteerLayout management>{children}</VolunteerLayout>;
   if (isVol(user)) return <VolunteerLayout>{user.support && <div className="sticky top-0 z-40 -mx-4 -mt-4 mb-3 sm:mx-0 sm:mt-0"><SupportBanner /></div>}{children}</VolunteerLayout>;
   return <Layout>{children}</Layout>;
@@ -259,6 +275,16 @@ function Shell() {
         <Route path="/piattaforma/novita" element={<Protected><SuperAdminOnly><PlatformNews /></SuperAdminOnly></Protected>} />
         <Route path="/piattaforma/partner" element={<Protected><SuperAdminOnly><PlatformPartners /></SuperAdminOnly></Protected>} />
         <Route path="/novita" element={<Protected><News /></Protected>} />
+        <Route path="/race" element={<Protected><RaceHome /></Protected>} />
+        <Route path="/race/eventi" element={<Protected><RaceHome onlyEvents /></Protected>} />
+        <Route path="/race/eventi/:id" element={<Protected><RaceEvent /></Protected>} />
+        <Route path="/race/eventi/:id/guida" element={<Protected><RaceWizard /></Protected>} />
+        <Route path="/race/iscritti" element={<Protected><RaceRegistrations /></Protected>} />
+        <Route path="/race/impostazioni" element={<Protected><RaceSettings /></Protected>} />
+        <Route path="/race/scopri" element={<Protected><RaceDiscover /></Protected>} />
+        <Route path="/piattaforma/race" element={<Protected><SuperAdminOnly><PlatformRace /></SuperAdminOnly></Protected>} />
+        <Route path="/iscrizioni/ordine/:token" element={<PublicOrder />} />
+        <Route path="/iscrizioni/:slug" element={<PublicRace />} />
         <Route path="/piattaforma/org/:id" element={<Protected><SuperAdminOnly><OrgDetail /></SuperAdminOnly></Protected>} />
         <Route path="/audit" element={<Protected><SuperAdminOnly><AuditLog /></SuperAdminOnly></Protected>} />
         <Route path="/evento/:id" element={<Protected><VolunteerEvent /></Protected>} />
