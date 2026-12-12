@@ -45,7 +45,7 @@ export function Toggle({ checked, onChange, label, hint, testid }) {
   );
 }
 
-const PILL = { bozza: ["Bozza", "bg-slate-100 text-slate-700"], pubblicato: ["Iscrizioni aperte", "bg-emerald-100 text-emerald-800"], chiuso: ["Iscrizioni chiuse", "bg-amber-100 text-amber-800"],
+const PILL = { bozza: ["Bozza", "bg-slate-100 text-slate-700"], pubblicato: ["Iscrizioni aperte", "bg-emerald-100 text-emerald-800"], chiuso: ["Iscrizioni chiuse", "bg-amber-100 text-amber-800"], annullato: ["Annullato", "bg-red-100 text-red-700"], archiviato: ["Archiviato", "bg-slate-200 text-slate-700"],
   confermata: ["Confermata", "bg-emerald-100 text-emerald-800"], in_attesa: ["In attesa di pagamento", "bg-amber-100 text-amber-800"], annullata: ["Annullata", "bg-red-100 text-red-700"],
   pagato: ["Pagato", "bg-emerald-100 text-emerald-800"], non_dovuto: ["Gratuita", "bg-slate-100 text-slate-700"] };
 export function Pill({ value, testid }) {

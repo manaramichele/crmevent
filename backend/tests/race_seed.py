@@ -29,7 +29,7 @@ def test():
     ck('API chiusa se non attivo', adm.get(API + '/race/events').status_code == 403)
     ck('attivazione solo SA', adm.put(f'{API}/platform/race/orgs/{ORG}', json={'active': True}).status_code == 403)
     ck('SA attiva', sa.put(f'{API}/platform/race/orgs/{ORG}', json={'active': True}).status_code == 200)
-    ck('status attivo', adm.get(API + '/race/status').json() == {'active': True, 'race_only': False, 'can_manage': True})
+    ck('status attivo', (lambda s: (s['active'], s['race_only'], s['can_manage']) == (True, False, True))(adm.get(API + '/race/status').json()))
     ck('collaboratore non gestisce', col.get(API + '/race/events').status_code == 403)
     r = adm.post(API + '/race/events', json={'nome': 'Camminata Test Race'}); x = r.json(); rid, slug = x['id'], x.get('slug')
     ck('creazione bozza', r.status_code == 200 and x['stato'] == 'bozza' and x['mode'] == 'semplice' and len(x['percorsi']) == 1 and len(x['modulo']) == 12)

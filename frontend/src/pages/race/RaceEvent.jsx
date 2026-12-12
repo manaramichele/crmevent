@@ -1,4 +1,5 @@
 import { CommsPanel } from "@/components/race/Comms";
+import { DangerZone } from "@/components/race/EventAdmin";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -144,7 +145,7 @@ export default function RaceEvent() {
         {tab === "percorsi" && <><CoursesEditor race={race} patch={patch} /><EnrollSettings race={race} patch={patch} /></>}
         {tab === "prezzi" && <><PricesEditor race={race} patch={patch} /><Card testid="race-promo-soon"><p className="flex items-center gap-2 text-sm text-slate-500"><SlidersHorizontal className="h-4 w-4" />I codici sconto e le promozioni saranno disponibili con il prossimo aggiornamento.</p></Card></>}
         {tab === "modulo" && <FormBuilder race={race} patch={patch} />}
-        {tab === "configurazione" && <><EventInfo race={race} patch={patch} /><ModeSwitch race={race} patch={patch} /><PaymentsInfo race={race} patch={patch} />
+        {tab === "configurazione" && <><EventInfo race={race} patch={patch} /><ModeSwitch race={race} patch={patch} /><PaymentsInfo race={race} patch={patch} /><DangerZone race={race} reload={ctx.reload} />
           {race.stato !== "bozza" && <a href={`/iscrizioni/${race.slug}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#e94a2d] hover:underline"><ExternalLink className="h-4 w-4" />Apri la pagina pubblica</a>}</>}
       </div>
     </Shell>
