@@ -1509,3 +1509,11 @@ DA FARE: interfaccia Super Admin per riallineamento/ripristino; distribuzione at
 - `race.py _pub_race`: vecchio `/iscrizioni/{slug}` risolto solo se lo slug appartiene a una sola organizzazione (altrimenti 404).
 - `GET /race/events` espone `links`; `EventAdmin.jsx` usa i link del backend. Nuovo test `tests/race_org_urls.py` 28/28 (due org, stesso slug evento). iteration_249 ok. race_admin.py aggiornato (slug Demo ora bolognarunningevents).
 - Aperto (facoltativo): canonical/og:url della pagina iscrizioni puntano ancora alla home.
+
+## Event Web → Website Builder (CMS) — dicembre 2026 (solo sviluppo, non pubblicato su Aruba/GitHub)
+- Backend `/app/backend/web_cms.py` (montato da `race_site.py`): siti CMS per organizzazione e per evento (`web_sites`), pagine con bozza/pubblicato (`web_pages`), storico 30 versioni + ripristino, menu con sottomenu, 3 template (sport_modern, premium_editorial, minimal_race), tema, blocchi riutilizzabili, libreria multimediale (WebP, MP4 ≤60 MB, link YouTube/Vimeo, avviso file in uso), moduli → «Richieste dal sito» (sponsor/expo → azienda + trattativa se abilitato, senza duplicati; nessuna email per la Demo protetta), reindirizzamenti al cambio indirizzo, collisioni pagina/evento, sitemap `/api/public/cms-sitemap.xml` (Demo esclusa), noindex Demo.
+- API pubblica: `/api/public/cms/{org}[/{a}[/{b}]]`; `{cms: null}` = resta il sito precedente (migrazione non distruttiva, `disattiva` ripristina).
+- Frontend: `components/cms/Site.jsx` (resa pubblica, SEO, 404), `components/cms/blocks.jsx` (34 blocchi), `pages/web/Cms.jsx` (gestione), `pages/web/CmsBuilder.jsx` (editor a 3 colonne).
+- Demo sviluppo: `scripts/demo_cms_seed.py` → Bologna City Run 2027, 17 pagine, Sport Modern, attivo.
+- Test: `tests/web_cms.py` 65/65 (due org con slug evento «cityrun»), event_web 45/45, race_site 38/38, race_org_urls 28/28, race_urls 37/37; testing agent iterazione 250 (5 rilievi UI corretti e riverificati).
+- Da fare: verifica Lighthouse; nuovo giro del testing agent su cambio template/menu/libreria dall'interfaccia e drag&drop; struttura multilingua solo predisposta (`impostazioni.lingua`); esecuzione su Aruba solo con autorizzazione.
