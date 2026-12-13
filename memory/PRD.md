@@ -1493,3 +1493,10 @@ DA FARE: interfaccia Super Admin per riallineamento/ripristino; distribuzione at
 - Codice: nuovi campi identità `titolo_hero`, `claim`, `chi_siamo` (race_site.py IDENTITY/org_public, Site.jsx IDF); menu fisso + hero + ancore in OrgHome (PublicSite.jsx); `noindex` e dicitura «Sito dimostrativo» per org con `is_demo_official`.
 - Test: iteration_245 (nessun problema bloccante), race_site 38/38, race_urls 37/37, event_web 44/45.
 - Aperto: immagini = illustrazioni vettoriali generate dallo script (non fotografie); editor Event Web con i 3 nuovi campi non verificato a schermo; event_web.py «isolamento» fallisce perché `/web/events/{id}` di altra org risponde 403 anziché 404 (accesso comunque negato).
+
+## Dic 2026 – Demo: foto, blocco email/pagamenti, script unico per Aruba
+- 30 fotografie AI (fal-ai/flux-2, Universal Key) + 17 loghi in `backend/scripts/demo_assets/` (47 file, ~4 MB); generatore una tantum `scripts/demo_photos_gen.py`.
+- Blocco lato server per la Demo ufficiale (is_demo_official + type=test): `race.py` `_demo_org/_pay` (pagamenti sempre di prova, nessuna email di conferma/pettorale), `race_shop.py` `pay_of`, `race_comms.py` `is_demo/transport(org_id)` (mai Brevo). Altre organizzazioni invariate.
+- `scripts/demo_sites_seed.py`: anteprima predefinita, `--apply` con backup automatico (`demo_backup_*.json.gz`), `--restore`, `--senza-partecipanti`; verifica codice aggiornato e dominio delle immagini.
+- Verificato in sviluppo: creazione da zero su org temporanea con RACE_PAYMENTS_MODE=off (poi rimossa), ripristino, riesecuzione senza duplicati. Test: iteration_246 (nessun problema), race_site 38/38, race_urls 37/37, race_beta 52/52, race_comms 60/60, race_shop 74/74, event_web 44/45 (caso 403/404 noto).
+- NON eseguito in produzione: in attesa di autorizzazione.

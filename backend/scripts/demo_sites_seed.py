@@ -6,7 +6,7 @@ Anteprima (nessuna scrittura):  python3 scripts/demo_sites_seed.py --env .env --
 Esecuzione (salva prima un backup): aggiungere --apply      · senza ordini dimostrativi: --senza-partecipanti
 Ripristino del backup:          python3 scripts/demo_sites_seed.py --env .env --email <super admin> --restore <file di backup>
 La password del Super Admin viene chiesta a terminale (oppure variabile DEMO_SEED_PASSWORD)."""
-import argparse, datetime, getpass, gzip, io, math, os, random
+import argparse, datetime, getpass, gzip, io, math, os, random, re, unicodedata
 import requests
 from bson import json_util
 from PIL import Image, ImageDraw, ImageFont
@@ -23,7 +23,6 @@ PHOTOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'demo_assets')
 SLUG = 'bolognarunningevents'
 NAVY, ORANGE, LIME = '#10243A', '#FF6B35', '#B5E600'
 FONT = next((f for f in ('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf') if os.path.exists(f)), None)
-assert FONT, 'Font non trovato: installare fonts-dejavu-core'
 S = requests.Session()
 
 
@@ -99,17 +98,24 @@ def brand(name, col, shape):
     return im
 
 
+def fname(key): return re.sub(r'[^A-Za-z0-9_-]+', '_', unicodedata.normalize('NFKD', key).encode('ascii', 'ignore').decode())
+
+
 def asset(key, make=None):
     """Carica l'immagine una sola volta sul server e ne ricorda l'indirizzo. Le fotografie in demo_assets/ sostituiscono le illustrazioni."""
-    f = os.path.join(PHOTOS, key + '.webp'); src = 'foto' if os.path.exists(f) else 'grafica'
+    f = os.path.join(PHOTOS, fname(key) + '.webp')
+    if os.environ.get('DEMO_SAVE_GRAPHICS') and make and not os.path.exists(f): make().save(f, 'WEBP', quality=90)  # solo sviluppo: prepara il pacchetto
+    src = 'foto' if os.path.exists(f) else 'grafica'
     a = db.demo_assets.find_one({'org_id': ORG, 'key': key})
     if a and a.get('src', 'grafica') == src:
         return a['url']
     if src == 'foto':
         data = open(f, 'rb').read()
     else:
+        assert FONT, f'Immagine {key} assente dal pacchetto demo_assets e font non disponibile per generarla'
         b = io.BytesIO(); make().save(b, 'WEBP', quality=82); data = b.getvalue()
-    r = S.post(API + '/upload', files={'file': (f'{key}.webp', data, 'image/webp')}); assert r.status_code == 200, r.text
+    r = S.post(API + '/upload', files={'file': (f'{fname(key)}.webp', data, 'image/webp')}); assert r.status_code == 200, r.text
+    assert r.json()['url'].startswith(API.rsplit('/api', 1)[0]), f"Il server restituisce indirizzi immagine su un altro dominio ({r.json()['url'][:60]}): verificare BACKEND_PUBLIC_URL nel file .env. Operazione interrotta."
     db.demo_assets.update_one({'org_id': ORG, 'key': key}, {'$set': {'url': r.json()['url'], 'src': src}}, upsert=True); return r.json()['url']
 
 
@@ -195,7 +201,7 @@ def main():
     rc = {e['event_id']: e for e in db.race_events.find({'org_id': ORG}, {'_id': 0, 'id': 1, 'event_id': 1, 'slug': 1, 'site_slug': 1})}
     have_c = {c['nome'] for c in db.companies.find({'org_id': ORG, 'nome': {'$in': sp}})}; other = db.organizations.find_one({'sito.slug': SLUG, 'id': {'$ne': ORG}}, {'_id': 0, 'id': 1})
     assert not other, f'L\'indirizzo /{SLUG} è già usato da un\'altra organizzazione: operazione interrotta'
-    foto = len([f for f in os.listdir(PHOTOS) if f.endswith('.webp')]) if os.path.isdir(PHOTOS) else 0; done = {a['key']: a.get('src', 'grafica') for a in db.demo_assets.find({'org_id': ORG})}
+    foto = len([f for f in os.listdir(PHOTOS) if f.endswith('.webp')]) if os.path.isdir(PHOTOS) else 0; done = {fname(a['key']) for a in db.demo_assets.find({'org_id': ORG}) if a.get('src') == 'foto'}
     print(f"=== ANTEPRIMA · database {env['DB_NAME']} · server {API}")
     print(f"Organizzazione Demo: {o.get('nome') or o.get('name')} · id {ORG} · organizzazioni totali nel database: {db.organizations.count_documents({})} (le altre non vengono toccate)")
     print('\nINDIRIZZI PUBBLICI')
@@ -211,12 +217,14 @@ def main():
     if crm.get('Christmas Run 2026') and rc.get(crm['Christmas Run 2026']['id']): print('  Christmas Run 2026: AGGIORNAMENTO del solo titolo e indirizzo del sito -> /christmas-run-2026')
     print(f"  altri eventi della Demo: {db.events.count_documents({'org_id': ORG, 'nome': {'$nin': names + ['Christmas Run 2026']}})} · non toccati")
     print('\nSPONSOR\n  aziende da creare:', ', '.join(n for n in sp if n not in have_c) or 'nessuna', '· già presenti:', len(have_c), f"· altre aziende della Demo: {db.companies.count_documents({'org_id': ORG, 'nome': {'$nin': sp}})} non toccate")
-    print(f"\nIMMAGINI\n  fotografie nel pacchetto: {foto} · da caricare su questo server: {len([1 for f in os.listdir(PHOTOS) if f.endswith('.webp') and done.get(f[:-5]) != 'foto']) if foto else 0} · loghi e grafiche generate: 15 (già caricate: {len([1 for v in done.values() if v == 'grafica'])})")
+    print(f"\nIMMAGINI\n  immagini nel pacchetto (fotografie e loghi): {foto} · da caricare su questo server: {len([1 for f in os.listdir(PHOTOS) if f.endswith('.webp') and f[:-5] not in done]) if foto else 0} · già caricate: {len(done)}")
     bcr = crm.get('Bologna City Run 2027') and rc.get(crm['Bologna City Run 2027']['id']); nreg = db.race_registrations.count_documents({'org_id': ORG, 'race_id': bcr['id']}) if bcr else 0
     print('\nPARTECIPANTI DIMOSTRATIVI\n  ' + ('non richiesti (--senza-partecipanti)' if A.senza_partecipanti else f'già presenti {nreg} iscrizioni a Bologna City Run: nessuna aggiunta' if nreg else '24 ordini fittizi (@example.com) su 3 distanze: pagati, in attesa, pagamento non riuscito · nessuna email, pagamento solo di prova'))
     print(f"  iscrizioni già presenti nella Demo: {db.race_registrations.count_documents({'org_id': ORG})} · conservate")
     if not A.apply:
         print('\nSOLA ANTEPRIMA: nessuna modifica eseguita. Ripetere con --apply per procedere (viene prima salvato un backup).'); return
+    code = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'race.py')
+    assert '_demo_org' in open(code, encoding='utf-8').read(), 'Il codice del server non è aggiornato (manca il blocco di email e pagamenti reali per la Demo): aggiornare e riavviare il backend prima di procedere.'
     backup()
     assert S.post(API + '/auth/login', json={'email': A.email, 'password': os.environ.get('DEMO_SEED_PASSWORD') or getpass.getpass('Password Super Admin: ')}).status_code == 200, 'Accesso non riuscito'
     S.headers['X-Org-Id'] = ORG
