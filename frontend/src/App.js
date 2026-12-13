@@ -11,7 +11,7 @@ import { raceHost } from "@/lib/raceHost";
 import PublicSite from "@/pages/race/PublicSite";
 import { RaceLayout } from "@/components/race/RaceLayout";
 import RaceHome from "@/pages/race/RaceHome";
-import RaceEvent, { RaceWizard } from "@/pages/race/RaceEvent";
+import RaceEvent from "@/pages/race/RaceEvent";
 import { RaceRegistrations, RaceSettings, RaceDiscover } from "@/pages/race/RaceMisc";
 import { RaceContacts } from "@/components/race/Comms";
 import PublicRace, { PublicOrder } from "@/pages/race/PublicRace";
@@ -226,6 +226,12 @@ function RaceArea({ module = "race", children }) {
   return <Protected module={module}>{children}</Protected>;
 }
 
+// La configurazione guidata non esiste più: i vecchi indirizzi aprono la gestione dell'evento.
+function NoWizard() {
+  const { pathname } = useLocation();
+  return <Navigate to={pathname.replace(/\/guida$/, "")} replace />;
+}
+
 function Shell() {
   const location = useLocation();
   if (location.hash?.includes("session_id=")) return <AuthCallback />;
@@ -304,7 +310,7 @@ function Shell() {
         <Route path="/race" element={<Protected><RaceHome /></Protected>} />
         <Route path="/race/eventi" element={<Protected><RaceHome onlyEvents /></Protected>} />
         <Route path="/race/eventi/:id" element={<Protected><RaceEvent /></Protected>} />
-        <Route path="/race/eventi/:id/guida" element={<Protected><RaceWizard /></Protected>} />
+        <Route path="/race/eventi/:id/guida" element={<NoWizard />} />
         <Route path="/race/iscritti" element={<Protected><RaceRegistrations /></Protected>} />
         <Route path="/race/partecipanti" element={<Protected><RaceContacts /></Protected>} />
         <Route path="/race/impostazioni" element={<Protected><RaceSettings /></Protected>} />
@@ -349,7 +355,7 @@ function Shell() {
         <Route path="/:org/gestione/race" element={<RaceArea><RaceHome /></RaceArea>} />
         <Route path="/:org/gestione/race/eventi" element={<RaceArea><RaceHome onlyEvents /></RaceArea>} />
         <Route path="/:org/gestione/race/eventi/:id" element={<RaceArea><RaceEvent /></RaceArea>} />
-        <Route path="/:org/gestione/race/eventi/:id/guida" element={<RaceArea><RaceWizard /></RaceArea>} />
+        <Route path="/:org/gestione/race/eventi/:id/guida" element={<NoWizard />} />
         <Route path="/:org/gestione/race/iscritti" element={<RaceArea><RaceRegistrations /></RaceArea>} />
         <Route path="/:org/gestione/race/partecipanti" element={<RaceArea><RaceContacts /></RaceArea>} />
         <Route path="/:org/gestione/race/impostazioni" element={<RaceArea><RaceSettings /></RaceArea>} />

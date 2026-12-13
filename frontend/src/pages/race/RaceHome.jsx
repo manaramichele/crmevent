@@ -22,13 +22,13 @@ export function NewEventDialog({ onClose }) {
   useEffect(() => { api.get("/race/linkable-events").then(({ data }) => setLinkable(data)).catch(() => {}); }, []);
   const create = async () => {
     setBusy(true);
-    try { const { data } = await api.post("/race/events", eventId ? { event_id: eventId } : { nome }); navigate(rp(`eventi/${data.id}/guida`)); }
+    try { const { data } = await api.post("/race/events", eventId ? { event_id: eventId } : { nome }); navigate(rp(`eventi/${data.id}?tab=informazioni`)); }
     catch (e) { toast.error(formatApiError(e.response?.data?.detail)); setBusy(false); }
   };
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label="Nuovo evento" data-testid="race-new-dialog">
       <div className="w-full max-w-lg rounded-t-2xl bg-white p-6 sm:rounded-2xl">
-        <div className="mb-4 flex items-start justify-between"><div><h2 className="font-display text-xl font-bold text-slate-900">Nuovo evento</h2><p className="text-sm text-slate-500">Ti guidiamo in 5 passaggi. Puoi fermarti quando vuoi: la bozza si salva da sola.</p></div>
+        <div className="mb-4 flex items-start justify-between"><div><h2 className="font-display text-xl font-bold text-slate-900">Nuovo evento</h2><p className="text-sm text-slate-500">Basta il nome: poi completi tutto dalla gestione dell'evento. La bozza si salva da sola.</p></div>
           <button onClick={onClose} aria-label="Chiudi" className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"><X className="h-5 w-5" /></button></div>
         <Field label="Come si chiama l'evento?"><input autoFocus className={inputCls} value={nome} disabled={!!eventId} onChange={(e) => setNome(e.target.value)} onKeyDown={(e) => e.key === "Enter" && nome.trim().length > 1 && create()} placeholder="Ad esempio: Christmas Run 2027" data-testid="race-new-nome" /></Field>
         {linkable.length > 0 && (
@@ -36,7 +36,7 @@ export function NewEventDialog({ onClose }) {
             <select className={inputCls} value={eventId} onChange={(e) => setEventId(e.target.value)} data-testid="race-new-link"><option value="">Nessuno: creo un nuovo evento</option>{linkable.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}</select>
           </Field>
         )}
-        <div className="mt-6 flex justify-end gap-2"><Btn variant="ghost" onClick={onClose}>Annulla</Btn><Btn onClick={create} disabled={busy || (!eventId && nome.trim().length < 2)} data-testid="race-new-create">Continua<ChevronRight className="h-4 w-4" /></Btn></div>
+        <div className="mt-6 flex justify-end gap-2"><Btn variant="ghost" onClick={onClose}>Annulla</Btn><Btn onClick={create} disabled={busy || (!eventId && nome.trim().length < 2)} data-testid="race-new-create">Crea evento<ChevronRight className="h-4 w-4" /></Btn></div>
       </div>
     </div>
   );
@@ -49,14 +49,14 @@ function EventCard({ e, onChanged }) {
   return (
     <div className="relative" data-testid={`race-event-${e.slug}`}>
     <div className="absolute right-3 top-3 z-10"><EventActions e={e} slug={slug} onChanged={onChanged} /></div>
-    <button type="button" onClick={() => navigate(e.stato === "bozza" ? rp(`eventi/${e.id}/guida`) : rp(`eventi/${e.id}`))} data-testid={`race-event-card-${e.slug}`}
+    <button type="button" onClick={() => navigate(rp(`eventi/${e.id}`))} data-testid={`race-event-card-${e.slug}`}
       className="group w-full rounded-2xl border border-slate-200 bg-white p-5 text-left transition-shadow hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ff5a3c]/50">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0"><div className="flex items-center gap-2"><h3 className="truncate font-display text-lg font-bold text-slate-900">{e.evento?.nome}</h3>{e.demo && <DemoTag />}</div>
           <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-500">{e.evento?.data_inizio && <span className="inline-flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5" />{longDate(e.evento.data_inizio)}</span>}{(e.evento?.citta || e.evento?.localita) && <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{e.evento.citta || e.evento.localita}</span>}</p></div>
         <span className="mr-10"><Pill value={e.archiviato ? "archiviato" : e.stato} /></span>
       </div>
-      <div className="mt-4">{e.stato === "bozza" ? <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#e94a2d]">Continua la configurazione<ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" /></span> : <Meter used={d.occupati || 0} max={d.max} />}</div>
+      <div className="mt-4">{e.stato === "bozza" ? <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#e94a2d]">Gestisci evento<ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" /></span> : <Meter used={d.occupati || 0} max={d.max} />}</div>
     </button>
     </div>
   );
@@ -94,6 +94,7 @@ export default function RaceHome({ onlyEvents = false }) {
           <Kpi icon={Users} label="Eventi" value={events.length} onClick={() => navigate(rp("eventi"))} testid="race-kpi-eventi" />
         </div>
       )}
+      {!onlyEvents && events?.length > 0 && <button type="button" onClick={() => navigate(rp("partecipanti"))} className="mb-6 flex w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left transition-shadow hover:shadow-md" data-testid="race-home-contacts"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-slate-100 text-slate-600"><Users className="h-5 w-5" /></span><span className="min-w-0 flex-1"><span className="block font-semibold text-slate-900">Anagrafica partecipanti</span><span className="block text-sm text-slate-500">Tutte le persone iscritte ai tuoi eventi: storico, consensi ed esportazione.</span></span><ChevronRight className="h-5 w-5 text-slate-400" /></button>}
       {all?.length > 0 && <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Filtra eventi" data-testid="race-filters">{FILTERS.map(([k, l, fn]) => { const n = all.filter(fn).length; return (
         <button key={k} type="button" role="tab" aria-selected={filter === k} onClick={() => setFilter(k)} data-testid={`race-filter-${k}`} className={`rounded-full border px-3 py-1.5 text-sm font-semibold transition-colors ${filter === k ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"}`}>{l}<span className={`ml-1.5 text-xs ${filter === k ? "text-slate-300" : "text-slate-400"}`}>{n}</span></button>); })}</div>}
       {events === null ? <div className="grid gap-4 md:grid-cols-2">{[0, 1].map((i) => <div key={i} className="h-36 animate-pulse rounded-2xl bg-slate-100" />)}</div>

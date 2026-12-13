@@ -2,13 +2,15 @@ import { IdentityCard } from "@/components/race/Site";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { Landmark, ShieldCheck, Sparkles, Check, ArrowRight, Flag } from "lucide-react";
+import { Landmark, ShieldCheck, Sparkles, Check, ArrowRight, ArrowLeft, Flag, Globe } from "lucide-react";
 import api, { formatApiError } from "@/lib/api";
-import { resetRaceStatus, rp } from "@/lib/race";
+import { resetRaceStatus, rp, wp, useStatus } from "@/lib/race";
 import { Btn, Card, inputCls } from "@/components/race/ui";
 import { RegistrationsTable } from "@/components/race/Panels";
 
 const H1 = ({ title, sub }) => <div className="mb-6"><h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">{title}</h1>{sub && <p className="mt-1 text-sm text-slate-500">{sub}</p>}</div>;
+
+const Back = () => { const navigate = useNavigate(); return <button type="button" onClick={() => navigate(rp(""))} className="mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-900" data-testid="race-back-dashboard"><ArrowLeft className="h-4 w-4" />Dashboard</button>; };
 
 export function RaceRegistrations() {
   const [sp] = useSearchParams();
@@ -17,7 +19,7 @@ export function RaceRegistrations() {
   useEffect(() => { api.get("/race/events").then(({ data }) => setEvents(data)).catch(() => {}); }, []);
   return (
     <div data-testid="race-registrations-page">
-      <H1 title="Iscritti" sub="Tutte le iscrizioni ricevute dai tuoi eventi." />
+      <Back /><H1 title="Iscrizioni" sub="Tutte le iscrizioni ricevute dai tuoi eventi." />
       {events.length > 1 && <select className={`${inputCls} mb-3 w-full sm:w-72`} value={ev} onChange={(e) => setEv(e.target.value)} aria-label="Evento" data-testid="race-reg-event"><option value="">Tutti gli eventi</option>{events.map((e) => <option key={e.id} value={e.id}>{e.evento?.nome}</option>)}</select>}
       <RegistrationsTable key={`${ev}|${sp.get("stato") || ""}`} raceId={ev || null} showEvent={!ev} events={events} initialStato={sp.get("stato") || ""} />
     </div>
@@ -25,12 +27,13 @@ export function RaceRegistrations() {
 }
 
 export function RaceSettings() {
-  const [acc, setAcc] = useState(null);
+  const [acc, setAcc] = useState(null); const navigate = useNavigate(); const webOn = !!useStatus()?.web?.can_manage;
   useEffect(() => { api.get("/race/payments/account").then(({ data }) => setAcc(data)).catch(() => setAcc({})); }, []);
   return (
     <div data-testid="race-settings-page">
-      <H1 title="Impostazioni" />
-      <div className="mb-6"><IdentityCard /></div>
+      <H1 title="Impostazioni" sub="Pagamenti delle iscrizioni e dati pubblici dell'organizzazione." />
+      {/* Un'unica configurazione: con Event Web attivo si modifica lì; con il solo Event Race restano qui i dati essenziali (stessi dati, nessuna copia). */}
+      <div className="mb-6">{webOn ? <Card title="Identità pubblica dell'organizzazione" subtitle="Nome pubblico, indirizzo, logo, colori, contatti e social si gestiscono in un solo posto: Event Web." testid="race-identity-web"><Btn variant="ghost" onClick={() => navigate(wp("sito"))} data-testid="race-identity-open-web"><Globe className="h-4 w-4" />Apri in Event Web<ArrowRight className="h-4 w-4" /></Btn></Card> : <IdentityCard />}</div>
       <Card title="Pagamenti e conto corrente" subtitle="Collega il conto su cui ricevere gli incassi delle iscrizioni." testid="race-bank">
         <div className="flex flex-wrap items-center gap-4">
           <div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-slate-100 text-slate-500"><Landmark className="h-7 w-7" /></div>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { MoreVertical, Pencil, Settings2, ExternalLink, Link2, Copy, Archive, ArchiveRestore, Trash2, X, Search, Unlock, Ban } from "lucide-react";
+import { MoreVertical, Settings2, ExternalLink, Link2, Copy, Archive, ArchiveRestore, Trash2, X, Search, Unlock, Ban } from "lucide-react";
 import api, { formatApiError } from "@/lib/api";
 import { rp } from "@/lib/race";
 import { Btn, Card, inputCls } from "@/components/race/ui";
@@ -50,13 +50,12 @@ export function EventActions({ e, slug, onChanged }) {
   const navigate = useNavigate();
   const [del, setDel] = useState(false);
   const site = siteOf(e, slug);
-  const duplicate = async () => { try { const { data } = await api.post(`/race/events/${e.id}/duplicate`); toast.success("Evento duplicato"); navigate(rp(`eventi/${data.id}/guida`)); } catch (x) { err(x); } };
+  const duplicate = async () => { try { const { data } = await api.post(`/race/events/${e.id}/duplicate`); toast.success("Evento duplicato"); navigate(rp(`eventi/${data.id}`)); } catch (x) { err(x); } };
   const Item = ({ icon: Icon, children, testid, ...p }) => <DropdownMenuItem className="cursor-pointer gap-2" data-testid={`race-action-${testid}-${e.slug}`} {...p}><Icon className="h-4 w-4" />{children}</DropdownMenuItem>;
   return (<>
     <DropdownMenu>
       <DropdownMenuTrigger asChild><button type="button" aria-label={`Azioni per ${e.evento?.nome || "evento"}`} className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ff5a3c]/50" data-testid={`race-actions-${e.slug}`}><MoreVertical className="h-5 w-5" /></button></DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
-        <Item icon={Pencil} testid="edit" onSelect={() => navigate(rp(`eventi/${e.id}/guida`))}>Modifica</Item>
         <Item icon={Settings2} testid="manage" onSelect={() => navigate(rp(`eventi/${e.id}`))}>Gestisci evento</Item>
         <Item icon={ExternalLink} testid="site" disabled={!site} onSelect={() => window.open(site, "_blank", "noopener")}>{site ? "Visualizza sito" : "Sito non pubblicato"}</Item>
         <Item icon={Link2} testid="copy" onSelect={() => copy(site || e.public_url, "Collegamento copiato")}>Copia link</Item>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ChevronDown, Upload, Trash2, Download, Plus, AlertTriangle, Link2, Map as MapIcon } from "lucide-react";
+import { ChevronDown, Upload, Trash2, Download, Plus, AlertTriangle, Map as MapIcon } from "lucide-react";
 import api, { formatApiError } from "@/lib/api";
 import { ImageUpload } from "@/components/crm";
 import { Field, Btn, inputCls } from "@/components/race/ui";
@@ -35,6 +35,31 @@ function Gpx({ race, p, idx, ctx }) {
     </div>);
 }
 
+const URL_OK = (u) => /^https:\/\/[^\s<>"']+\.[^\s<>"']+$/.test((u || "").trim());
+// Collegamenti esterni: le righe in compilazione restano sullo schermo; si salvano solo quelle con un indirizzo valido.
+function Links({ p, idx, set }) {
+  const [rows, setRows] = useState(() => (p.link || []).map((l) => ({ ...l })));
+  const up = (next) => { setRows(next); set(idx, "link", next.filter((l) => URL_OK(l.url)).map((l) => ({ tipo: l.tipo, titolo: (l.titolo || "").trim(), url: l.url.trim() }))); };
+  const edit = (i, k, v) => up(rows.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  return (
+    <div className="sm:col-span-2" data-testid={`race-course-links-${idx}`}>
+      <span className="mb-1.5 block text-sm font-semibold text-slate-700">Mappe e collegamenti esterni</span>
+      <div className="space-y-3">{rows.map((l, i) => { const bad = !!l.url && !URL_OK(l.url); return (
+        <div key={i} className="rounded-xl border border-slate-200 bg-white p-3" data-testid={`race-course-link-${idx}-${i}`}>
+          <div className="grid gap-2 sm:grid-cols-[11rem_1fr_1.4fr_auto]">
+            <select className={inputCls} value={l.tipo} onChange={(e) => edit(i, "tipo", e.target.value)} aria-label="Tipologia del collegamento" data-testid={`race-course-link-tipo-${idx}-${i}`}>{Object.entries(LINK_LABEL).map(([k, v]) => <option key={k} value={k}>{k === "altro" ? "Altro" : v}</option>)}</select>
+            <input className={inputCls} maxLength={60} placeholder="Titolo da mostrare (facoltativo)" value={l.titolo || ""} onChange={(e) => edit(i, "titolo", e.target.value)} aria-label="Titolo da visualizzare" data-testid={`race-course-link-titolo-${idx}-${i}`} />
+            <input type="url" inputMode="url" className={`${inputCls} ${bad ? "!border-red-400" : ""}`} placeholder="https://" value={l.url} onChange={(e) => edit(i, "url", e.target.value)} aria-label="Indirizzo URL" aria-invalid={bad} data-testid={`race-course-link-url-${idx}-${i}`} />
+            <button type="button" onClick={() => up(rows.filter((_, j) => j !== i))} aria-label="Elimina collegamento" className="inline-flex h-11 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-red-600 hover:bg-red-50" data-testid={`race-course-link-del-${idx}-${i}`}><Trash2 className="h-4 w-4" />Elimina</button>
+          </div>
+          {bad ? <p className="mt-1.5 text-xs font-semibold text-red-600" data-testid={`race-course-link-error-${idx}-${i}`}>Indirizzo non valido: deve iniziare con https:// (ad esempio https://maps.app.goo.gl/…). Non viene salvato finché non lo correggi.</p>
+            : !l.url && <p className="mt-1.5 text-xs text-slate-500">Incolla l'indirizzo: il collegamento si salva da solo appena è completo.</p>}
+        </div>); })}</div>
+      <button type="button" onClick={() => setRows([...rows, { tipo: "google_maps", titolo: "", url: "" }])} className="mt-2 inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50" data-testid={`race-course-link-add-${idx}`}><Plus className="h-4 w-4" />Aggiungi collegamento</button>
+      <p className="mt-1.5 text-xs text-slate-500">Le mappe Google My Maps compaiono direttamente nel sito; gli altri servizi si aprono con un pulsante.</p>
+    </div>);
+}
+
 // Dettagli facoltativi di un percorso: inseriti una sola volta qui, usati dal sito dell'evento e dalla pagina iscrizioni.
 export function CourseDetails({ race, p, idx, set, ctx }) {
   const [open, setOpen] = useState(false); const links = p.link || [];
@@ -52,14 +77,7 @@ export function CourseDetails({ race, p, idx, set, ctx }) {
         <Field label="Immagine del percorso"><ImageUpload value={p.immagine_url || ""} onChange={(u) => set(idx, "immagine_url", u || null)} testid={`race-course-image-${idx}`} noun="immagine" /></Field>
         <Field label="Immagine del profilo altimetrico" hint="Serve solo se non carichi un GPX con le quote"><ImageUpload value={p.profilo_url || ""} onChange={(u) => set(idx, "profilo_url", u || null)} testid={`race-course-profile-${idx}`} noun="immagine" /></Field>
         {ctx?.setRace ? <Gpx race={race} p={p} idx={idx} ctx={ctx} /> : <p className="text-sm text-slate-500 sm:col-span-2">Potrai caricare il tracciato GPX dalla gestione dell'evento, in «Percorsi e categorie».</p>}
-        <div className="sm:col-span-2" data-testid={`race-course-links-${idx}`}>
-          <span className="mb-1.5 block text-sm font-semibold text-slate-700">Mappe e collegamenti esterni</span>
-          <div className="space-y-2">{links.map((l, i) => <div key={i} className="flex flex-wrap items-center gap-2"><select className={`${inputCls} !w-44`} value={l.tipo} onChange={(e) => set(idx, "link", links.map((x, j) => (j === i ? { ...x, tipo: e.target.value } : x)))} aria-label="Servizio">{Object.entries(LINK_LABEL).map(([k, v]) => <option key={k} value={k}>{k === "altro" ? "Altro" : v}</option>)}</select>
-            <input className={`${inputCls} min-w-[14rem] flex-1`} placeholder="https://" value={l.url} onChange={(e) => set(idx, "link", links.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)))} aria-label="Indirizzo" data-testid={`race-course-link-url-${idx}-${i}`} />
-            <button type="button" onClick={() => set(idx, "link", links.filter((_, j) => j !== i))} aria-label="Elimina collegamento" className="grid h-11 w-11 place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"><Trash2 className="h-4 w-4" /></button></div>)}</div>
-          <button type="button" onClick={() => set(idx, "link", [...links, { tipo: "google_maps", url: "" }])} className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:underline" data-testid={`race-course-link-add-${idx}`}><Plus className="h-4 w-4" /><Link2 className="h-4 w-4" />Aggiungi collegamento</button>
-          <p className="mt-1 text-xs text-slate-500">Le mappe Google My Maps compaiono direttamente nel sito; gli altri servizi si aprono con un pulsante. Servono indirizzi che iniziano con https://.</p>
-        </div>
+        <Links p={p} idx={idx} set={set} />
       </div>}
     </div>);
 }
