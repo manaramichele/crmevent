@@ -363,6 +363,7 @@ function Shell() {
         {["eventi", "eventi/:id", "eventi/:id/guida", "iscritti", "partecipanti", "impostazioni", "scopri"].map((p) => <Route key={p} path={`/:org/gestione/${p}`} element={<RaceArea module="old" />} />)}
         <Route path="/:org/:evento" element={<PublicSite />} />
         <Route path="/:org/:evento/:pagina" element={<PublicSite />} />
+        <Route path="/:org/:evento/iscrizioni/ordine/:token" element={<PublicOrder />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </>

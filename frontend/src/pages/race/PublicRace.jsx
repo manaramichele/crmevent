@@ -8,6 +8,8 @@ import { RaceField, fieldVisible } from "@/components/race/FormBuilder";
 import { inputCls } from "@/components/race/ui";
 import { raceHost } from "@/lib/raceHost";
 import QRCode from "qrcode";
+import { FONT, theme } from "@/lib/theme";
+import { orderPath } from "@/lib/race";
 
 const selP = "h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-[15px]";
 function ProductCard({ p, slots, people, onAdd }) {
@@ -32,7 +34,7 @@ function ProductCard({ p, slots, people, onAdd }) {
             {p.varianti.length > 0 && <select value={vid} onChange={(e) => { setVid(e.target.value); setQ(1); }} aria-label={`Variante di ${p.nome}`} className={`${selP} sm:w-auto`} data-testid={`shop-variant-${p.nome}`}><option value="">Scegli…</option>{p.varianti.map((x) => <option key={x.id} value={x.id} disabled={x.esaurito}>{x.nome}{x.prezzo !== from || p.varianti.some((y) => y.prezzo !== from) ? ` · ${eur(x.prezzo)}` : ""}{x.esaurito ? " (esaurito)" : ""}</option>)}</select>}
             {pick && <select value={who} onChange={(e) => setWho(e.target.value)} aria-label="Per chi" className={`${selP} sm:w-auto`} data-testid={`shop-who-${p.nome}`}><option value="">Per chi?</option>{cands.map((s) => <option key={s.id} value={s.id}>{`${people[s.id]?.nome || ""} ${people[s.id]?.cognome || ""}`.trim() || "Partecipante"}</option>)}</select>}
             <div className="inline-flex items-center rounded-lg border border-slate-300"><button type="button" onClick={() => setQ(Math.max(1, q - 1))} aria-label="Diminuisci quantità" className="grid h-11 w-10 place-items-center text-slate-600"><Minus className="h-4 w-4" /></button><span className="w-7 text-center font-bold" data-testid={`shop-qty-${p.nome}`}>{q}</span><button type="button" onClick={() => setQ(Math.min(max, q + 1))} disabled={q >= max} aria-label="Aumenta quantità" className="grid h-11 w-10 place-items-center text-slate-600 disabled:opacity-30" data-testid={`shop-plus-${p.nome}`}><Plus className="h-4 w-4" /></button></div>
-            <button type="button" disabled={!ready} onClick={() => { onAdd({ product_id: p.id, variante_id: vid || null, quantita: q, slot: pick ? who : null }); setQ(1); setWho(""); }} className="h-11 rounded-lg px-4 text-sm font-bold text-white disabled:opacity-40" style={{ background: "var(--acc)" }} data-testid={`shop-add-${p.nome}`}>Aggiungi al carrello</button>
+            <button type="button" disabled={!ready} onClick={() => { onAdd({ product_id: p.id, variante_id: vid || null, quantita: q, slot: pick ? who : null }); setQ(1); setWho(""); }} className="h-11 rounded-lg px-4 text-sm font-bold text-[var(--acc-ink)] disabled:opacity-40" style={{ background: "var(--acc)" }} data-testid={`shop-add-${p.nome}`}>Aggiungi al carrello</button>
           </div>)}
       </div>
     </article>);
@@ -42,20 +44,20 @@ const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
 const ageAt = (dn, ref) => { if (!dn) return null; const b = new Date(dn), r = new Date(ref || Date.now()); if (isNaN(b)) return null; let a = r.getFullYear() - b.getFullYear(); if (r.getMonth() < b.getMonth() || (r.getMonth() === b.getMonth() && r.getDate() < b.getDate())) a -= 1; return a; };
 const ageHint = (q) => (q.eta_min != null && q.eta_max != null ? `Da ${q.eta_min} a ${q.eta_max} anni` : q.eta_min != null ? `Da ${q.eta_min} anni` : q.eta_max != null ? `Fino a ${q.eta_max} anni` : null);
 
-function Frame({ accent, children, page }) {
+function Frame({ accent, children, page, look }) {
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900" style={{ "--acc": accent || "#0ea5a4" }} data-testid={page}>
+    <div className="min-h-screen text-slate-900" style={{ ...FONT, ...theme({ colore: accent, colore2: look?.colore2 }), background: "color-mix(in srgb, var(--acc) 4%, #f8fafc)" }} data-testid={page}>
       {children}
-      <footer className="px-4 pb-28 pt-8 text-center text-xs text-slate-400 sm:pb-10"><span className="inline-flex items-center gap-1.5"><Flag className="h-3 w-3" />Iscrizioni gestite con CRMEvent Race</span><p className="mt-2" data-testid="public-privacy-footer">Questa pagina usa solo cookie tecnici, senza strumenti di tracciamento. <a href="/privacy-policy" target="_blank" rel="noreferrer" className="underline">Privacy</a> · <a href="/cookie-policy" target="_blank" rel="noreferrer" className="underline">Cookie</a></p></footer>
+      <footer className="px-4 pb-28 pt-8 text-center text-xs text-slate-400 sm:pb-10"><span className="inline-flex items-center gap-1.5"><Flag className="h-3 w-3" />Iscrizioni gestite con CRMEvent</span><p className="mt-2" data-testid="public-privacy-footer">Questa pagina usa solo cookie tecnici, senza strumenti di tracciamento. <a href="/privacy-policy" target="_blank" rel="noreferrer" className="underline">Privacy</a> · <a href="/cookie-policy" target="_blank" rel="noreferrer" className="underline">Cookie</a></p></footer>
     </div>
   );
 }
-const PBtn = ({ className = "", children, ...p }) => <button type="button" {...p} className={`inline-flex h-12 items-center justify-center gap-2 rounded-xl px-6 text-base font-bold text-white shadow-sm transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-black/10 ${className}`} style={{ background: "var(--acc)" }}>{children}</button>;
+const PBtn = ({ className = "", children, ...p }) => <button type="button" {...p} className={`inline-flex h-12 items-center justify-center gap-2 rounded-xl px-6 text-base font-bold shadow-sm transition-colors hover:!bg-[var(--acc-hover)] disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-black/10 ${className}`} style={{ background: "var(--acc)", color: "var(--acc-ink)" }}>{children}</button>;
 const Banner = ({ children, testid }) => <div className="bg-amber-400 px-4 py-2 text-center text-xs font-bold text-amber-950" data-testid={testid}>{children}</div>;
 
-export default function PublicRace({ host, slugProp, sitePath }) {
+export default function PublicRace({ host, rid, preview, sitePath }) {
   const { slug: pslug } = useParams();
-  const slug = slugProp || pslug || host;
+  const slug = rid || pslug || host;
   const navigate = useNavigate();
   const key = `race_draft_${slug}`;
   const saved = useMemo(() => { try { return JSON.parse(sessionStorage.getItem(key)) || {}; } catch { return {}; } }, [key]);
@@ -76,7 +78,7 @@ export default function PublicRace({ host, slugProp, sitePath }) {
   const [busy, setBusy] = useState(false);
   const [submitErr, setSubmitErr] = useState(null);
 
-  useEffect(() => { api.get(host ? `/public/race/host/${host}` : `/public/race/${slug}`).then(({ data: d }) => { if (d.canonical_path && !sitePath && !host) { navigate(`${d.canonical_path}/iscrizioni`, { replace: true }); return; } setData({ ...d, colore: d.sito?.colore || d.colore }); document.title = `Iscrizioni – ${d.evento?.nome || ""}`; }).catch((e) => setErr(e.response?.status === 404 ? "Questa pagina di iscrizione non esiste o non è più disponibile." : "Non riusciamo a caricare la pagina. Controlla la connessione e riprova.")); }, [slug]);
+  useEffect(() => { api.get(host ? `/public/race/host/${host}` : rid ? `/public/race/id/${rid}` : `/public/race/${slug}`, { params: { anteprima: preview || undefined } }).then(({ data: d }) => { if (d.links?.path_evento && !rid && !host) { navigate(d.links.path_iscrizioni + window.location.search, { replace: true }); return; } setData({ ...d, colore: d.sito?.colore || d.colore }); document.title = `Iscrizioni – ${d.evento?.nome || ""}`; }).catch((e) => setErr(e.response?.status === 404 ? "Questa pagina di iscrizione non esiste o non è più disponibile." : "Non riusciamo a caricare la pagina. Controlla la connessione e riprova.")); }, [slug]);
   useEffect(() => { sessionStorage.setItem(key, JSON.stringify({ step, qty, cats, people, buyer, self, gruppo, cart, incl })); }, [key, step, qty, cats, people, buyer, self, gruppo, cart, incl]);
 
   const quote = data?.quote || [];
@@ -144,26 +146,28 @@ export default function PublicRace({ host, slugProp, sitePath }) {
     const items = quote.filter((q) => qty[q.id]).map((q) => ({ quota_id: q.id, categoria_id: q.categoria_id || cats[q.percorso_id] || null, partecipanti: slots.filter((s) => s.q.id === q.id).map((s) => people[s.id] || {}), inclusi: slots.filter((s) => s.q.id === q.id).map((s) => incl[s.id] || {}) }));
     const prodotti = cartLines.map((c) => ({ product_id: c.product_id, variante_id: c.variante_id, quantita: c.quantita, partecipante: c.slot ? slots.findIndex((s) => s.id === c.slot) : null }));
     try {
-      const { data: o } = await api.post(`/public/race/${data.slug}/orders`, { buyer: theBuyer, items, prodotti, gruppo: gruppo || null, consents: { privacy: true, regolamento: true, marketing: !!cons.marketing, minori: !!cons.minori } });
+      const { data: o } = await api.post(`/public/race/id/${data.race_id}/orders`, { buyer: theBuyer, items, prodotti, gruppo: gruppo || null, consents: { privacy: true, regolamento: true, marketing: !!cons.marketing, minori: !!cons.minori } });
       sessionStorage.removeItem(key);
-      navigate(`/iscrizioni/ordine/${o.token}`);
+      navigate(orderPath(data.links, o.token, host));
     } catch (e) { setSubmitErr(formatApiError(e.response?.data?.detail) || "Iscrizione non riuscita. Riprova tra poco."); setBusy(false); }
   };
   const STEPS = hasShop ? ["Scegli", "I tuoi dati", "Personalizza", "Conferma"] : ["Scegli", "I tuoi dati", "Conferma"];
   const cta = step >= LAST
-    ? <PBtn onClick={submit} disabled={busy} className="w-full sm:w-auto" data-testid="public-submit">{busy ? <Loader2 className="h-5 w-5 animate-spin" /> : null}{total > 0 ? `Vai al pagamento · ${eur(total)}` : "Conferma iscrizione"}</PBtn>
+    ? <PBtn onClick={submit} disabled={busy || data.anteprima} className="w-full sm:w-auto" data-testid="public-submit">{busy ? <Loader2 className="h-5 w-5 animate-spin" /> : null}{total > 0 ? `Vai al pagamento · ${eur(total)}` : data.anteprima ? "Anteprima: invio disattivato" : "Conferma iscrizione"}</PBtn>
     : <PBtn onClick={next} disabled={step === 0 && !n} className="w-full sm:w-auto" data-testid="public-next">Continua<ArrowRight className="h-5 w-5" /></PBtn>;
 
   return (
-    <Frame accent={data.colore} page="public-race">
+    <Frame accent={data.colore} look={data.sito} page="public-race">
+      {data.anteprima && <Banner testid="public-preview-banner">ANTEPRIMA · pagina non pubblica: da qui non si possono inviare iscrizioni né pagamenti</Banner>}
       {data.demo && <Banner testid="public-demo-banner">EVENTO DIMOSTRATIVO · dati e iscrizioni non reali</Banner>}
       {!data.demo && data.prova && <Banner testid="public-prova-banner">MODALITÀ PROVA · i pagamenti non sono reali, nessun addebito</Banner>}
-      {sitePath && <Link to={sitePath} className="block bg-white px-4 py-2 text-sm font-semibold text-slate-600 hover:text-slate-900" data-testid="public-back-site">← Torna al sito di {data.sito?.titolo || data.evento?.nome}</Link>}
+      {sitePath && (data.sito?.ha_sito || preview) && <Link to={sitePath} className="block bg-white px-4 py-2.5 text-sm font-semibold hover:underline" style={{ color: "var(--acc-text)" }} data-testid="public-back-site">← Torna al sito ufficiale di {data.sito?.titolo || data.evento?.nome}</Link>}
       {(data.sito?.sponsor || []).some((p) => p.canali?.includes("iscrizioni")) && <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 bg-white px-4 py-3 text-xs text-slate-400" data-testid="public-sponsors"><span>Con il sostegno di</span>{data.sito.sponsor.filter((p) => p.canali?.includes("iscrizioni")).map((p) => (p.logo_url ? <img key={p.id} src={fileUrl(p.logo_url)} alt={p.nome} title={p.nome} className="h-8 w-auto max-w-[8rem] object-contain" /> : <b key={p.id} className="text-slate-600">{p.nome}</b>))}</div>}
-      <header className="relative bg-slate-900 text-white">
-        {data.cover_url && <img src={fileUrl(data.cover_url)} alt="" className="absolute inset-0 h-full w-full object-cover opacity-50" />}
-        <div className="relative mx-auto flex max-w-3xl items-end gap-4 px-4 pb-6 pt-10 sm:pt-16">
-          {ev.logo_url && <div className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-2xl bg-white p-1.5 shadow-lg"><img src={fileUrl(ev.logo_url)} alt={`Logo ${ev.nome}`} className="max-h-full max-w-full object-contain" /></div>}
+      <header className="relative isolate overflow-hidden text-white" style={{ background: "var(--acc2)" }}>
+        {(data.sito?.cover_url || data.cover_url) && <img src={fileUrl(data.sito?.cover_url || data.cover_url)} alt="" className="absolute inset-0 -z-10 h-full w-full object-cover" data-testid="public-cover" />}
+        <div className="absolute inset-0 -z-10" style={{ background: "linear-gradient(0deg, color-mix(in srgb, var(--acc2) 92%, transparent) 0%, color-mix(in srgb, var(--acc2) 45%, transparent) 100%)" }} />
+        <div className="relative mx-auto flex max-w-3xl items-end gap-4 px-4 pb-8 pt-16 sm:pt-28">
+          {(data.sito?.logo_url || ev.logo_url) && <div className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-2xl bg-white p-1.5 shadow-lg"><img src={fileUrl(data.sito?.logo_url || ev.logo_url)} alt={`Logo ${ev.nome}`} className="max-h-full max-w-full object-contain" data-testid="public-logo" /></div>}
           <div className="min-w-0"><h1 className="font-display text-2xl font-extrabold leading-tight tracking-tight sm:text-4xl" data-testid="public-title">{ev.nome}</h1>
             <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-100">{ev.data_inizio && <span className="inline-flex items-center gap-1.5"><CalendarDays className="h-4 w-4" />{longDate(ev.data_inizio)}{ev.ora_inizio ? ` · ore ${ev.ora_inizio}` : ""}</span>}{(ev.localita || ev.citta) && <span className="inline-flex items-center gap-1.5"><MapPin className="h-4 w-4" />{[ev.localita, ev.citta].filter(Boolean).join(", ")}</span>}</p></div>
         </div>
@@ -173,7 +177,7 @@ export default function PublicRace({ host, slugProp, sitePath }) {
           <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center" data-testid="public-closed"><Clock className="mx-auto h-8 w-8 text-slate-400" /><p className="mt-3 font-display text-xl font-bold">{data.motivo}</p>{data.descrizione && <p className="mt-3 whitespace-pre-line text-sm text-slate-600">{data.descrizione}</p>}</div>
         ) : (<>
           <ol className="mb-6 flex items-center gap-2" aria-label="Avanzamento" data-testid="public-steps">{STEPS.map((s, i) => (
-            <li key={s} className="flex flex-1 items-center gap-2"><span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-bold ${i <= step ? "text-white" : "bg-slate-200 text-slate-500"}`} style={i <= step ? { background: "var(--acc)" } : undefined} aria-current={i === step ? "step" : undefined}>{i < step ? <Check className="h-4 w-4" /> : i + 1}</span>
+            <li key={s} className="flex flex-1 items-center gap-2"><span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-bold ${i <= step ? "text-[var(--acc-ink)]" : "bg-slate-200 text-slate-500"}`} style={i <= step ? { background: "var(--acc)" } : undefined} aria-current={i === step ? "step" : undefined}>{i < step ? <Check className="h-4 w-4" /> : i + 1}</span>
               <span className={`text-sm font-semibold ${i === step ? "text-slate-900" : "text-slate-400"} ${i !== step ? "hidden sm:inline" : ""}`}>{s}</span>{i < LAST && <span className="h-px flex-1 bg-slate-200" />}</li>))}</ol>
 
           {step === 0 && <div className="space-y-6" data-testid="public-step-scegli">
@@ -194,7 +198,7 @@ export default function PublicRace({ host, slugProp, sitePath }) {
                         <div className="flex items-center gap-2" role="group" aria-label={`Quantità ${q.nome}`}>
                           <button type="button" onClick={() => setQty((s) => ({ ...s, [q.id]: Math.max(0, c - 1) }))} disabled={!c} aria-label={`Togli ${q.nome}`} className="grid h-11 w-11 place-items-center rounded-full border border-slate-300 text-slate-700 disabled:opacity-30" data-testid={`public-minus-${q.nome}`}><Minus className="h-5 w-5" /></button>
                           <span className="w-6 text-center font-display text-lg font-bold" aria-live="polite" data-testid={`public-qty-${q.nome}`}>{c}</span>
-                          <button type="button" onClick={() => setQty((s) => ({ ...s, [q.id]: c + 1 }))} disabled={!canAdd(q)} aria-label={`Aggiungi ${q.nome}`} className="grid h-11 w-11 place-items-center rounded-full text-white disabled:opacity-30" style={{ background: "var(--acc)" }} data-testid={`public-plus-${q.nome}`}><Plus className="h-5 w-5" /></button>
+                          <button type="button" onClick={() => setQty((s) => ({ ...s, [q.id]: c + 1 }))} disabled={!canAdd(q)} aria-label={`Aggiungi ${q.nome}`} className="grid h-11 w-11 place-items-center rounded-full text-[var(--acc-ink)] disabled:opacity-30" style={{ background: "var(--acc)" }} data-testid={`public-plus-${q.nome}`}><Plus className="h-5 w-5" /></button>
                         </div>
                       </div>
                       {q.prossima && <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-amber-700" data-testid={`public-next-price-${q.nome}`}><TrendingUp className="h-3.5 w-3.5" />Prezzo valido{q.fino_al ? ` fino al ${itDate(q.fino_al)}` : ""}{q.posti_rimasti != null ? `${q.fino_al ? " o" : ""} per le prossime ${q.posti_rimasti} iscrizioni` : ""}, poi {eur(q.prossima.prezzo)}</p>}
@@ -281,22 +285,24 @@ export function PublicOrder() {
   const [busy, setBusy] = useState(false);
   const [qr, setQr] = useState(null);
   useEffect(() => { QRCode.toDataURL(window.location.href, { margin: 1, width: 240 }).then(setQr).catch(() => {}); }, [token]);
-  useEffect(() => { api.get(`/public/race/orders/${token}`).then(({ data }) => setO(data)).catch(() => setErr("Iscrizione non trovata.")); }, [token]);
+  const navigate = useNavigate();
+  useEffect(() => { api.get(`/public/race/orders/${token}`).then(({ data }) => { setO(data); const to = orderPath(data.links, token, raceHost()); if (window.location.pathname !== to) navigate(to, { replace: true }); }).catch(() => setErr("Iscrizione non trovata.")); }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
   const sim = async (esito) => { setBusy(true); try { const { data } = await api.post(`/public/race/orders/${token}/simulate`, { esito }); setO(data); } catch (e) { setErr(formatApiError(e.response?.data?.detail)); api.get(`/public/race/orders/${token}`).then(({ data }) => { setO(data); setErr(null); }).catch(() => {}); } finally { setBusy(false); } };
   if (err && !o) return <Frame page="public-order-error"><div className="mx-auto max-w-md px-4 pt-24 text-center"><CircleAlert className="mx-auto h-10 w-10 text-slate-400" /><p className="mt-4 text-slate-700">{err}</p></div></Frame>;
   if (!o) return <Frame page="public-order-loading"><div className="grid min-h-[60vh] place-items-center"><Loader2 className="h-8 w-8 animate-spin text-slate-400" /></div></Frame>;
   const ok = o.stato === "confermato";
   return (
-    <Frame accent={o.colore} page="public-order">
+    <Frame accent={o.sito?.colore || o.colore} look={o.sito} page="public-order">
       {o.simulato && <Banner testid="order-prova-banner">MODALITÀ PROVA · nessun pagamento reale</Banner>}
       <main className="mx-auto max-w-xl px-4 py-8">
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center">
+        <div className="rounded-3xl bg-white p-8 text-center shadow-[0_10px_40px_-18px_rgba(15,23,42,0.25)]">
+          {o.sito?.logo_url && <img src={fileUrl(o.sito.logo_url)} alt="" className="mx-auto mb-4 h-16 w-16 rounded-xl object-contain" />}
           {ok ? <CircleCheck className="mx-auto h-14 w-14 text-emerald-500" /> : o.stato === "in_attesa" ? <Clock className="mx-auto h-14 w-14 text-amber-500" /> : <CircleAlert className="mx-auto h-14 w-14 text-slate-400" />}
           <h1 className="mt-3 font-display text-2xl font-extrabold tracking-tight" data-testid="order-title">{ok ? "Iscrizione confermata!" : o.stato === "in_attesa" ? "Completa il pagamento" : "Iscrizione non completata"}</h1>
           <p className="mt-1 text-slate-600">{o.evento.nome}{o.evento.data_inizio ? ` · ${longDate(o.evento.data_inizio)}` : ""}</p>
           {ok && <p className="mt-2 text-sm text-slate-500" data-testid="order-mail-note">{o.demo ? "Evento dimostrativo: non viene inviata alcuna email." : <>Abbiamo inviato la conferma a <b>{o.buyer.email}</b>.</>} Conserva questa pagina: è la tua ricevuta di iscrizione.</p>}
           {o.stato === "scaduto" && <p className="mt-2 text-sm text-slate-500">Il tempo per completare il pagamento è scaduto e i posti sono stati liberati.</p>}
-          {!ok && o.stato !== "in_attesa" && <Link to={raceHost() ? "/" : `/iscrizioni/${o.slug}`} className="mt-4 inline-block font-semibold underline" data-testid="order-retry">Torna alla pagina di iscrizione</Link>}
+          {!ok && o.stato !== "in_attesa" && <Link to={raceHost() ? "/" : o.links?.path_iscrizioni || `/iscrizioni/${o.slug}`} className="mt-4 inline-block font-semibold underline" data-testid="order-retry">Torna alla pagina di iscrizione</Link>}
         </div>
         {o.stato === "in_attesa" && o.simulato && (
           <div className="mt-4 rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50 p-5" data-testid="order-sim">

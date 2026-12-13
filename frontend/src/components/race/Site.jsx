@@ -6,7 +6,8 @@ import { ImageUpload } from "@/components/crm";
 import { rid, rp, wp, patchRaceStatus, useStatus } from "@/lib/race";
 import { useNavigate } from "react-router-dom";
 import { Card, Btn, Field, Toggle, inputCls, selCls } from "@/components/race/ui";
-import { textOn } from "@/pages/race/PublicSite";
+import { textOn } from "@/lib/theme";
+import { PreviewModal, PreviewButtons } from "@/components/race/Preview";
 
 const fail = (e) => toast.error(formatApiError(e.response?.data?.detail), { duration: 8000 });
 const T = "text", A = "area", I = "img", M = "imgs", D = "date";
@@ -68,18 +69,22 @@ function Sections({ c, set }) {
     </Card>);
 }
 
-function Graphics({ c, set }) {
-  const g = c.grafica; const up = (k, v) => set("grafica", { ...g, [k]: v }); const acc = g.colore_btn || g.colore;
+const SHARED = { logo_url: "Logo", hero_url: "Immagine principale", colore: "Colore principale", colore2: "Colore secondario", sfondo: "Sfondo", testo: "Colore del testo", titolo: "Titolo", sottotitolo: "Sottotitolo" };
+function Graphics({ c, set, sh = {} }) {
+  const own = c.grafica; const up = (k, v) => set("grafica", { ...own, [k]: v === sh[k] ? "" : v }); const g = { ...own, ...Object.fromEntries(Object.keys(SHARED).map((k) => [k, own[k] || sh[k] || ""])) }; const acc = g.colore_btn || g.colore;
+  const diff = Object.keys(SHARED).filter((k) => own[k] && own[k] !== sh[k]);
   const lum = (h) => (textOn(h) === "#ffffff" ? 0 : 1); const low = lum(g.colore2) === 1;
   return (
     <Card title="Grafica" subtitle="Logo, immagini e colori del sito. L'anteprima qui sotto si aggiorna mentre modifichi." testid="site-graphics">
       <div className="relative mb-5 overflow-hidden rounded-2xl p-6 text-white" style={{ background: g.colore2 }} data-testid="site-live-preview">{g.hero_url && <img src={g.hero_url.startsWith("http") ? g.hero_url : `${process.env.REACT_APP_BACKEND_URL}${g.hero_url}`} alt="" className="absolute inset-0 h-full w-full object-cover opacity-40" />}<div className="relative"><p className="text-2xl font-extrabold">{g.titolo || "Titolo dell'evento"}</p><p className="text-sm opacity-90">{g.sottotitolo}</p><span className="mt-3 inline-block rounded-full px-5 py-2 text-sm font-bold" style={{ background: acc, color: textOn(acc) }}>{g.cta || "Iscriviti"}</span></div></div>
+      <div className="mb-4 rounded-xl border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950" data-testid="site-shared-note"><p><b>Logo, copertina, colori, titolo e sottotitolo arrivano da Event Race</b> («Informazioni evento») e si aggiornano da soli. Se qui li cambi, valgono solo per il sito web.</p>
+        {diff.length > 0 && <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="site-shared-diff"><span className="font-semibold">Diversi da Event Race:</span>{diff.map((k) => <button key={k} type="button" onClick={() => set("grafica", { ...own, [k]: "" })} className="rounded-full border border-sky-300 bg-white px-3 py-1 text-xs font-bold hover:bg-sky-100" data-testid={`site-shared-reset-${k}`}>{SHARED[k]} · ripristina</button>)}</div>}</div>
       {low && <p className="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="alert" data-testid="site-contrast-warning"><AlertTriangle className="h-4 w-4" />Il colore secondario è troppo chiaro: il titolo bianco potrebbe non leggersi. Scegli un colore più scuro.</p>}
       <div className="grid gap-4 sm:grid-cols-2"><Field label="Titolo principale"><input className={inputCls} value={g.titolo} onChange={(e) => up("titolo", e.target.value)} data-testid="site-g-titolo" /></Field><Field label="Sottotitolo / slogan"><input className={inputCls} value={g.sottotitolo} onChange={(e) => up("sottotitolo", e.target.value)} data-testid="site-g-sottotitolo" /></Field>
         <Field label="Immagine principale"><ImageUpload value={g.hero_url} onChange={(u) => up("hero_url", u)} testid="site-g-hero" noun="immagine" /></Field><Field label="Immagine per smartphone" hint="Facoltativa"><ImageUpload value={g.hero_mobile_url} onChange={(u) => up("hero_mobile_url", u)} testid="site-g-hero-mobile" noun="immagine" /></Field>
         <Field label="Logo dell'evento" hint="Se manca, usiamo quello dell'evento o dell'organizzazione"><ImageUpload value={g.logo_url} onChange={(u) => up("logo_url", u)} testid="site-g-logo" /></Field><Field label="Favicon" hint="Facoltativa"><ImageUpload value={g.favicon_url} onChange={(u) => up("favicon_url", u)} testid="site-g-favicon" noun="immagine" /></Field>
         <Field label="Testo del pulsante principale"><input className={inputCls} value={g.cta} onChange={(e) => up("cta", e.target.value)} data-testid="site-g-cta" /></Field>
-        <div className="flex flex-wrap gap-4">{[["colore", "Principale"], ["colore2", "Secondario"], ["colore_btn", "Pulsanti"], ["sfondo", "Sfondo"]].map(([k, l]) => <label key={k} className="text-sm font-semibold text-slate-700">{l}<input type="color" value={g[k] || g.colore} onChange={(e) => up(k, e.target.value)} className="mt-1.5 block h-11 w-16 cursor-pointer rounded-lg border border-slate-300" data-testid={`site-g-${k}`} /></label>)}</div></div>
+        <div className="flex flex-wrap gap-4">{[["colore", "Principale"], ["colore2", "Secondario"], ["colore_btn", "Pulsanti"], ["sfondo", "Sfondo"], ["testo", "Testo"]].map(([k, l]) => <label key={k} className="text-sm font-semibold text-slate-700">{l}<input type="color" value={g[k] || g.colore} onChange={(e) => up(k, e.target.value)} className="mt-1.5 block h-11 w-16 cursor-pointer rounded-lg border border-slate-300" data-testid={`site-g-${k}`} /></label>)}</div></div>
       <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2"><Toggle checked={g.countdown} onChange={(v) => up("countdown", v)} label="Mostra il conto alla rovescia" testid="site-g-countdown" /><Toggle checked={g.mostra_posti} onChange={(v) => up("mostra_posti", v)} label="Mostra i posti disponibili" testid="site-g-posti" /></div>
     </Card>);
 }
@@ -105,7 +110,7 @@ export function SitePanel({ race }) {
         {(dirty || v.modificato) && <span className="text-xs font-semibold text-amber-700" data-testid="site-dirty">{dirty ? "Modifiche non salvate" : "Bozza diversa dal sito pubblicato"}</span>}
         <span className="ml-auto flex flex-wrap gap-2">
           <Btn variant="ghost" onClick={() => save()} disabled={busy || !dirty} data-testid="site-save"><Save className="h-4 w-4" />Salva bozza</Btn>
-          <Btn variant="ghost" onClick={preview} disabled={busy} data-testid="site-preview"><Eye className="h-4 w-4" />Anteprima</Btn>
+          <PreviewButtons links={v.links} token={v.preview_token} beforeOpen={async () => (dirty ? !!(await save(true)) : true)} />
           <Btn onClick={() => state("pubblica", live ? "Sito aggiornato" : "Sito pubblicato")} disabled={busy || (live && !dirty && !v.modificato)} data-testid="site-publish"><Rocket className="h-4 w-4" />{v.ha_pubblicato ? "Aggiorna sito" : "Pubblica"}</Btn>
           {live && v.url && <><Btn variant="ghost" onClick={() => { navigator.clipboard?.writeText(v.url); toast.success("Link copiato"); }} data-testid="site-copy"><Copy className="h-4 w-4" />Copia link</Btn><a href={v.url.replace(v.base_url, "")} target="_blank" rel="noreferrer" className="inline-flex h-11 items-center gap-2 rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50" data-testid="site-open"><ExternalLink className="h-4 w-4" />Apri sito</a>
             <Btn variant="ghost" onClick={() => window.confirm("Sospendere la pubblicazione? Il sito non sarà più raggiungibile finché non lo riattivi. I contenuti restano salvati.") && state("sospendi", "Pubblicazione sospesa")} disabled={busy} data-testid="site-suspend"><PauseCircle className="h-4 w-4" />Sospendi</Btn></>}
@@ -113,7 +118,7 @@ export function SitePanel({ race }) {
         </span>
       </div>
       <div className="inline-flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1" role="tablist">{TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${tab === k ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"}`} data-testid={`site-tab-${k}`}>{l}</button>)}</div>
-      {tab === "grafica" && <Graphics c={c} set={set} />}
+      {tab === "grafica" && <Graphics c={c} set={set} sh={v.condiviso} />}
       {tab === "contenuti" && <Sections c={c} set={set} />}
       {tab === "impostazioni" && <>
         <Card title="Indirizzo del sito" testid="site-address">
@@ -136,10 +141,20 @@ export function SitePanel({ race }) {
 }
 
 const IDF = [["nome_pubblico", "Nome pubblico", T], ["descrizione", "Presentazione", A], ["logo_url", "Logo", I], ["cover_url", "Immagine di copertina", I], ["favicon_url", "Favicon", I], ["email", "Email pubblica", T], ["telefono", "Telefono", T], ["indirizzo", "Indirizzo", T], ["sito_web", "Sito web esterno", T], ["facebook", "Facebook (link)", T], ["instagram", "Instagram (link)", T], ["youtube", "YouTube (link)", T], ["tiktok", "TikTok (link)", T], ["privacy_url", "Link all'informativa privacy", T], ["dati_legali", "Dati legali (ragione sociale, P. IVA…)", A], ["dominio", "Dominio istituzionale (facoltativo)", T]];
+// News e galleria fotografica del sito dell'organizzatore.
+function OrgExtras({ d, set }) {
+  const news = d.news || []; const upN = (i, p) => set("news", news.map((n, j) => (j === i ? { ...n, ...p } : n)));
+  return (
+    <div className="mt-6 space-y-5 border-t border-slate-200 pt-5" data-testid="identity-extras">
+      <div><h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">News</h3><div className="mt-2 space-y-3">{news.map((n, i) => <div key={i} className="grid gap-2 rounded-xl border border-slate-200 p-3 sm:grid-cols-[10rem_1fr_auto]" data-testid={`identity-news-${i}`}><input type="date" className={inputCls} value={n.data || ""} onChange={(e) => upN(i, { data: e.target.value })} aria-label="Data" /><input className={inputCls} placeholder="Titolo" value={n.titolo || ""} onChange={(e) => upN(i, { titolo: e.target.value })} data-testid={`identity-news-titolo-${i}`} /><button type="button" onClick={() => set("news", news.filter((_, j) => j !== i))} className="h-11 rounded-lg px-3 text-sm font-semibold text-red-600 hover:bg-red-50">Elimina</button><textarea rows={2} className={`${inputCls} h-auto py-2 sm:col-span-3`} placeholder="Testo" value={n.testo || ""} onChange={(e) => upN(i, { testo: e.target.value })} /><div className="sm:col-span-3"><ImageUpload value={n.immagine_url || ""} onChange={(u) => upN(i, { immagine_url: u })} testid={`identity-news-img-${i}`} noun="immagine" /></div></div>)}</div>
+        <button type="button" onClick={() => set("news", [{ data: new Date().toISOString().slice(0, 10), titolo: "", testo: "" }, ...news])} className="mt-2 text-sm font-semibold text-slate-600 underline" data-testid="identity-news-add">+ Aggiungi una news</button></div>
+      <div><h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">Galleria fotografica</h3><div className="mt-2"><Input type={M} value={d.galleria || []} onChange={(v) => set("galleria", v)} testid="identity-galleria" /></div></div>
+    </div>);
+}
 const ESSENTIAL = ["nome_pubblico", "logo_url", "email", "telefono", "privacy_url", "dati_legali"];
 export function IdentityCard() {
   const navigate = useNavigate(); const full = !!useStatus()?.web?.can_manage;
-  const [d, setD] = useState(null); const [busy, setBusy] = useState(false); const [orig, setOrig] = useState(null); const [vecchio, setVecchio] = useState("reindirizza");
+  const [d, setD] = useState(null); const [busy, setBusy] = useState(false); const [orig, setOrig] = useState(null); const [vecchio, setVecchio] = useState("reindirizza"); const [pv, setPv] = useState(false);
   useEffect(() => { api.get("/race/identity").then(({ data }) => { setD(data); setOrig(data.slug || null); }).catch(fail); }, []);
   if (!d) return null;
   const set = (k, v) => setD((o) => ({ ...o, [k]: v }));
@@ -156,7 +171,9 @@ export function IdentityCard() {
       <div className="mt-5 grid gap-4 sm:grid-cols-2">{IDF.filter(([k]) => full || ESSENTIAL.includes(k)).map(([k, l, t]) => <Field key={k} label={l} className={t === A ? "sm:col-span-2" : ""}><Input type={t} value={d[k]} onChange={(v) => set(k, v)} testid={`identity-${k}`} /></Field>)}
         <div className="flex gap-4">{[["colore", "Colore principale"], ["colore2", "Colore secondario"]].map(([k, l]) => <label key={k} className="text-sm font-semibold text-slate-700">{l}<input type="color" value={d[k]} onChange={(e) => set(k, e.target.value)} className="mt-1.5 block h-11 w-16 cursor-pointer rounded-lg border border-slate-300" data-testid={`identity-${k}`} /></label>)}</div></div>
       {d.dominio && url && <p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Per collegare <b>{d.dominio}</b>: nel pannello del tuo dominio imposta un reindirizzamento (redirect 301) verso <b className="font-mono">{url}</b>.</p>}
-      <Btn className="mt-5" onClick={save} disabled={busy} data-testid="identity-save">Salva identità digitale</Btn>
+      {full && <OrgExtras d={d} set={set} />}
+      <div className="mt-5 flex flex-wrap items-center gap-2"><Btn onClick={save} disabled={busy} data-testid="identity-save">Salva identità digitale</Btn>{full && d.slug && d.preview_token && <button type="button" onClick={() => setPv(true)} className="inline-flex h-11 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50" data-testid="identity-preview">Anteprima sito organizzatore</button>}</div>
+      {pv && <PreviewModal url={`/${d.slug}?anteprima=${d.preview_token}`} title="Anteprima sito organizzatore (ultimo salvataggio)" onClose={() => setPv(false)} />}
     </Card>);
 }
 

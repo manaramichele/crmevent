@@ -13,6 +13,7 @@ import { PaymentsInfo, PublishPanel, RegistrationsTable } from "@/components/rac
 import { BibsPanel } from "@/components/race/Bibs";
 import { ShopPanel } from "@/components/race/Shop";
 import { SponsorPanel } from "@/components/race/Sponsors";
+import { PreviewButtons } from "@/components/race/Preview";
 import { Globe } from "lucide-react";
 
 const STEPS = ["Evento", "Iscrizioni", "Modulo", "Pagamenti", "Pubblica"];
@@ -95,33 +96,38 @@ export function RaceWizard() {
   );
 }
 
-const TABS = [["panoramica", "Panoramica"], ["iscrizioni", "Iscrizioni"], ["pettorali", "Pettorali"], ["sponsor", "Sponsor & Partner"], ["comunicazioni", "Comunicazioni"], ["prodotti", "Prodotti e servizi"], ["percorsi", "Percorsi e categorie"], ["prezzi", "Prezzi e promozioni"], ["modulo", "Modulo di iscrizione"], ["configurazione", "Configurazione"]];
+// Sezioni dell'evento raggruppate: su schermi grandi vanno a capo (nessuno scorrimento orizzontale), su smartphone diventano un menu.
+const NAV = [["Evento", [["panoramica", "Panoramica"], ["informazioni", "Informazioni evento"], ["percorsi", "Percorsi e categorie"], ["prezzi", "Prezzi e promozioni"], ["modulo", "Modulo di iscrizione"]]],
+  ["Iscritti", [["iscrizioni", "Iscrizioni"], ["partecipanti", "Partecipanti"], ["pettorali", "Pettorali"], ["pagamenti", "Ordini e pagamenti"]]],
+  ["Extra", [["sponsor", "Sponsor & Partner"], ["prodotti", "Prodotti e servizi"], ["comunicazioni", "Comunicazioni"]]],
+  ["Online", [["pubblicazione", "Pubblicazione"]]]];
+const ALIAS = { configurazione: "informazioni" };
 
 export default function RaceEvent() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [sp, setSp] = useSearchParams();
-  const tab = sp.get("tab") || "panoramica"; const webOn = !!useStatus()?.web?.can_manage;
+  const raw = sp.get("tab") || "panoramica"; const tab = ALIAS[raw] || raw; const webOn = !!useStatus()?.web?.can_manage;
   const ctx = useRaceEvent(id);
   const [events, setEvents] = useState([]);
   useEffect(() => { api.get("/race/events").then(({ data }) => setEvents(data)).catch(() => {}); }, []);
   const { race, patch } = ctx;
   if (!race) return <div className="h-64 animate-pulse rounded-2xl bg-slate-100" data-testid="race-loading" />;
-  const setTab = async (t) => { if (await ctx.flush()) { if (t === "panoramica" || t === "iscrizioni") ctx.reload(); setSp(t === "panoramica" ? {} : { tab: t }, { replace: true }); } };
+  const setTab = async (t) => { if (t === "partecipanti") { if (await ctx.flush()) navigate(rp("partecipanti")); return; } if (await ctx.flush()) { if (t === "panoramica" || t === "iscrizioni") ctx.reload(); setSp(t === "panoramica" ? {} : { tab: t }, { replace: true }); } };
   const d = race.disponibilita || {};
   return (
     <Shell ctx={ctx} right={events.length > 1 && (
       <select aria-label="Cambia evento" value={id} onChange={(e) => navigate(rp(`eventi/${e.target.value}`))} className="h-10 max-w-[200px] rounded-lg border border-slate-300 bg-white px-2 text-sm font-semibold text-slate-700" data-testid="race-event-switch">
         {events.map((e) => <option key={e.id} value={e.id}>{e.evento?.nome}</option>)}</select>)}>
-      <div className="-mx-4 mb-5 overflow-x-auto px-4 sm:mx-0 sm:px-0" role="tablist" aria-label="Sezioni dell'evento">
-        <div className="flex min-w-max gap-1 border-b border-slate-200">
-          {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} data-testid={`race-tab-${k}`}
-            className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-semibold transition-colors ${tab === k ? "border-[#ff5a3c] text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800"}`}>{l}</button>)}
-        </div>
+      <label className="mb-5 block md:hidden"><span className="sr-only">Sezione dell'evento</span><select value={tab} onChange={(e) => setTab(e.target.value)} className="h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-900" data-testid="race-tab-select">{NAV.map(([g, items]) => <optgroup key={g} label={g}>{items.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</optgroup>)}</select></label>
+      <div className="mb-5 hidden flex-wrap gap-x-6 gap-y-3 rounded-2xl border border-slate-200 bg-white p-3 md:flex" role="tablist" aria-label="Sezioni dell'evento" data-testid="race-tabs">
+        {NAV.map(([g, items]) => <div key={g} className="min-w-0"><p className="mb-1 px-2 text-[10px] font-bold uppercase tracking-widest text-slate-400">{g}</p><div className="flex flex-wrap gap-1">
+          {items.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} data-testid={`race-tab-${k}`}
+            className={`whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${tab === k ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"}`}>{l}</button>)}</div></div>)}
       </div>
       <div className="space-y-5">
         {tab === "panoramica" && <>
-          {race.stato === "bozza" && <Card testid="race-draft-banner"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="font-display text-lg font-bold text-slate-900">Le iscrizioni non sono ancora pubblicate</p><p className="text-sm text-slate-500">Completa la configurazione guidata e pubblica la pagina di iscrizione.</p></div><Btn onClick={() => navigate(rp(`eventi/${id}/guida`))} data-testid="race-resume-wizard">Continua la configurazione<ArrowRight className="h-4 w-4" /></Btn></div></Card>}
+          {race.stato === "bozza" && <Card testid="race-draft-banner"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="font-display text-lg font-bold text-slate-900">Le iscrizioni non sono ancora pubblicate</p><p className="text-sm text-slate-500">Puoi completare i dati dalle sezioni qui sopra oppure, se preferisci, riprendere la configurazione guidata: i dati sono gli stessi.</p></div><span className="flex flex-wrap gap-2"><Btn variant="ghost" onClick={() => navigate(rp(`eventi/${id}/guida`))} data-testid="race-resume-wizard">Riprendi la configurazione guidata<ArrowRight className="h-4 w-4" /></Btn><Btn onClick={() => setTab("pubblicazione")} data-testid="race-go-publish">Vai alla pubblicazione</Btn></span></div></Card>}
           <div className="grid gap-5 lg:grid-cols-3">
             <Card title="Iscritti" className="lg:col-span-2" testid="race-overview-counts">
               <Meter used={d.occupati || 0} max={d.max} testid="race-overview-meter" />
@@ -136,18 +142,22 @@ export default function RaceEvent() {
                 <li key={q.id} className="flex items-start justify-between gap-3 text-sm"><div><span className="font-semibold text-slate-900">{q.nome}</span><span className="block text-xs text-slate-500">{st.vendute || 0} vendute{st.prossima ? ` · poi ${eur(st.prossima.prezzo)}` : ""}</span></div><span className="font-display font-bold text-slate-900">{eur(st.prezzo)}</span></li>); })}</ul>
             </Card>
           </div>
-          <PublishPanel race={race} setRace={ctx.setRace} flush={ctx.flush} />
+          {race.completamento && <Card title="Completamento della configurazione" testid="race-completeness"><div className="flex items-center gap-4"><div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-500 transition-[width]" style={{ width: `${race.completamento.percento}%` }} /></div><span className="font-display text-lg font-bold text-slate-900" data-testid="race-completeness-pct">{race.completamento.percento}%</span></div>
+            {race.completamento.mancanti.length > 0 ? <><p className="mt-3 text-sm text-slate-600">Informazioni ancora da inserire (puoi pubblicare anche senza quelle facoltative):</p><ul className="mt-2 flex flex-wrap gap-2" data-testid="race-missing">{race.completamento.mancanti.map((m) => <li key={m}><button type="button" onClick={() => setTab(/percorsi/i.test(m) ? "percorsi" : /quota/i.test(m) ? "prezzi" : /iscrizioni/i.test(m) ? "percorsi" : "informazioni")} className="rounded-full bg-amber-50 px-3 py-1 text-sm font-semibold text-amber-900 hover:bg-amber-100">{m}</button></li>)}</ul></> : <p className="mt-3 text-sm font-semibold text-emerald-700">Tutte le informazioni principali sono state inserite.</p>}</Card>}
+          <Card title="Anteprime" subtitle="Guarda il risultato prima di pubblicare: l'anteprima usa i dati salvati e non permette iscrizioni." testid="race-previews"><PreviewButtons links={race.links} token={race.preview_token} beforeOpen={ctx.flush} /></Card>
         </>}
         {tab === "iscrizioni" && <RegistrationsTable key={sp.get("stato") || "all"} raceId={id} percorsi={race.percorsi} initialStato={sp.get("stato") || ""} />}
         {tab === "sponsor" && <SponsorPanel eventId={race.event_id} show={webOn ? "tutti" : "race"} />}
         {tab === "pettorali" && <BibsPanel race={race} />}
         {tab === "comunicazioni" && <CommsPanel race={race} />}
         {tab === "prodotti" && <ShopPanel race={race} onCatalogChange={ctx.reload} />}
-        {tab === "percorsi" && <><CoursesEditor race={race} patch={patch} /><EnrollSettings race={race} patch={patch} /></>}
+        {tab === "percorsi" && <><CoursesEditor race={race} patch={patch} ctx={ctx} /><EnrollSettings race={race} patch={patch} /></>}
         {tab === "prezzi" && <><PricesEditor race={race} patch={patch} /><Card testid="race-promo-soon"><p className="flex items-center gap-2 text-sm text-slate-500"><SlidersHorizontal className="h-4 w-4" />I codici sconto e le promozioni saranno disponibili con il prossimo aggiornamento.</p></Card></>}
         {tab === "modulo" && <FormBuilder race={race} patch={patch} />}
-        {tab === "configurazione" && <><EventInfo race={race} patch={patch} /><ModeSwitch race={race} patch={patch} /><PaymentsInfo race={race} patch={patch} /><DangerZone race={race} reload={ctx.reload} />
-          {race.stato !== "bozza" && <a href={`/iscrizioni/${race.slug}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#e94a2d] hover:underline"><ExternalLink className="h-4 w-4" />Apri la pagina pubblica</a>}</>}
+        {tab === "informazioni" && <><EventInfo race={race} patch={patch} /><ModeSwitch race={race} patch={patch} /></>}
+        {tab === "pagamenti" && <><PaymentsInfo race={race} patch={patch} /><RegistrationsTable raceId={id} percorsi={race.percorsi} initialStato="" /></>}
+        {tab === "pubblicazione" && <><Card title="Anteprime" testid="race-previews-pub"><PreviewButtons links={race.links} token={race.preview_token} beforeOpen={ctx.flush} /></Card><PublishPanel race={race} setRace={ctx.setRace} flush={ctx.flush} />
+          {race.stato !== "bozza" && <a href={race.links?.path_iscrizioni} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#e94a2d] hover:underline" data-testid="race-open-public"><ExternalLink className="h-4 w-4" />Apri la pagina pubblica delle iscrizioni</a>}<DangerZone race={race} reload={ctx.reload} /></>}
       </div>
     </Shell>
   );

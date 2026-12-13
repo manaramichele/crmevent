@@ -77,3 +77,6 @@ export function useRaceEvent(id) {
   useEffect(() => () => { flush(); }, [flush]);
   return { race, setRace, patch, flush, reload: load, ...state };
 }
+
+// Pagina dell'ordine: /{organizzazione}/{evento}/iscrizioni/ordine/{codice} (gli indirizzi li genera il backend, qui si aggiunge solo il codice).
+export const orderPath = (links, token, host) => (host || !links?.path_evento ? `/iscrizioni/ordine/${token}` : `${links.path_iscrizioni}/ordine/${token}`);

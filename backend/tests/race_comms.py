@@ -64,6 +64,7 @@ def real_client():
 def main():
     real_client()
     sa = login('manara.michele.pro@gmail.com', 'CrmEvent2026!'); adm = login('hosptest.admin@example.com')
+    [sa.put(f'{API}/platform/services/{o_}/web', json={'stato': 'attivo'}) for o_ in ['org_hosptest']]
     sa.put(f'{API}/platform/race/orgs/{ORG}', json={'active': True}); cleanup()
     ov = sa.get(f'{API}/platform/race/comms').json(); ck('ambiente di sviluppo: Brevo in simulazione, nessuna chiave', ov['mode'] == 'simulazione' and ov['chiave_presente'] is False and ov['impostazioni']['enabled'] is False, str(ov)[:200])
     ck('verifica collegamento: sola lettura', sa.post(f'{API}/platform/race/comms/check').json()['chiave_presente'] is False)
