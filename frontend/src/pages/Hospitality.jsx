@@ -648,7 +648,7 @@ export default function Hospitality() {
   const [fEsig, setFEsig] = useState("");
   const [day, setDay] = useState("");
 
-  useEffect(() => { if (!eventId && events.length) { const q = sp.get("evento"); setEventId(q && events.find((e) => e.id === q) ? q : events[0].id); } }, [events, eventId, sp]);
+  useEffect(() => { if (!eventId && events.length) { const q = sp.get("evento"); setEventId(q && events.find((e) => e.id === q) ? q : (events.find((e) => e.stato === "attivo") || events[0]).id); } }, [events, eventId, sp]);
 
   const [ver, setVer] = useState(0);
   const load = useCallback(async (silent) => {

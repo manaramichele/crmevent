@@ -214,10 +214,14 @@ def build(db, ctx: dict):
     async def settings() -> dict:
         return {**DEFAULTS, **((await db.settings.find_one({"key": "race_comms"}, {"_id": 0}) or {}).get("value") or {})}
 
-    async def transport() -> tuple:
+    async def is_demo(org_id: Optional[str]) -> bool:
+        return bool(org_id and await db.organizations.find_one({"id": org_id, "is_demo_official": True, "type": "test"}, {"_id": 1}))
+
+    async def transport(org_id: Optional[str] = None) -> tuple:
+        """La Demo ufficiale resta sempre in simulazione: nessun invio e nessun contatto verso Brevo."""
         key = (os.environ.get("BREVO_API_KEY") or "").strip()
         make = ctx.get("brevo_factory")
-        if key and (await settings())["enabled"]:
+        if key and (await settings())["enabled"] and not await is_demo(org_id):
             return (make(key) if make else Real(key)), "attivo"
         return Sim(db), "simulazione"
 
@@ -325,14 +329,14 @@ def build(db, ctx: dict):
 
     async def process_pending(org_id: Optional[str] = None, limit: int = 300) -> dict:
         out = {"aggiornato": 0, "invariato": 0, "errore": 0}
-        t, mode = await transport()
+        t, mode = await transport(org_id)
         try:
             q = {"brevo.stato": {"$in": ["da_sincronizzare", "errore"]}, "brevo.attempts": {"$lt": 8}, **({"org_id": org_id} if org_id else {})}
             orgs = {}
             async for c in db.race_contacts.find(q, {"_id": 0}).limit(limit):
                 oid = c["org_id"]
                 if oid not in orgs:
-                    orgs[oid] = (await _org(oid)) if (await svc(oid))["active"] and not (await org_state(oid))["sospeso"] else None
+                    orgs[oid] = (await _org(oid)) if (await svc(oid))["active"] and not (await org_state(oid))["sospeso"] and not await is_demo(oid) else None
                 if not orgs[oid]:
                     continue
                 try:
@@ -450,7 +454,7 @@ def build(db, ctx: dict):
         if not x or st["sospeso"] or not (await svc(m["org_id"]))["active"]:
             await db.race_messages.update_one({"id": mid}, {"$set": {"stato": "bloccato", "errore": "Comunicazioni sospese per questa organizzazione"}})
             return
-        t, mode = await transport()
+        t, mode = await transport(m["org_id"])
         stats = {"inviati": 0, "simulati": 0, "errori": 0, "non_spediti_test": 0}
         try:
             b, ev = await branding(x), await get_event(x["org_id"], x["event_id"])
@@ -485,7 +489,7 @@ def build(db, ctx: dict):
             await t.close()
 
     async def comms_view(x: dict) -> dict:
-        st, (t, mode) = await org_state(x["org_id"]), await transport()
+        st, (t, mode) = await org_state(x["org_id"]), await transport(x["org_id"])
         await t.close()
         msgs = [msg_view(m) async for m in db.race_messages.find({"org_id": x["org_id"], "race_id": x["id"]}, {"_id": 0}).sort("created_at", -1).limit(100)]
         auto = {k: {**{f: d[f] for f in ("titolo", "quando", "giorni", "oggetto", "testo")}, "attiva": False, **{f: v for f, v in ((x.get("comunicazioni") or {}).get("automazioni") or {}).get(k, {}).items() if f in ("attiva", "giorni", "oggetto", "testo")}}
@@ -542,7 +546,7 @@ def build(db, ctx: dict):
         m = await get_msg(user, mid)
         x = await get_race(user, m["race_id"])
         ev = await get_event(x["org_id"], x["event_id"])
-        t, mode = await transport()
+        t, mode = await transport(x["org_id"])
         try:
             rc = {"email": user["email"].lower(), "nome": user.get("nome") or "", "order_token": None, "unsub": None,
                   "vars": {"nome": user.get("nome") or "Mario", "cognome": user.get("cognome") or "Rossi", "evento": ev.get("nome") or "", "data_evento": _it(ev.get("data_inizio")), "percorso": "Percorso di esempio", "pettorale": "123", "organizzazione": org_name(await _org(x["org_id"]))}}
@@ -639,7 +643,7 @@ def build(db, ctx: dict):
             await rebuild(org_id)
         f, names = contact_query(org_id, q, race_id, consenso), await race_names(org_id)
         rows = await db.race_contacts.find(f, {"_id": 0}).sort([("cognome", 1), ("nome", 1)]).skip((max(1, page) - 1) * 50).limit(50).to_list(50)
-        t, mode = await transport()
+        t, mode = await transport(org_id)
         await t.close()
         return {"totale": await db.race_contacts.count_documents(f), "page": max(1, page), "per_page": 50, "contatti": [contact_view(c, names) for c in rows], "mode": mode,
                 "riepilogo": {"tutti": await db.race_contacts.count_documents({"org_id": org_id}), "con_consenso": await db.race_contacts.count_documents({"org_id": org_id, "marketing": True, "disiscritto": {"$ne": True}}),

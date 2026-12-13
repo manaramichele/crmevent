@@ -62,7 +62,7 @@ export const GanttChart = forwardRef(function GanttChart({ groups, states, zoom,
   const ticks = [];
   for (let i = 0; i < days; i++) { const d = new Date(min + i * DAY); if (zoom === "giorno" || (zoom === "settimana" && d.getUTCDay() === 1)) ticks.push({ i, label: d.getUTCDate() }); }
   const W = days * px;
-  const line = (left, color, label, testid) => <div key={`${label}${left}`} className="absolute top-0 bottom-0 w-px" style={{ left, background: color }} title={label} data-testid={testid} />;
+  const line = (left, color, label, testid, i = 0) => <div key={`${label}${left}${i}`} className="absolute top-0 bottom-0 w-px" style={{ left, background: color }} title={label} data-testid={testid} />;
   return (
     <div ref={box} onScroll={(e) => onScroll?.(e.currentTarget.scrollLeft)} className="overflow-x-auto rounded-xl border border-slate-200 bg-white" data-testid="gantt-chart">
       <div style={{ minWidth: 240 + W }}>
@@ -71,7 +71,7 @@ export const GanttChart = forwardRef(function GanttChart({ groups, states, zoom,
           <div className="relative h-9" style={{ width: W }}>
             {months.map((m) => <div key={m.i} className="absolute top-0 border-l border-slate-200 pl-1 font-semibold capitalize" style={{ left: m.i * px }}>{m.label}</div>)}
             {ticks.map((t) => <div key={t.i} className="absolute bottom-0 text-[10px] text-slate-400" style={{ left: t.i * px + 2 }}>{t.label}</div>)}
-            {markers.map((m) => <div key={m.label + m.date} className="absolute bottom-0 -translate-x-1/2 whitespace-nowrap rounded px-1 text-[9px] font-semibold text-white" style={{ left: ((d0(m.date) - min) / DAY) * px + px / 2, background: m.color }} data-testid="gantt-marker">{m.label}</div>)}
+            {markers.map((m, i) => <div key={`${m.label}${m.date}${i}`} className="absolute bottom-0 -translate-x-1/2 whitespace-nowrap rounded px-1 text-[9px] font-semibold text-white" style={{ left: ((d0(m.date) - min) / DAY) * px + px / 2, background: m.color }} data-testid="gantt-marker">{m.label}</div>)}
           </div>
         </div>
         {groups.map((g) => {
@@ -89,7 +89,7 @@ export const GanttChart = forwardRef(function GanttChart({ groups, states, zoom,
                     <div className="truncate text-[11px] text-slate-500">{[rowSub?.(t), t.assignee || "Non assegnata"].filter(Boolean).join(" · ")}{t.dipendenze?.length > 0 && <span title={`Dipende da: ${t.dipendenze.map((x) => titles[x] || "attività non visibile").join(", ")}`} className="ml-1 inline-flex items-center text-slate-400" data-testid={`gantt-dep-${t.id}`}><Link2 className="w-3 h-3" />{t.dipendenze.length}</span>}</div>
                   </button>
                   <div className="relative h-9" style={{ width: W }}>
-                    {markers.map((m) => line(((d0(m.date) - min) / DAY) * px + px / 2, `${m.color}99`, m.label))}
+                    {markers.map((m, i) => line(((d0(m.date) - min) / DAY) * px + px / 2, `${m.color}99`, m.label, undefined, i))}
                     {line(today * px + px / 2, "#f87171", "Oggi", "gantt-today")}
                     {(t.data_inizio || t.scadenza) ? <Bar t={t} min={min} px={px} states={states} editable={canDates} onDates={onDates} onOpen={onOpen} /> : <span className="absolute left-2 top-2 text-[11px] text-slate-400">Senza date</span>}
                   </div>

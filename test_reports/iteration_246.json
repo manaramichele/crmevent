@@ -1,0 +1,47 @@
+{
+  "summary": "Iteration 246 — DEVELOPMENT Demo org (b7f40862…). Verified management menus (Event Web editor + Event Race dashboard + event tabs for Bologna City Run 2027 d8cf050c2525), seed-script preview, demo payment/email server guards, public read-only /api/public/race/id check, mobile event site and iscrizioni banner. Ran full backend regression suites (race_site 38/38, race_urls 37/37, race_beta 52/52, race_comms 60/60, race_shop 74/74, event_web 44/45 pre-existing). All briefing items green. No Demo data was mutated; no orders created; no .env or seed --apply/--restore executed.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "tests/event_web.py", "issue": "Pre-existing 44/45 — scenario 'un'altra organizzazione non vede né modifica aziende e associazioni' still failing on this run too; unchanged vs iter 245 and unrelated to this iteration. Main agent should triage separately."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/app after superadmin login (before org switch)", "issues": ["Console floods with React 'Encountered two children with the same key' warnings while the org-switcher list is in the DOM. Root cause is a duplicate id in the org list payload: the dropdown returns both 'Nova Events' entries with ids 'nova_events_test_org' and 'd91c8d145b8b454ca09962d9d43fcc12' and two 'Org Social a 1790602399403' (ids '4a20906d6c014b1da009e6d4f207e720' and '7edbced1dfac48dfab225f08944882db') — ids differ so React key uniqueness is OK, but the duplicate-name noise plus some repeated key emission suggests the component is using name (or a partially-stable key) as React key. Non-blocking, cosmetic, superadmin-only."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/race_site.py",
+    "/app/backend/tests/race_urls.py",
+    "/app/backend/tests/event_web.py",
+    "/app/backend/tests/race_beta.py",
+    "/app/backend/tests/race_comms.py",
+    "/app/backend/tests/race_shop.py"
+  ],
+  "action_items": [
+    "(Cosmetic) Deduplicate the superadmin Org switcher payload (two 'Nova Events' and two 'Org Social a 1790602399403' entries) or ensure the React key is the org id, to silence the 'two children with the same key' console warnings on /app.",
+    "(Pre-existing, from iter 245) event_web.py 1/45 isolation test still failing — unrelated to iter 246."
+  ],
+  "critical_code_review_comments": [
+    "Server guard verified by code review: race.py defines async _demo_org() cached against organizations where is_demo_official=true AND type='test'; _pay() hard-returns 'simulazione' for demo orgs regardless of RACE_PAYMENTS_MODE; _mail() short-circuits when org is demo or x.demo is set; bib email in the registration completion path also skips send when await _demo_org(x.org_id) is true. race_shop.py pay path checks (await pay_of(x.org_id) if pay_of else PAY) != 'simulazione' before taking any real-payment branch. race_comms.py: is_demo(org_id) matches same selector, transport() returns no-Brevo when is_demo OR Brevo key missing OR brevo disabled, and process_pending skips demo orgs at the per-org map build. Behaviour for non-demo orgs is unchanged.",
+    "GET /api/public/race/id/d8cf050c2525 returns prova=true and pagamenti_online=true as required (demo=false, noindex=null in this endpoint; demo-note and noindex are emitted by the /api/public/site endpoint — unchanged from iter 245).",
+    "Event Web Sito-organizzatore editor (/bolognarunningevents/gestione/web/sito) renders identity fields with Demo values: Nome pubblico='Bologna Running Events', Titolo apertura homepage='Corri con noi. Vivi la città.', Claim='Lo sport, la città, la passione.', Presentazione and Chi siamo populated, Logo + Copertina thumbnails loaded, 12 Gallery image rows present. Dashboard counters: 5 eventi disponibili, 5 siti pubblicati, 6 sponsor istituzionali, 13 sponsor associati agli eventi. No save was performed.",
+    "Event Race dashboard (/bolognarunningevents/gestione/race) lists all 5 required events: Bologna City Run 2027 (23/3000 iscritti), Bologna Christmas Run 2027, Bologna Half Marathon 2027, Bologna Summer Run 2027, Christmas Run 2026 (DEMO badge, 213/1000). KPI header: 228 confermate, 8 in attesa, 5 eventi aperti, 5 eventi tot.",
+    "Event management tabs for Bologna City Run 2027 (eventId d8cf050c2525) — all load without errors (via data-testid): race-tab-panoramica (quote visibili HM 25€/poi 30€, City Run 15€/poi 20€, Family Run 10€), race-tab-informazioni, race-tab-percorsi (sezioni 'Percorsi' + 'Apertura e posti'), race-tab-prezzi (quote Half Marathon/City Run/Family Run), race-tab-modulo, race-tab-iscrizioni (33 righe), race-tab-partecipanti (23 righe), race-tab-pettorali, race-tab-pagamenti (33 righe, h2 'Pagamenti'), race-tab-sponsor ('Sponsor & Partner dell'evento'), race-tab-prodotti, race-tab-comunicazioni, race-tab-pubblicazione (link iscrizione, QR, iframe, banner 'Le quote a pagamento vengono pubblicate in modalità prova: nessun addebito reale finché non colleghi il conto corrente'). Nota: briefing cita '24 demo orders', la UI mostra 33 iscrizioni/ordini (presumibilmente alcune duplicate o righe multi-item); 23 partecipanti confermati coerente con briefing.",
+    "Visualizza sito pubblico link in Event Race layout points to /bolognarunningevents (correct). Iscriviti → /bolognarunningevents/bolognacityrun/iscrizioni; Torna al sito ufficiale link returns to /bolognarunningevents/bolognacityrun (both verified).",
+    "Mobile 390×844 event site: hamburger menu opens, 9 navigation items present, no horizontal overflow (scrollWidth=innerWidth=390), 30 images loaded (0 broken). Iscrizioni page shows 'MODALITÀ PROVA · i pagamenti non sono reali, nessun addebito' banner + 25,00/15,00/10,00 prices.",
+    "Seed preview (`cd /app/backend && python3 scripts/demo_sites_seed.py --email manara.michele.pro@gmail.com`, no --apply) emits all required sections: 'INDIRIZZI PUBBLICI', 'SOVRASCRITTURE', 'EVENTI', 'SPONSOR', 'IMMAGINI', 'PARTECIPANTI DIMOSTRATIVI'. All event addresses [invariato], aziende da creare 'nessuna · già presenti 12', 30 fotografie pacchetto / 0 da caricare, 33 iscrizioni già presenti (nessuna aggiunta), footer 'SOLA ANTEPRIMA: nessuna modifica eseguita.' — zero writes performed, confirmed idempotent-safe preview.",
+    "Regression suites (ran from /app/backend/tests): race_site.py 38/38 PASS, race_urls.py 37/37 PASS, race_beta.py 52/52 PASS, race_comms.py 60/60 PASS, race_shop.py 74/74 PASS, event_web.py 44/45 PASS (same pre-existing isolation case as iter 245)."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "race_site 38/38, race_urls 37/37, race_beta 52/52, race_comms 60/60, race_shop 74/74, event_web 44/45 (pre-existing); demo guard code review 100%", "frontend": "100% on executed items (login, org-switch to Demo, Event Web editor identity+gallery, Event Race dashboard + all 13 event tabs, public link, mobile event site + iscrizioni banner+prices)"},
+  "test_credentials": "manara.michele.pro@gmail.com / CrmEvent2026! — superadmin; no destructive op performed.",
+  "seed_data_creation": "NONE. Entire run was read-only on Demo. No TEST_ records; no demo_sites_seed.py --apply or --restore; no .env edits; no form save in Event Web editor.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All briefing items for iter 246 are green. Known pre-existing minor: event_web.py 1 isolation test (unchanged from iter 245) and superadmin Org-switcher React key duplicate warnings (cosmetic). No action required on demo guards or seed script — both verified behaviourally and by code review.",
+  "rca of the issue": "No new regressions. Pre-existing event_web.py 1/45 isolation failure is a seed/cross-org scenario independent of this iteration; superadmin console key warnings originate from duplicated display names in the orgs dropdown payload and should be addressed by using the org id as React key (or dedupe server-side)."
+}

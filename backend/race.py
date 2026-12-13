@@ -1,5 +1,6 @@
 """CRMEvent Race — iscrizioni online agli eventi (Blocco 1: senza Stripe Connect).
 Stessa anagrafica organizzazioni/eventi di CRMEvent; abilitazione indipendente (org_services service="race")."""
+import time
 import asyncio
 import os
 import csv
@@ -289,6 +290,16 @@ def build(db, deps: dict):
     send_email, app_url, log = deps["send_email"], deps["app_url"].rstrip("/"), deps["logger"]
 
     PAY = deps.get("payments_mode") if deps.get("payments_mode") in ("simulazione",) else "off"  # pagamenti online: simulazione (solo sviluppo) | off
+    _demo_cache = {"at": 0.0, "ids": set()}
+
+    async def _demo_org(org_id: str) -> bool:
+        """Organizzazione Demo ufficiale: dati dimostrativi, mai email o pagamenti reali."""
+        if time.time() - _demo_cache["at"] > 60:
+            _demo_cache.update(at=time.time(), ids={o["id"] async for o in db.organizations.find({"is_demo_official": True, "type": "test"}, {"_id": 0, "id": 1})})
+        return org_id in _demo_cache["ids"]
+
+    async def _pay(org_id: str) -> str:
+        return "simulazione" if await _demo_org(org_id) else PAY
     SUBDOM, SUB_ON = deps.get("subdomain_domain") or None, bool(deps.get("subdomains_active"))
 
     BASE = (os.environ.get("FRONTEND_URL") or app_url).rstrip("/")
@@ -442,7 +453,7 @@ def build(db, deps: dict):
             raise HTTPException(status_code=404, detail="Evento non trovato")
         return x
 
-    shop = race_shop.build(db, {"editor": editor, "sa": sa, "race": _race, "reserve": _reserve, "release": _release, "audit": audit, "pay": PAY})
+    shop = race_shop.build(db, {"editor": editor, "sa": sa, "race": _race, "reserve": _reserve, "release": _release, "audit": audit, "pay": PAY, "pay_of": _pay})
     r.include_router(shop["router"])
     hub = sponsor_hub.build(db, {"any_editor": any_editor, "audit": audit})
     r.include_router(hub["router"])
@@ -906,7 +917,7 @@ def build(db, deps: dict):
             raise HTTPException(status_code=409, detail="L'evento è archiviato: ripristinalo prima di riaprire le iscrizioni")
         if body.stato == "pubblicato":
             errs = _publish_errors(x, await _event(user["org_id"], x["event_id"]))
-            if PAY == "off" and _paid(x):
+            if await _pay(x["org_id"]) == "off" and _paid(x):
                 errs.append("i pagamenti online non sono ancora disponibili, imposta solo quote gratuite (prezzo 0)")
             if errs:
                 e = HTTPException(status_code=422, detail="Per pubblicare: " + "; ".join(errs))
@@ -1185,7 +1196,7 @@ def build(db, deps: dict):
                         + (f"<h3 style='margin:20px 0 6px'>Ritiro del pettorale</h3><p style='white-space:pre-line'>{escape(ritiro)}</p>" if ritiro else "")
                         + f"<p style='margin:20px 0'><a href='{ourl}' style='background:{escape(x.get('colore') or '#0ea5a4')};color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none'>Vedi la tua iscrizione</a></p>"
                         f"<p style='font-size:12px;color:#94a3b8'>Ordine {escape(o['numero'])} · Iscrizioni gestite con CRMEvent Race</p></div>")
-                mid = None if x.get("demo") or not to else await send_email(to=to, subject=f"Il tuo pettorale – {ev.get('nome')}", html=html + await _sp_html(x, "email_pettorale"))
+                mid = None if x.get("demo") or not to or await _demo_org(x["org_id"]) else await send_email(to=to, subject=f"Il tuo pettorale – {ev.get('nome')}", html=html + await _sp_html(x, "email_pettorale"))
                 sent, skipped = sent + (1 if mid else 0), skipped + (0 if mid else 1)
                 for g in regs:
                     await db.race_registrations.update_one({"id": g["id"]}, {"$set": {"pettorale_comunicato": g["pettorale"], "pettorale_comunicato_at": _iso()}})
@@ -1255,13 +1266,14 @@ def build(db, deps: dict):
 
     async def _public(x: dict, brand: bool = True) -> dict:
         await sweep(x["id"])
+        pay = await _pay(x["org_id"])
         ev, used = await _event(x["org_id"], x["event_id"]), await _used(x["id"])
         org = await db.organizations.find_one({"id": x["org_id"]}, {"_id": 0, "nome": 1}) or {}
         ok, why = _open_state(x, used)
         av = _avail(x, used)
         sh, tr = await shop["public"](x), await routes["infos"]([p.get("track_id") for p in x.get("percorsi") or []])
         return {**(await site["branding"](x) if brand else {}), "race_id": x["id"], "links": {k: v for k, v in (await _links(x)).items() if k.startswith("path")}, **{k: x.get(k) for k in COLORS[1:]}, "sottotitolo": x.get("sottotitolo"),
-                "apertura": (x.get("iscrizioni") or {}).get("apertura"), "prodotti": sh["prodotti"], "slug": x["slug"], "aperte": ok, "motivo": why, "prova": PAY == "simulazione" and _paid(x), "pagamenti_online": PAY != "off", "demo": bool(x.get("demo")),
+                "apertura": (x.get("iscrizioni") or {}).get("apertura"), "prodotti": sh["prodotti"], "slug": x["slug"], "aperte": ok, "motivo": why, "prova": pay == "simulazione" and _paid(x), "pagamenti_online": pay != "off", "demo": bool(x.get("demo")),
                 "evento": {**{k: ev.get(k) for k in EVENT_FIELDS if k != "logo_url"}, "logo_url": await deps["logo_url"](x["org_id"], ev) if ev.get("logo_url") else None},
                 "cover_url": x.get("cover_url"), "colore": x.get("colore"), "descrizione": x.get("descrizione"), "regolamento_url": x.get("regolamento_url"),
                 "organizzatore": {"nome": (x.get("contatti") or {}).get("nome") or org.get("nome"), "email": (x.get("contatti") or {}).get("email"), "telefono": (x.get("contatti") or {}).get("telefono")},
@@ -1271,7 +1283,7 @@ def build(db, deps: dict):
                                                "dislivello_neg_m", "alt_min_m", "alt_max_m", "terreno", "immagine_url", "profilo_url", "link")}, "gpx": tr.get(p.get("track_id")),
                               "disponibili": av["percorsi"][p["id"]]["disponibili"]} for p in x.get("percorsi") or [] if p.get("aperto", True)],
                 "quote": [{**{k: q.get(k) for k in ("id", "nome", "descrizione", "percorso_id", "categoria_id", "tipo", "persone", "eta_min", "eta_max")},
-                           **tier_state(q, used.get(f"price|{q['id']}", 0)), "inclusi": sh["inclusi"].get(q["id"]) or []} for q in x.get("quote") or [] if q.get("attiva", True) and (PAY != "off" or not _q_paid(q))],
+                           **tier_state(q, used.get(f"price|{q['id']}", 0)), "inclusi": sh["inclusi"].get(q["id"]) or []} for q in x.get("quote") or [] if q.get("attiva", True) and (pay != "off" or not _q_paid(q))],
                 "modulo": [c for c in x.get("modulo") or [] if c.get("enabled")]}
 
     @r.get("/public/race/host/{sub}")
@@ -1345,7 +1357,7 @@ def build(db, deps: dict):
 
     async def _mail(x: dict, ev: dict, o: dict, regs: list):
         to = (o["buyer"].get("email") or "").strip()
-        if not to or x.get("demo"):
+        if not to or x.get("demo") or await _demo_org(x["org_id"]):
             return
         ourl = await _order_url(x, o["token"])
         logo = await deps["logo_url"](x["org_id"], ev) if ev.get("logo_url") else None
@@ -1450,7 +1462,7 @@ def build(db, deps: dict):
             raise HTTPException(status_code=422, detail="Per i partecipanti minorenni serve la dichiarazione del genitore o tutore")
         plines, pneed, pcaps, plabels = await shop["cart"](x, body, people)
         need.update(pneed)
-        if PAY != "simulazione" and any(_q_paid(quote[it.quota_id]) for it in body.items):
+        if await _pay(x["org_id"]) != "simulazione" and any(_q_paid(quote[it.quota_id]) for it in body.items):
             raise HTTPException(status_code=409, detail="Le iscrizioni a pagamento non sono ancora disponibili per questo evento")
         keys = [_pkey(pp["dati"], buyer["email"]) for pp in people]
         twice = next((pp for pp, k in zip(people, keys) if keys.count(k) > 1), None)
@@ -1548,7 +1560,7 @@ def build(db, deps: dict):
     async def simulate(token: str, body: SimIn):
         """Pagamento di prova (nessun addebito): disponibile finché i pagamenti reali non sono collegati."""
         o, x = await _order(token)
-        if PAY != "simulazione":
+        if await _pay(x["org_id"]) != "simulazione":
             raise HTTPException(status_code=403, detail="I pagamenti di prova non sono disponibili")
         if not o.get("simulato") or (x.get("pagamenti") or {}).get("modalita") != "simulazione":
             raise HTTPException(status_code=400, detail="Pagamento di prova non disponibile per questo ordine")
