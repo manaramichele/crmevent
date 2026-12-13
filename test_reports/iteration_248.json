@@ -1,0 +1,34 @@
+{
+  "summary": "Iteration 248 — Retest of all 5 fixes from iteration 247 with demo.crmevent@gmail.com. All fixes PASS. Backend pytest 8/8 green. Frontend walkthrough green on every sidebar section (Dashboard, Azioni rapide, Eventi, Staff/Volontari, Sponsor&Partner, Aziende, Ospitalità&Pasti, Marketplace, Event Planner, Event Map, Event Web, Event Race). /auth/me returns exactly 1 active org ('Demo', role admin_org); no multi-org selector in header. Fix1 Event Planner: Bologna City Run 2027 'Attivo' with data-testid=addon-open-demo_evt_bcr, KPI 'Progetti 1', clicking opens /eventi/demo_evt_bcr/planner with project 'Piazza Maggiore · Expo, partenza e arrivo' and 12 layers visible; GET /api/planner/events/demo_evt_bcr/projects returns the project, GET /api/planner/projects/<id> returns 26 features (>=20 verified) with center [11.3431,44.4938] — map tiles 403 from MapTiler domain restriction (preview env limitation, expected per briefing). Fix2 Event Map: BCR 2027 'Attivo', /event-map/demo_evt_bcr shows the 3 races Half Marathon, City Run, Family Run. Fix3 Ospitalità: defaults to Bologna City Run 2027 and all four tabs (Per persona, Per giorno, Camere, Per struttura) render; no 'Nessuna persona'. Fix4 Dashboard: 0 'two children with the same key' warnings after full dashboard load. Fix5 Aziende: 0 occurrences of marketing@example.com shared across companies (12 unique marketing@<company>.example.com emails, 35 companies, no duplicate names). Event Race BCR 2027 panel shows 23 di 3000 iscritti, 23 confermate, Half Marathon/City Run/Family Run breakdown, Partecipanti and Ordini e pagamenti tabs present.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Dashboard", "issues": ["Recharts console warnings 'The width(-1) and height(-1) of chart should be greater than 0' appear during initial render (chart container briefly measured as -1). Cosmetic, charts render correctly once layout settles. Not blocking the commercial video but worth hardening the container min-width/min-height to avoid console noise."]},
+      {"screen": "Login page cookie banner", "issues": ["Button label 'Reject' still in English on an otherwise Italian UI (same as iteration 247)."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_demo_walkthrough.py",
+    "/app/test_reports/pytest/iter248.xml",
+    "/app/test_reports/demo_screenshots/"
+  ],
+  "action_items": [
+    "Optional: localize the cookie banner 'Reject' button to 'Rifiuta' for commercial consistency.",
+    "Optional: set min-width/min-height on dashboard Recharts containers to silence the 'width(-1) height(-1)' warnings on first paint."
+  ],
+  "critical_code_review_comments": [
+    "All 5 fixes from iteration 247 are correctly implemented and verified end-to-end (backend API + rendered UI).",
+    "Auth isolation for demo account still correct: single active org, no cross-tenant membership exposed.",
+    "No destructive operation performed: read-only run (no POST/PUT/DELETE, no seed, no .env change)."
+  ],
+  "updated_files": ["/app/backend/tests/test_demo_walkthrough.py"],
+  "success_rate": {"backend": "100% (8/8 pytest)", "frontend": "100% on all 12 sidebar sections and the 5 targeted fixes"},
+  "test_credentials": "demo.crmevent@gmail.com / DemoCrm#2026pv (admin of org Demo b7f40862…). Super Admin NOT used.",
+  "seed_data_creation": "NONE. Read-only walkthrough.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All five fixes (Planner activation + project, Event Map races, Hospitality default event, Gantt unique keys, Aziende per-company emails) are confirmed in iteration 248. Only remaining items are two cosmetic polish suggestions (cookie banner label and Recharts warnings). The MapTiler 403 on the Planner canvas is an env limitation of the preview domain, not a bug.",
+  "rca of the issue": "N/A — all previously reported issues from iteration 247 are resolved."
+}
