@@ -1517,3 +1517,10 @@ DA FARE: interfaccia Super Admin per riallineamento/ripristino; distribuzione at
 - Demo sviluppo: `scripts/demo_cms_seed.py` → Bologna City Run 2027, 17 pagine, Sport Modern, attivo.
 - Test: `tests/web_cms.py` 65/65 (due org con slug evento «cityrun»), event_web 45/45, race_site 38/38, race_org_urls 28/28, race_urls 37/37; testing agent iterazione 250 (5 rilievi UI corretti e riverificati).
 - Da fare: verifica Lighthouse; nuovo giro del testing agent su cambio template/menu/libreria dall'interfaccia e drag&drop; struttura multilingua solo predisposta (`impostazioni.lingua`); esecuzione su Aruba solo con autorizzazione.
+
+## Event Web — menu unificato «Website builder» (dicembre 2026, solo sviluppo)
+- Menu laterale: Dashboard, Website builder, Libreria multimediale, Richieste ricevute, Sponsor & Partner, Impostazioni (in basso: Vai a Event Race, Visualizza sito pubblico, Vai a CRMEvent).
+- `pages/web/Builder.jsx`: `WebBuilder` (scheda organizzazione + schede eventi, dialogo di migrazione non distruttiva), `WebMedia`, `WebRequests`. Fonte unica `GET /api/web/builder` (race_site.py): stato del sito pubblico (`sito_stato`/`pubblicato`) distinto dallo stato CMS (`cms`: null = editor precedente, attivo true/false).
+- «Modifica sito web» apre l'editor a tre colonne sulla homepage; siti non migrati → dialogo «Passa al nuovo editor» / «Continua con l'editor precedente».
+- `/gestione/web/eventi` → `/web/cms`; `/gestione/web/sito` → `/web/impostazioni` (IdentityCard ora in Impostazioni). Editor precedente ancora raggiungibile su `/gestione/web/eventi/:id`.
+- Test: iterazione 251 (backend 3/3, frontend 13/13 scenari). In Demo sviluppo «Christmas Run 2026» è stato migrato al CMS (in preparazione, non pubblicato).
