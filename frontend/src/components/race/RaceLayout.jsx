@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from "react-router-dom";
-import { LayoutDashboard, CalendarDays, Settings, ArrowLeftRight, Sparkles, LogOut, Flag, ExternalLink, Globe, Handshake, PanelsTopLeft } from "lucide-react";
+import { LayoutDashboard, CalendarDays, Settings, ArrowLeftRight, Sparkles, LogOut, Flag, ExternalLink, Globe, Handshake, PanelsTopLeft, Images, Inbox } from "lucide-react";
 import { rp, wp } from "@/lib/race";
 import { useAuth } from "@/context/AuthContext";
 
@@ -12,8 +12,8 @@ const nav = (st) => [
 const webNav = (st) => [
   { to: wp("", st), label: "Dashboard", icon: LayoutDashboard, end: true, id: "web-dashboard" },
   { to: wp("cms", st), label: "Website builder", icon: PanelsTopLeft, id: "web-cms" },
-  { to: wp("sito", st), label: "Sito organizzatore", icon: Globe, id: "web-sito" },
-  { to: wp("eventi", st), label: "Siti degli eventi", icon: PanelsTopLeft, id: "web-eventi" },
+  { to: wp("libreria", st), label: "Libreria multimediale", icon: Images, id: "web-libreria" },
+  { to: wp("richieste", st), label: "Richieste ricevute", icon: Inbox, id: "web-richieste" },
   { to: wp("sponsor", st), label: "Sponsor & Partner", icon: Handshake, id: "web-sponsor" },
   { to: wp("impostazioni", st), label: "Impostazioni", icon: Settings, id: "web-impostazioni" },
 ];
