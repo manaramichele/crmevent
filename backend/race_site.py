@@ -8,7 +8,9 @@ from html import escape
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Response
+import os
 import race_routes
+import web_cms
 from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
 
@@ -125,6 +127,9 @@ def build(db, ctx: dict):
             return "Usa da 3 a 50 caratteri: lettere minuscole, numeri e trattini (non all'inizio o alla fine)"
         if name in RESERVED_EVENT:
             return "Questo indirizzo è riservato: scegline un altro"
+        ws = await db.web_sites.find_one({"org_id": org_id, "race_id": None}, {"_id": 0, "id": 1})
+        if ws and await db.web_pages.find_one({"site_id": ws["id"], "slug": name, "eliminata": {"$ne": True}}, {"_id": 1}):
+            return "Questo indirizzo è già usato da una pagina del sito dell'organizzazione"
         if await db.race_events.find_one({"org_id": org_id, "id": {"$ne": rid}, "$or": [{"site_slug": name}, {"slug": name, "site_slug": {"$not": {"$type": "string"}}}]}, {"_id": 1}) or await db.race_slug_history.find_one({"kind": "evento", "org_id": org_id, "old": name, "annullato": {"$ne": True}, "race_id": {"$ne": rid}}, {"_id": 1}):
             return "Hai già un evento con questo indirizzo"
         return None
@@ -674,4 +679,10 @@ def build(db, ctx: dict):
         await audit(admin, "web_reset", org_id=org_id, org_name=o.get("nome"), detail=f"{info['siti']} siti evento · {info['sponsor_istituzionali']} sponsor istituzionali · indirizzo {'conservato' if info['race_in_uso'] else info['indirizzo'] or '—'}")
         return {"ok": True, "siti": info["siti"], "indirizzo_liberato": info["indirizzo"]}
 
-    return {"router": r, "ensure_indexes": ensure_indexes, "branding": branding, "ensure_org_slug": ensure_org_slug}
+    cms = web_cms.build(db, {**ctx, "clean": clean, "public_org": public_org, "public_event": public_event, "backend_url": (os.environ.get("BACKEND_PUBLIC_URL") or app_url).rstrip("/")})
+    r.include_router(cms["router"])
+
+    async def all_indexes():
+        await ensure_indexes()
+        await cms["ensure_indexes"]()
+    return {"router": r, "ensure_indexes": all_indexes, "branding": branding, "ensure_org_slug": ensure_org_slug}

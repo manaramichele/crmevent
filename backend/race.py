@@ -456,7 +456,7 @@ def build(db, deps: dict):
     r.include_router(shop["router"])
     hub = sponsor_hub.build(db, {"any_editor": any_editor, "audit": audit})
     r.include_router(hub["router"])
-    site = race_site.build(db, {"web_editor": web_editor, "any_editor": any_editor, "web_svc": web_svc, "hub": hub, "editor": editor, "sa": sa, "race": _race, "event": _event, "audit": audit, "svc": svc, "app_url": (os.environ.get("FRONTEND_URL") or app_url).rstrip("/"), "public": lambda x: _public(x, False), "links": _links, "logo_url": deps["logo_url"]})
+    site = race_site.build(db, {"web_editor": web_editor, "any_editor": any_editor, "web_svc": web_svc, "hub": hub, "editor": editor, "sa": sa, "race": _race, "event": _event, "audit": audit, "svc": svc, "app_url": (os.environ.get("FRONTEND_URL") or app_url).rstrip("/"), "public": lambda x: _public(x, False), "links": _links, "logo_url": deps["logo_url"], "send_email": send_email})
     r.include_router(site["router"])
     routes = race_routes.build(db, {"editor": editor, "race": _race, "audit": audit, "full": lambda x: _full(x)})
     r.include_router(routes["router"])
