@@ -87,6 +87,7 @@ def build(db, ctx: dict):
     r = APIRouter()
     editor, sa, get_race, release, audit = ctx["editor"], ctx["sa"], ctx["race"], ctx["release"], ctx["audit"]
     PAY = ctx["pay"]
+    pay_of = ctx.get("pay_of")
 
     def price_of(p: dict, v: Optional[dict]) -> float:
         return float(v["prezzo"]) if v and v.get("prezzo") is not None else float(p.get("prezzo") or 0)
@@ -123,12 +124,12 @@ def build(db, ctx: dict):
         return min(caps) if caps else None
 
     async def public(x: dict) -> dict:
-        u = await used(x["id"])
+        u = await used(x["id"]); pay = await pay_of(x["org_id"]) if pay_of else PAY
         items = [stock(p, u) for p in await catalog(x["id"])]
         show = lambda p: {"id": p["id"], "nome": p["nome"], "esaurito": p["esaurito"],
                           "varianti": [{"id": v["id"], "nome": v["nome"], "prezzo": price_of(p, v), "esaurito": v["residuo"] == 0 or p["residuo"] == 0, "max": buyable(p, v)} for v in p["varianti"]]}
         shop = [{**show(p), **{k: p.get(k) for k in ("tipo", "categoria", "descrizione", "immagine_url", "percorsi", "per", "ritiro")}, "prezzo": float(p.get("prezzo") or 0), "max": buyable(p, None)}
-                for p in items if on_sale(p) and (PAY != "off" or not paid(p))]
+                for p in items if on_sale(p) and (pay != "off" or not paid(p))]
         byid = {p["id"]: p for p in items}
         return {"prodotti": shop, "inclusi": {q["id"]: [show(byid[i]) for i in q.get("inclusi") or [] if i in byid] for q in x.get("quote") or []}}
 
@@ -187,7 +188,7 @@ def build(db, ctx: dict):
             per_prod[p["id"]] = per_prod.get(p["id"], 0) + q
             if p.get("max_per_ordine") and per_prod[p["id"]] > p["max_per_ordine"]:
                 raise HTTPException(status_code=422, detail=f"«{p['nome']}»: puoi acquistarne al massimo {p['max_per_ordine']} per ordine")
-            if PAY != "simulazione" and price_of(p, v) > 0:
+            if (await pay_of(x["org_id"]) if pay_of else PAY) != "simulazione" and price_of(p, v) > 0:
                 raise HTTPException(status_code=409, detail="Gli acquisti a pagamento non sono ancora disponibili per questo evento")
             add(p, v, q, idx, False)
         return lines, need, caps, labels
