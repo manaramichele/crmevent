@@ -1,0 +1,33 @@
+{
+  "summary": "Iteration 249 — URL-structure verification across backend, UI and public pages for the Demo org (bolognarunningevents). All public links now respect the hierarchical /{org}/{event}[/iscrizioni] pattern. BACKEND: tests/race_org_urls.py 28/28 PASS, tests/race_urls.py 37/37 PASS, tests/race_admin.py 36/36 PASS (total 101/101). FRONTEND (read-only on Demo): Event Race dashboard, Eventi list, Pubblicazione tab, three-dots menu (Visualizza sito / Copia link), previews (Org / Evento / Iscrizioni × Desktop/Tablet/Smartphone + 'Apri in una scheda'), Event Web dashboard, cross-module navigation, and every public page (/bolognarunningevents, /bolognacityrun, /summer-run, /half-marathon, /christmas-run, /christmas-run-2026, /bolognacityrun/iscrizioni) — zero bare /iscrizioni/{slug} or bare /{event-slug} anchors found. Legacy redirects behave correctly: /iscrizioni/bologna-city-run-2027 → /bolognarunningevents/bolognacityrun/iscrizioni, /demo → /bolognarunningevents, /demo/bolognacityrun → /bolognarunningevents/bolognacityrun, /iscrizioni/xyz-nonexistent shows 'Questa pagina di iscrizione non esiste o non è più disponibile' (no crash). Copia link clipboard content = https://…/bolognarunningevents/bolognacityrun. Pubblicazione input shows the hierarchical URL; QR code rendered as <svg> (not <img>, which is why img-based count returned 0, but visually confirmed in screenshot). canonical/og:url of public org and event pages point to the hierarchical URL.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Registration page /bolognarunningevents/bolognacityrun/iscrizioni", "issues": ["canonical and og:url still default to https://crmevent.it/ instead of the hierarchical page URL. Briefing only required canonical correctness on org and event pages (both OK), so this is reported as a minor consistency gap, not a blocker."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/race_org_urls.py",
+    "/app/backend/tests/race_urls.py",
+    "/app/backend/tests/race_admin.py",
+    "/app/test_reports/pytest/iter249.xml"
+  ],
+  "action_items": [
+    "Optional: set canonical / og:url on the public registration page (PublicRace.jsx) to the hierarchical /{org}/{event}/iscrizioni URL for parity with /{org} and /{org}/{event}."
+  ],
+  "critical_code_review_comments": [
+    "backend/race_routes.py:26 keeps the legacy /iscrizioni/{slug} only as a last-resort fallback when an org has no slug yet; race_site.ensure_org_slug now auto-assigns one, so this branch should never be hit in practice — verified in run (no bare /iscrizioni/ anchor emitted for Demo).",
+    "frontend/src/App.js keeps /iscrizioni/:slug and /iscrizioni/ordine/:token legacy routes correctly: ambiguous slug → not-found page, unique slug → 301-style redirect to hierarchical path (verified).",
+    "frontend/src/lib/race.js orderPath builds /iscrizioni/ordine/{token} only when links.path_evento is missing (host context) — acceptable fallback.",
+    "No remaining hard-coded org slug found in src/pages/race, src/pages/web, src/components/race, src/lib/race.js; all public links come from backend 'links' field in GET /api/race/events rows and race.py _links()."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (101/101 across 3 pytest-style suites)", "frontend": "100% on URL structure, 0 bad anchors across 7+ public pages and all admin flows"},
+  "test_credentials": "demo.crmevent@gmail.com / DemoCrm#2026pv (Demo org admin). Backend scripts use hosptest.admin@example.com / HospTest2026! fixture accounts.",
+  "seed_data_creation": "NONE. Read-only on Demo org; no POST/PUT/DELETE on Demo data. Backend scripts create and clean up their own TEST data under org_hosptest / org_hosptest2.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All 4 fixes (ensure_org_slug auto-assign, /iscrizioni/{slug} ambiguity handling, 'links' field in GET /api/race/events, no browser-side URL build) are verified end-to-end. Only cosmetic follow-up is PublicRace canonical/og:url defaulting to https://crmevent.it/. Previews on the Pubblicazione tab render each in its own iframe with the correct hierarchical URL + ?anteprima=token and offer Desktop/Tablet/Smartphone switches plus 'Apri in una scheda'."
+}
