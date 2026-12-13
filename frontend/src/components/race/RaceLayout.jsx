@@ -1,13 +1,11 @@
 import { NavLink, useNavigate } from "react-router-dom";
-import { LayoutDashboard, CalendarDays, Users, Settings, ArrowLeftRight, Sparkles, LogOut, Flag, Contact, ExternalLink, Globe, Handshake, PanelsTopLeft } from "lucide-react";
+import { LayoutDashboard, CalendarDays, Settings, ArrowLeftRight, Sparkles, LogOut, Flag, ExternalLink, Globe, Handshake, PanelsTopLeft } from "lucide-react";
 import { rp, wp } from "@/lib/race";
 import { useAuth } from "@/context/AuthContext";
 
 const nav = (st) => [
   { to: rp("", st), label: "Dashboard", icon: LayoutDashboard, end: true, id: "dashboard" },
   { to: rp("eventi", st), label: "Eventi", icon: CalendarDays, id: "eventi" },
-  { to: rp("iscritti", st), label: "Iscrizioni", icon: Users, id: "iscritti" },
-  { to: rp("partecipanti", st), label: "Partecipanti", icon: Contact, id: "partecipanti" },
   { to: rp("impostazioni", st), label: "Impostazioni", icon: Settings, id: "impostazioni" },
 ];
 

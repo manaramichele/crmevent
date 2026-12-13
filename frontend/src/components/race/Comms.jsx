@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Send, Eye, FlaskConical, Clock, Download, RefreshCcw, ChevronDown, Search, ShieldCheck, Ban } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Send, Eye, FlaskConical, Clock, Download, RefreshCcw, ChevronDown, Search, ShieldCheck, Ban, ArrowLeft } from "lucide-react";
 import api, { formatApiError } from "@/lib/api";
+import { rp } from "@/lib/race";
 import { Card, Btn, Field, Toggle, inputCls } from "@/components/race/ui";
 
 const err = (e) => toast.error(formatApiError(e.response?.data?.detail));
@@ -108,8 +110,9 @@ export function CommsPanel({ race }) {
     </div>);
 }
 
-export function RaceContacts() {
-  const [f, setF] = useState({ q: "", race_id: "", consenso: "", page: 1 }); const [d, setD] = useState(null); const [busy, setBusy] = useState(false);
+export function RaceContacts({ raceId = "" }) {
+  const navigate = useNavigate();
+  const [f, setF] = useState({ q: "", race_id: raceId, consenso: "", page: 1 }); const [d, setD] = useState(null); const [busy, setBusy] = useState(false);
   const load = useCallback(() => api.get("/race/contacts", { params: f }).then(({ data }) => setD(data)).catch(err), [f]);
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
   const set = (k, v) => setF((p) => ({ ...p, [k]: v, page: k === "page" ? v : 1 }));
@@ -119,12 +122,13 @@ export function RaceContacts() {
   const pages = d ? Math.max(1, Math.ceil(d.totale / d.per_page)) : 1;
   return (
     <div data-testid="race-contacts-page">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-3"><div><h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Partecipanti</h1><p className="mt-1 text-sm text-slate-500">Tutte le persone che si sono iscritte ai tuoi eventi, una sola volta ciascuna.</p></div>
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">{raceId ? <p className="text-sm text-slate-500">Le persone iscritte a questo evento. <button type="button" onClick={() => navigate(rp("partecipanti"))} className="font-semibold text-slate-700 underline" data-testid="contacts-all-link">Apri l'anagrafica di tutti gli eventi</button></p>
+        : <div><button type="button" onClick={() => navigate(rp(""))} className="mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-900" data-testid="contacts-back"><ArrowLeft className="h-4 w-4" />Dashboard</button><h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Partecipanti</h1><p className="mt-1 text-sm text-slate-500">Tutte le persone che si sono iscritte ai tuoi eventi, una sola volta ciascuna.</p></div>}
         <div className="flex gap-2"><Btn variant="ghost" disabled={busy} onClick={rebuild} data-testid="contacts-rebuild"><RefreshCcw className="h-4 w-4" />Aggiorna</Btn><Btn variant="ghost" onClick={exp} data-testid="contacts-export"><Download className="h-4 w-4" />Esporta</Btn></div></div>
       {d && <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3">{[["Persone", d.riepilogo.tutti, "contacts-kpi-tutti"], ["Con consenso alle promozioni", d.riepilogo.con_consenso, "contacts-kpi-consenso"], ["Da allineare", d.riepilogo.da_sincronizzare, "contacts-kpi-sync"]].map(([l, v, t]) => <div key={t} className="rounded-xl border border-slate-200 bg-white p-4" data-testid={t}><div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{l}</div><div className="mt-1 font-display text-2xl font-extrabold text-slate-900">{v}</div></div>)}</div>}
       <div className="mb-3 flex flex-wrap gap-2">
         <div className="relative w-full sm:w-72"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input className={`${inputCls} pl-9`} placeholder="Cerca per nome o email" value={f.q} onChange={(e) => set("q", e.target.value)} data-testid="contacts-search" /></div>
-        <select className={`${inputCls} w-full sm:w-60`} value={f.race_id} onChange={(e) => set("race_id", e.target.value)} aria-label="Evento" data-testid="contacts-event"><option value="">Tutti gli eventi</option>{(d?.eventi || []).map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}</select>
+        {!raceId && <select className={`${inputCls} w-full sm:w-60`} value={f.race_id} onChange={(e) => set("race_id", e.target.value)} aria-label="Evento" data-testid="contacts-event"><option value="">Tutti gli eventi</option>{(d?.eventi || []).map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}</select>}
         <select className={`${inputCls} w-full sm:w-56`} value={f.consenso} onChange={(e) => set("consenso", e.target.value)} aria-label="Consenso" data-testid="contacts-consent"><option value="">Con e senza consenso</option><option value="si">Con consenso</option><option value="no">Senza consenso</option></select>
       </div>
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white"><table className="w-full min-w-[640px] text-left text-sm" data-testid="contacts-table">

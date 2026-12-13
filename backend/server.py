@@ -5387,6 +5387,30 @@ class SeedDemoIn(BaseModel):
     wipe: bool = False
 
 
+class DemoRealignIn(BaseModel):
+    conferma: str = ""
+
+
+@api.get("/platform/organizations/{org_id}/demo-realign")
+async def platform_demo_realign_preview(org_id: str, admin: dict = Depends(require_superadmin)):
+    import demo_refresh
+    D = demo_refresh.build(db, _public_file_url)
+    org = await D["org_or_403"](org_id)
+    return {"org": org, "eventi": await D["plan"](org_id)}
+
+
+@api.post("/platform/organizations/{org_id}/demo-realign")
+async def platform_demo_realign(org_id: str, body: DemoRealignIn, admin: dict = Depends(require_superadmin)):
+    import demo_refresh
+    D = demo_refresh.build(db, _public_file_url)
+    org = await D["org_or_403"](org_id)
+    if body.conferma.strip() != org.get("nome"):
+        raise HTTPException(status_code=400, detail="Per confermare scrivi il nome dell'organizzazione Demo")
+    res = await D["apply"](org_id)
+    await record_audit(admin, "demo_realigned", org_id=org_id, org_name=org.get("nome"), detail=f"Riallineamento date Demo · {res['record_spostati']} record collegati spostati")
+    return res
+
+
 @api.post("/platform/organizations/{org_id}/seed-demo")
 async def platform_seed_demo(org_id: str, body: SeedDemoIn, admin: dict = Depends(require_superadmin)):
     org = await _org_or_404(org_id)

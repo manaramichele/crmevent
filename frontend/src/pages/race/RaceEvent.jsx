@@ -1,9 +1,9 @@
-import { CommsPanel } from "@/components/race/Comms";
+import { CommsPanel, RaceContacts } from "@/components/race/Comms";
 import { DangerZone } from "@/components/race/EventAdmin";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { Copy, ArrowLeft, ArrowRight, Check, CalendarDays, MapPin, ExternalLink, AlertTriangle, SlidersHorizontal } from "lucide-react";
+import { Copy, ArrowLeft, ArrowRight, CalendarDays, MapPin, ExternalLink, AlertTriangle, SlidersHorizontal } from "lucide-react";
 import api, { formatApiError } from "@/lib/api";
 import { useRaceEvent, longDate, eur, rp, wp, useStatus } from "@/lib/race";
 import { Btn, Card, Pill, Meter, SaveState, DemoTag, Toggle } from "@/components/race/ui";
@@ -16,7 +16,6 @@ import { SponsorPanel } from "@/components/race/Sponsors";
 import { PreviewButtons } from "@/components/race/Preview";
 import { Globe } from "lucide-react";
 
-const STEPS = ["Evento", "Iscrizioni", "Modulo", "Pagamenti", "Pubblica"];
 
 function ModeSwitch({ race, patch }) {
   const adv = race.mode === "avanzata";
@@ -39,7 +38,7 @@ function Shell({ ctx, children, right }) {
   const duplicate = async () => {
     setDup(true);
     const prodotti = (race.prodotti_catalogo || []).length > 0 && window.confirm("Vuoi copiare anche il catalogo di prodotti e servizi?\n\nOK = copia anche i prodotti · Annulla = duplica senza prodotti.\nOrdini, vendite e consegne non vengono mai copiati.");
-    try { const { data } = await api.post(`/race/events/${race.id}/duplicate`, null, { params: { prodotti, sponsor: window.confirm("Nuova edizione: vuoi copiare anche gli sponsor dell'evento?\n\nOK = copia (resteranno nascosti finché non li verifichi) · Annulla = non copiare.\nIscritti, ordini, pettorali e vendite non vengono mai copiati.") } }); toast.success("Evento duplicato: controlla date e quote prima di pubblicare"); navigate(`/race/eventi/${data.id}/guida`); }
+    try { const { data } = await api.post(`/race/events/${race.id}/duplicate`, null, { params: { prodotti, sponsor: window.confirm("Nuova edizione: vuoi copiare anche gli sponsor dell'evento?\n\nOK = copia (resteranno nascosti finché non li verifichi) · Annulla = non copiare.\nIscritti, ordini, pettorali e vendite non vengono mai copiati.") } }); toast.success("Evento duplicato: controlla date e quote prima di pubblicare"); navigate(rp(`eventi/${data.id}`)); }
     catch (e) { toast.error(formatApiError(e.response?.data?.detail)); }
     setDup(false);
   };
@@ -55,44 +54,6 @@ function Shell({ ctx, children, right }) {
       </div>
       {children}
     </div>
-  );
-}
-
-export function RaceWizard() {
-  const { id } = useParams();
-  const navigate = useNavigate();
-  const ctx = useRaceEvent(id);
-  const [step, setStep] = useState(0);
-  const { race, patch } = ctx;
-  if (!race) return <div className="h-64 animate-pulse rounded-2xl bg-slate-100" data-testid="race-loading" />;
-  const go = async (n) => { if (await ctx.flush()) { setStep(n); window.scrollTo(0, 0); } };
-  return (
-    <Shell ctx={ctx} right={<button onClick={() => navigate(rp(`eventi/${id}`))} className="text-sm font-semibold text-slate-500 hover:text-slate-900" data-testid="race-wizard-exit">Esci dalla guida</button>}>
-      <ol className="mb-6 flex items-center gap-1 sm:gap-2" aria-label="Passaggi" data-testid="race-steps">
-        {STEPS.map((s, i) => (
-          <li key={s} className="flex flex-1 items-center gap-1 sm:gap-2">
-            <button type="button" onClick={() => go(i)} aria-current={i === step ? "step" : undefined} data-testid={`race-step-${i}`}
-              className={`flex w-full items-center gap-2 rounded-xl border px-2 py-2 text-left text-xs font-semibold transition-colors sm:px-3 sm:text-sm ${i === step ? "border-[#ff5a3c] bg-[#ff5a3c]/5 text-slate-900" : i < step ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-white text-slate-500"}`}>
-              <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold ${i === step ? "bg-[#ff5a3c] text-white" : i < step ? "bg-emerald-500 text-white" : "bg-slate-200 text-slate-600"}`}>{i < step ? <Check className="h-3.5 w-3.5" /> : i + 1}</span>
-              <span className="hidden truncate sm:inline">{s}</span>
-            </button>
-          </li>
-        ))}
-      </ol>
-      <p className="mb-3 text-sm font-semibold text-slate-500 sm:hidden">Passaggio {step + 1} di 5 · {STEPS[step]}</p>
-      <div className="space-y-5">
-        {step === 0 && <EventInfo race={race} patch={patch} />}
-        {step === 1 && <><CoursesEditor race={race} patch={patch} /><PricesEditor race={race} patch={patch} /><EnrollSettings race={race} patch={patch} /></>}
-        {step === 2 && <FormBuilder race={race} patch={patch} />}
-        {step === 3 && <PaymentsInfo race={race} patch={patch} />}
-        {step === 4 && <PublishPanel race={race} setRace={ctx.setRace} flush={ctx.flush} />}
-      </div>
-      <div className="mt-6 flex items-center justify-between">
-        <Btn variant="ghost" onClick={() => go(step - 1)} disabled={step === 0} data-testid="race-wizard-prev"><ArrowLeft className="h-4 w-4" />Indietro</Btn>
-        {step < 4 ? <Btn onClick={() => go(step + 1)} data-testid="race-wizard-next">Avanti<ArrowRight className="h-4 w-4" /></Btn>
-          : <Btn variant="dark" onClick={() => navigate(rp(`eventi/${id}`))} data-testid="race-wizard-done">Vai all'evento<ArrowRight className="h-4 w-4" /></Btn>}
-      </div>
-    </Shell>
   );
 }
 
@@ -113,7 +74,7 @@ export default function RaceEvent() {
   useEffect(() => { api.get("/race/events").then(({ data }) => setEvents(data)).catch(() => {}); }, []);
   const { race, patch } = ctx;
   if (!race) return <div className="h-64 animate-pulse rounded-2xl bg-slate-100" data-testid="race-loading" />;
-  const setTab = async (t) => { if (t === "partecipanti") { if (await ctx.flush()) navigate(rp("partecipanti")); return; } if (await ctx.flush()) { if (t === "panoramica" || t === "iscrizioni") ctx.reload(); setSp(t === "panoramica" ? {} : { tab: t }, { replace: true }); } };
+  const setTab = async (t) => { if (await ctx.flush()) { if (t === "panoramica" || t === "iscrizioni") ctx.reload(); setSp(t === "panoramica" ? {} : { tab: t }); } };
   const d = race.disponibilita || {};
   return (
     <Shell ctx={ctx} right={events.length > 1 && (
@@ -127,7 +88,7 @@ export default function RaceEvent() {
       </div>
       <div className="space-y-5">
         {tab === "panoramica" && <>
-          {race.stato === "bozza" && <Card testid="race-draft-banner"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="font-display text-lg font-bold text-slate-900">Le iscrizioni non sono ancora pubblicate</p><p className="text-sm text-slate-500">Puoi completare i dati dalle sezioni qui sopra oppure, se preferisci, riprendere la configurazione guidata: i dati sono gli stessi.</p></div><span className="flex flex-wrap gap-2"><Btn variant="ghost" onClick={() => navigate(rp(`eventi/${id}/guida`))} data-testid="race-resume-wizard">Riprendi la configurazione guidata<ArrowRight className="h-4 w-4" /></Btn><Btn onClick={() => setTab("pubblicazione")} data-testid="race-go-publish">Vai alla pubblicazione</Btn></span></div></Card>}
+          {race.stato === "bozza" && <Card testid="race-draft-banner"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="font-display text-lg font-bold text-slate-900">Le iscrizioni non sono ancora pubblicate</p><p className="text-sm text-slate-500">Completa i dati dalle sezioni qui sopra: quando sei pronto, pubblica le iscrizioni.</p></div><Btn onClick={() => setTab("pubblicazione")} data-testid="race-go-publish">Vai alla pubblicazione<ArrowRight className="h-4 w-4" /></Btn></div></Card>}
           <div className="grid gap-5 lg:grid-cols-3">
             <Card title="Iscritti" className="lg:col-span-2" testid="race-overview-counts">
               <Meter used={d.occupati || 0} max={d.max} testid="race-overview-meter" />
@@ -147,6 +108,7 @@ export default function RaceEvent() {
           <Card title="Anteprime" subtitle="Guarda il risultato prima di pubblicare: l'anteprima usa i dati salvati e non permette iscrizioni." testid="race-previews"><PreviewButtons links={race.links} token={race.preview_token} beforeOpen={ctx.flush} /></Card>
         </>}
         {tab === "iscrizioni" && <RegistrationsTable key={sp.get("stato") || "all"} raceId={id} percorsi={race.percorsi} initialStato={sp.get("stato") || ""} />}
+        {tab === "partecipanti" && <RaceContacts raceId={id} />}
         {tab === "sponsor" && <SponsorPanel eventId={race.event_id} show={webOn ? "tutti" : "race"} />}
         {tab === "pettorali" && <BibsPanel race={race} />}
         {tab === "comunicazioni" && <CommsPanel race={race} />}
