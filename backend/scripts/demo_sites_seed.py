@@ -228,6 +228,11 @@ def main():
     bcr = crm.get('Bologna City Run 2027') and rc.get(crm['Bologna City Run 2027']['id']); nreg = db.race_registrations.count_documents({'org_id': ORG, 'race_id': bcr['id']}) if bcr else 0
     print('\nPARTECIPANTI DIMOSTRATIVI\n  ' + ('non richiesti (--senza-partecipanti)' if A.senza_partecipanti else f'già presenti {nreg} iscrizioni a Bologna City Run: nessuna aggiunta' if nreg else '24 ordini fittizi (@example.com) su 3 distanze: pagati, in attesa, pagamento non riuscito · nessuna email, pagamento solo di prova'))
     print(f"  iscrizioni già presenti nella Demo: {db.race_registrations.count_documents({'org_id': ORG})} · conservate")
+    beid = (crm.get('Bologna City Run 2027') or {}).get('id')
+    print('\nEVENT PLANNER ED EVENT MAP (solo Bologna City Run 2027)')
+    print(f"  attivazioni presenti: {sorted(x['product'] for x in db.addon_activations.find({'org_id': ORG, 'event_id': beid})) or 'nessuna'} -> planner ed eventmap attivi (inclusi, nessun acquisto)")
+    print(f"  planimetrie dell'evento: {db.planner_projects.count_documents({'org_id': ORG, 'evento_id': beid})} presenti e conservate · «Piazza Maggiore · Expo, partenza e arrivo» creata solo se assente")
+    print(f"  gare Event Map: {db.eventmap_races.count_documents({'org_id': ORG, 'event_id': beid})} presenti e conservate · aggiunte solo quelle delle tracce GPX non ancora usate · nessun video generato")
     acc = db.users.find_one({'email': A.account.lower()}, {'_id': 0, 'user_id': 1, 'org_id': 1, 'role': 1}); linked = False; others = {}
     print(f"\nACCOUNT DI ACCESSO ALLA DEMO ({A.account})")
     if not acc:
@@ -275,10 +280,12 @@ def main():
         'descrizione': 'Bologna Running Events è un\'organizzazione sportiva dimostrativa dedicata alla promozione del running e alla realizzazione di manifestazioni sportive.',
         'chi_siamo': 'Organizziamo eventi pensati per coinvolgere atleti, appassionati, famiglie e territorio, valorizzando lo sport come occasione di incontro e partecipazione.\n\nLo staff organizzativo\nLuca Bianchi · Direzione evento\nGiulia Ferrari · Area arrivo e premiazioni\nMarco Colombo · Percorsi e sicurezza\nChiara Greco · Segreteria e iscrizioni\nMatteo Bruno · Logistica e allestimenti\nSara Ricci · Ristori e volontari\n\nAccanto a loro lavorano oltre duecento volontari.',
         'news': [{'data': d_, 'titolo': t, 'testo': x, 'immagine_url': newsimg[i]} for i, (d_, t, x) in enumerate(NEWS)], 'galleria': gal}}))
-    cos = {c['nome']: c['id'] for c in ok(S.get(API + '/sponsor-hub/companies'))}
+    _cl = ok(S.get(API + '/sponsor-hub/companies')); cos = {c['nome']: c['id'] for c in _cl}; full = {c['nome']: c for c in _cl}
     def company(i, n, descr, col):
         if n not in cos:
-            cos[n] = ok(S.post(API + '/sponsor-hub/companies', json={'nome': n, 'descrizione': descr + ' (azienda dimostrativa)', 'logo_url': asset(f'sp_{n}', lambda: brand(n, col, i)), 'sito_web': 'https://www.example.com', 'email': 'marketing@example.com'}))['id']
+            cos[n] = ok(S.post(API + '/sponsor-hub/companies', json={'nome': n, 'descrizione': descr + ' (azienda dimostrativa)', 'logo_url': asset(f'sp_{n}', lambda: brand(n, col, i)), 'sito_web': 'https://www.example.com', 'email': f'marketing@{fname(n).lower().replace("_", "")}.example.com'}))['id']
+        elif (full.get(n) or {}).get('email') == 'marketing@example.com':  # email distinta per ogni azienda dimostrativa
+            c = full[n]; ok(S.put(f"{API}/sponsor-hub/companies/{c['id']}", json={**{f: c.get(f) for f in ('nome', 'nome_commerciale', 'logo_url', 'sito_web', 'descrizione', 'telefono', 'partita_iva', 'note') if c.get(f)}, 'email': f'marketing@{fname(n).lower().replace("_", "")}.example.com'}))
         return cos[n]
     for i, (n, descr, cat) in enumerate(ORG_SP):
         S.post(API + '/sponsor-hub/links', json={'company_id': company(i, n, descr, PAL[i % 6][1]), 'scope': 'org', 'categoria': cat, 'pubblicato': True, 'verificato': True, 'canali': CH, 'ordine': i})
@@ -355,6 +362,35 @@ def main():
             if r.status_code == 200 and r.json().get('da_pagare') and i % 6:  # 1 ordine su 6 resta in attesa di pagamento; 1 su 12 con pagamento non riuscito
                 requests.post(f'{API}/public/race/orders/{r.json()["token"]}/simulate', json={'esito': 'fallito' if i % 12 == 5 else 'riuscito'})
             elif r.status_code != 200: print('ordine non creato', r.status_code, r.text[:200])
+    # ---------- Event Planner ed Event Map: attivazione su Bologna City Run e contenuti dimostrativi
+    for prod in ('planner', 'eventmap'):
+        st = next((e for e in ok(S.get(f'{API}/addons/{prod}'))['events'] if e['id'] == EID), {})
+        if not st.get('active'): ok(S.post(f'{API}/addons/{prod}/events/{EID}/activate'))
+    PN = 'Piazza Maggiore · Expo, partenza e arrivo'
+    if not any(p_['nome'] == PN for p_ in ok(S.get(f'{API}/planner/events/{EID}/projects'))['projects']):
+        pr = ok(S.post(f'{API}/planner/events/{EID}/projects', json={'nome': PN})); lay = {l['nome']: l['id'] for l in pr['layers']}; LON, LAT = 11.3431, 44.4938; k = [0]
+        def at(dx, dy): return [round(LON + dx / 78800, 6), round(LAT + dy / 111200, 6)]  # metri -> gradi alla latitudine di Bologna
+        def P(layer, **kw): k[0] += 1; return {'id': f'bcr{k[0]}', 'quantita': 1, 'layer_id': lay[layer], **kw}
+        def box(dx, dy, w, l, rot, layer, nome, col, cat, q=1): return {'type': 'Feature', 'geometry': None, 'properties': P(layer, tipo='box', center=at(dx, dy), larghezza=w, lunghezza=l, rotazione=rot, nome=nome, colore=col, categoria=cat, quantita=q)}
+        def pt(dx, dy, layer, nome, col, cat): return {'type': 'Feature', 'geometry': {'type': 'Point', 'coordinates': at(dx, dy)}, 'properties': P(layer, tipo='point', nome=nome, colore=col, categoria=cat)}
+        def line(pts, layer, nome, col, cat, **kw): return {'type': 'Feature', 'geometry': {'type': 'LineString', 'coordinates': [at(*q_) for q_ in pts]}, 'properties': P(layer, tipo='line', nome=nome, colore=col, categoria=cat, **kw)}
+        def poly(pts, layer, nome, col, cat): return {'type': 'Feature', 'geometry': {'type': 'Polygon', 'coordinates': [[at(*q_) for q_ in pts + pts[:1]]]}, 'properties': P(layer, tipo='polygon', nome=nome, colore=col, categoria=cat)}
+        F = [poly([(-55, -45), (55, -45), (55, 45), (-55, 45)], 'Aree operative', 'Expo Village', '#0F766E', 'Aree operative'),
+             poly([(-55, 50), (-15, 50), (-15, 80), (-55, 80)], 'Aree operative', 'Area deposito borse', '#0F766E', 'Aree operative'),
+             line([(-140, -60), (-70, -60), (70, -60), (140, -60)], 'Percorsi', 'Rettilineo di partenza e arrivo', '#E11D48', 'Percorsi', spessore=4),
+             box(0, -60, 12, 1, 90, 'Partenza e arrivo', 'Arco partenza/arrivo 12 m', '#E11D48', 'Strutture'),
+             line([(-70, -52), (70, -52)], 'Sicurezza', 'Transenne lato pubblico', '#DC2626', 'Sicurezza', spessore=2), line([(-70, -68), (70, -68)], 'Sicurezza', 'Transenne lato portico', '#DC2626', 'Sicurezza', spessore=2),
+             box(-35, 30, 10, 20, 0, 'Strutture', 'Tensostruttura ritiro pettorali', '#0F766E', 'Strutture'), box(-5, 32, 6, 3, 0, 'Strutture', 'Gazebo segreteria', '#0ABAB5', 'Strutture'),
+             box(-35, 65, 6, 3, 0, 'Strutture', 'Gazebo deposito borse', '#0ABAB5', 'Strutture', 3), box(35, 25, 8, 6, 0, 'Strutture', 'Palco premiazioni', '#7C3AED', 'Strutture'),
+             box(-48, -10, 1.2, 1.2, 0, 'Strutture', 'Bagni chimici', '#2563EB', 'Servizi', 8), box(-48, -22, 1.6, 1.6, 0, 'Strutture', 'Bagno accessibile', '#1D4ED8', 'Servizi', 2),
+             box(60, -40, 6, 2.5, 0, 'Sicurezza', 'Ambulanza', '#DC2626', 'Sicurezza'), box(48, -30, 3, 3, 0, 'Sicurezza', 'Gazebo assistenza medica', '#DC2626', 'Sicurezza'),
+             box(20, -35, 6, 3, 0, 'Ristori', 'Ristoro finale', '#F59E0B', 'Ristori', 2), pt(95, -60, 'Ristori', 'Punto acqua dopo il traguardo', '#F59E0B', 'Ristori'),
+             pt(-120, -60, 'Staff e volontari', 'Volontari griglie di partenza', '#16A34A', 'Staff e volontari'), pt(110, -52, 'Staff e volontari', 'Volontari consegna medaglie', '#16A34A', 'Staff e volontari'),
+             pt(-70, 0, 'Viabilità', 'Varco di accesso fornitori', '#64748B', 'Viabilità'), pt(0, 48, 'Viabilità', 'Info point', '#64748B', 'Viabilità')]
+        F += [box(-20 + i * 9, -8, 3, 3, 0, 'Sponsor', f'Stand {n}', '#9333EA', 'Sponsor') for i, (n, *_r) in enumerate(EV_SP)]
+        ok(S.put(f"{API}/planner/projects/{pr['id']}/content", json={'version': pr['version'], 'features': F, 'layers': pr['layers']}))
+        S.patch(f"{API}/planner/projects/{pr['id']}", json={'center': [LON, LAT], 'zoom': 17.6})
+    ok(S.post(f'{API}/eventmap/events/{EID}/races/from-tracks'))  # crea solo le gare delle tracce non ancora usate
     fin = ok(S.get(f'{API}/race/events/{rid}'))
     print('BCR', fin['links'], fin['completamento'], fin.get('conteggi'), '| immagini', db.demo_assets.count_documents({'org_id': ORG}))
 

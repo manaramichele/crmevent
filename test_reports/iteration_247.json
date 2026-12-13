@@ -1,0 +1,46 @@
+{
+  "summary": "Iteration 247 — Demo-account-only walkthrough (demo.crmevent@gmail.com) of CRMEvent sidebar menu per briefing. Login works, /auth/me returns a SINGLE active org 'Demo' (b7f40862230441b9a0bedabefe8dab49, role admin, type test). Dashboard, Azioni rapide, Eventi (9 events incl. Bologna City Run 2027 18/04/2027), Staff/Volontari (34 persone / 21 confirmed), Sponsor & Partner (12 trattative, €42.500 pipeline, €22.500 confermato), Aziende (35, 0 duplicates), Marketplace, Event Web (5 events / 5 published sites / 6 institutional sponsors / 13 event sponsors) and Event Race (228 conf / 8 attesa / 5 events including BCR 2027 23/3000) all render populated and professional. TWO sections are NOT populated for the Demo org: Event Planner and Event Map — both list all 9 events as 'Non attivo' with 'Attiva (incluso)' buttons and KPI 'Planimetrie Create 0 · Progetti 0' / 'Video 0 attivi', even though gantt/pipeline/tasks exist in CRM. Ospitalità & Pasti opens on the wrong default event (Bologna Christmas Run 2027) which is empty; API has hospitality data for Bologna City Run 2027 (47KB) but the UI default makes it look empty. Cosmetic: 'Encountered two children with the same key' React warnings on Dashboard activity list (keys like 'Allestimento2026-12-18', 'Allestimento2261' — collision across events). Many Aziende share the generic placeholder email 'marketing@example.com' (Assicura Più, AutoPorta, Banca dei Portici, ChronoPasso, EnerVia, …) — would look unprofessional in a commercial video.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/auth/me", "issue": "OK — single org {Demo, admin_org, active}. No duplicate org entries. Suspension of old 'Demo CRMEvent (Preview Test)' membership confirmed (not returned in organizations array)."},
+      {"endpoint": "/api/dashboard", "issue": "staff.staff_totale=21 and volontari_totali=21, but Dashboard widget renders '16 Staff / 18 Volontari' (likely only confirmed-and-event-assigned). Not wrong, just a UX mismatch with the backend counter."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "EventPlanner page (/event-planner)", "issue": "All 9 events listed as 'Non attivo' with 'Attiva (incluso)' CTA; KPI 'Planimetrie Create 0 · Progetti 0 · Attivazioni extra 0'. For a commercial demo the Bologna City Run 2027 project must be pre-activated with a planimetria/progetto so the page shows real content (pipeline/tasks/gantt exist in CRM but this standalone page is empty).", "selector": "a[data-testid='sidebar-link-event-planner']", "priority": "HIGH"},
+      {"component": "EventMap page (/event-map)", "issue": "Same situation: all 9 events 'Non attivo', 'Video 0'. No GPX/track rendered on this entry page. For the commercial video, Bologna City Run 2027 should be pre-activated with its 3 courses GPX so the map is visible without an extra click.", "selector": "a[data-testid='sidebar-link-event-map']", "priority": "HIGH"},
+      {"component": "Ospitalità & Pasti (/ospitalita)", "issue": "Default event in header-selector is 'Bologna Christmas Run 202…' which shows 'Nessuna persona collegata a questo evento'. Bologna City Run 2027 has hospitality data (API /api/events/demo_evt_bcr/hospitality = 47 KB) but user has to change the event dropdown. Suggest defaulting to the active event (Bologna City Run 2027) or at least the first event with assignments.", "selector": "page=/ospitalita, event-selector button", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Dashboard (/app)", "issues": ["React console flood: 'Encountered two children with the same key' for keys 'Allestimento2026-12-18' and 'Allestimento2261' (repeated dozens of times). Cronoprogramma/attività list is using a non-unique key (phase name + date instead of event_id+phase_id). Cosmetic, no visible breakage."]},
+      {"screen": "Aziende (/aziende)", "issues": ["Many companies share the identical placeholder email 'marketing@example.com' (Assicura Più, AutoPorta, Banca dei Portici, ChronoPasso, EnerVia, Frutta Viva, Idra Sport Drink, …). Looks unprofessional in a commercial tutorial; replace with per-company example domains or leave empty."]},
+      {"screen": "Login page cookie banner", "issues": ["Cookie banner accepts 'Reject' click but English label 'Reject' appears alongside Italian UI."]}
+    ]
+  },
+  "test_report_links": ["/app/test_reports/demo_screenshots/"],
+  "action_items": [
+    "Pre-activate Event Planner for Bologna City Run 2027 in the Demo org (create at least one project/planimetria) so /event-planner shows populated KPI and the event is clickable into a layout.",
+    "Pre-activate Event Map for Bologna City Run 2027 in the Demo org (upload the 3 GPX tracks already in Event Race) so /event-map shows a rendered course and a generated video.",
+    "Change /ospitalita default event to Bologna City Run 2027 (or first event with assignments) for the Demo org so the page lands on data.",
+    "Fix duplicate React key in Dashboard cronoprogramma/attività list (use event_id+phase_id instead of phase-name+date) to silence the console warning stream.",
+    "Replace the shared 'marketing@example.com' email across many Aziende with per-company placeholder emails (or empty) so the companies grid does not look mass-imported in the commercial video."
+  ],
+  "critical_code_review_comments": [
+    "Auth isolation for demo account is correct: /auth/me returns only the official Demo org b7f40862…; the suspended 'Demo CRMEvent (Preview Test)' membership is correctly filtered out of the organizations array, and active_org_id == org_id == Demo. No multi-org selector dropdown appears in the header for this user (only a group label 'Organizzazione' with the 'Moduli e Attivazioni' link).",
+    "Backend read-only endpoints verified via the demo session: /api/dashboard (populated: 8 active events, 21 staff, 21 volontari, 144 attività, pipeline 42500€), /api/events (9 events, 0 duplicate names), /api/companies (35 companies, 0 duplicate names), /api/race/events (5), /api/race/registrations (~194 KB), /api/marketplace/services (13), /api/eventmap/options, /api/gantt/events/demo_evt_bcr (phases + tasks + stats populated), /api/events/demo_evt_bcr/pipeline/tasks (45 tasks), /api/events/demo_evt_bcr/hospitality (47 KB).",
+    "Integration check OK via API: Bologna City Run 2027 is one CRM event (demo_evt_bcr) linked to one race event (d8cf050c2525); no duplicated event/company records for the Demo org (events list and companies list both unique on name).",
+    "Event Planner and Event Map pages show the 'activation per event' gate for ALL 9 demo events — the module exists, pipeline/tasks exist elsewhere, but the dedicated pages have 0 projects / 0 planimetrie / 0 video so the commercial walkthrough of those two sidebar entries lands on empty-state cards.",
+    "No destructive operation performed: no POST/PUT/PATCH/DELETE issued; no .env or seed script touched; no login as superadmin."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% on executed read-only endpoints (login, /auth/me, /dashboard, /events, /persons, /companies, /race/events, /race/registrations, /marketplace/services, /planner/config, /eventmap/options, /gantt/events/demo_evt_bcr, /events/.../pipeline/tasks, /events/.../hospitality)", "frontend": "Dashboard, Azioni rapide, Eventi, Staff/Volontari, Sponsor&Partner, Aziende, Marketplace, Event Web, Event Race render populated and correct (8/11). Event Planner and Event Map render empty activation gates (not populated). Ospitalità lands on an empty default event."},
+  "test_credentials": "demo.crmevent@gmail.com / DemoCrm#2026pv (admin of org Demo b7f40862…). No other account used.",
+  "seed_data_creation": "NONE. Entire run was READ-ONLY on the Demo org. No records created/edited/deleted; no seed script; no .env change.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Login flow is good; /auth/me returns one org only. Focus for the next run is to confirm that (a) /event-planner for the Demo org shows a populated Bologna City Run 2027 project with a planimetria, (b) /event-map for the Demo org shows the BCR 2027 track rendered and a video, and (c) /ospitalita defaults to BCR 2027. Also re-check the Dashboard React 'duplicate key' warnings are gone. All other sidebar sections are already OK for the commercial video.",
+  "rca of the issue": "Event Planner / Event Map 'empty-state' comes from the per-event activation gate (planner/eventmap flag off for every demo event). Demo seed activates CRM (events, companies, staff, sponsor pipeline, hospitality, race, web) but does not flip the Planner/Map activation flag on Bologna City Run 2027. Ospitalità empty-default comes from the page selecting the first event by id order (Christmas Run 2027) instead of the next-upcoming/active one. Dashboard React key warning comes from building list keys from (phase_name + date) which collide across events — switch to a stable id."
+}
