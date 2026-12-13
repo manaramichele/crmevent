@@ -1,13 +1,16 @@
 """CRMEvent Race — identità digitale dell'organizzatore e siti web degli eventi (crmevent.it/organizzazione/evento)."""
 import re
 import secrets
+import unicodedata
 import uuid
 from datetime import date, datetime, timezone
 from html import escape
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Response
+import os
 import race_routes
+import web_cms
 from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
 
@@ -124,12 +127,32 @@ def build(db, ctx: dict):
             return "Usa da 3 a 50 caratteri: lettere minuscole, numeri e trattini (non all'inizio o alla fine)"
         if name in RESERVED_EVENT:
             return "Questo indirizzo è riservato: scegline un altro"
+        ws = await db.web_sites.find_one({"org_id": org_id, "race_id": None}, {"_id": 0, "id": 1})
+        if ws and await db.web_pages.find_one({"site_id": ws["id"], "slug": name, "eliminata": {"$ne": True}}, {"_id": 1}):
+            return "Questo indirizzo è già usato da una pagina del sito dell'organizzazione"
         if await db.race_events.find_one({"org_id": org_id, "id": {"$ne": rid}, "$or": [{"site_slug": name}, {"slug": name, "site_slug": {"$not": {"$type": "string"}}}]}, {"_id": 1}) or await db.race_slug_history.find_one({"kind": "evento", "org_id": org_id, "old": name, "annullato": {"$ne": True}, "race_id": {"$ne": rid}}, {"_id": 1}):
             return "Hai già un evento con questo indirizzo"
         return None
 
     async def _org(org_id: str) -> dict:
         return await db.organizations.find_one({"id": org_id}, {"_id": 0}) or {}
+
+    async def ensure_org_slug(org_id: str) -> dict:
+        """Ogni collegamento pubblico parte dall'indirizzo dell'organizzazione: se manca viene assegnato dal nome (modificabile poi, con reindirizzamento)."""
+        o = await _org(org_id)
+        if not o or (o.get("sito") or {}).get("slug"):
+            return o
+        base = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", o.get("nome") or "").encode("ascii", "ignore").decode().lower()).strip("-")[:40].strip("-")
+        base = base if len(base) >= 3 else f"org-{o['id'][:6].lower()}"
+        for cand in [base, *(f"{base}-{i}" for i in range(2, 30)), f"{base}-{uuid.uuid4().hex[:6]}"]:
+            if await org_slug_problem(cand, o):
+                continue
+            try:
+                res = await db.organizations.update_one({"id": org_id, "sito.slug": {"$not": {"$type": "string"}}}, {"$set": {"sito.slug": cand, "sito.slug_at": _iso(), "sito.slug_creato_at": _iso(), "sito.slug_auto": True}})
+            except DuplicateKeyError:
+                continue
+            return await _org(org_id)
+        return o
 
     def identity(o: dict) -> dict:
         s = o.get("sito") or {}
@@ -232,7 +255,7 @@ def build(db, ctx: dict):
         return out
 
     async def _view(x: dict) -> dict:
-        o, ev, s = await _org(x["org_id"]), await get_event(x["org_id"], x["event_id"]), x.get("sito") or {}
+        o, ev, s = await ensure_org_slug(x["org_id"]), await get_event(x["org_id"], x["event_id"]), x.get("sito") or {}
         sh = shared(await ctx["public"](x))
         return {"stato": s.get("stato") or "bozza", "sospeso_admin": bool(s.get("sospeso_admin")), "slug": x.get("site_slug") or "", "org_slug": (o.get("sito") or {}).get("slug") or "",
                 "contenuto": (lambda c: {**c, "grafica": own(c["grafica"], sh)})(s.get("bozza") or default_content(x, ev)), "condiviso": sh, "links": race_routes.links(app_url, o, x), "race_id": x["id"], "ha_pubblicato": bool(s.get("pubblicato")), "modificato": bool(s.get("pubblicato")) and s.get("bozza") != s.get("pubblicato"),
@@ -656,4 +679,10 @@ def build(db, ctx: dict):
         await audit(admin, "web_reset", org_id=org_id, org_name=o.get("nome"), detail=f"{info['siti']} siti evento · {info['sponsor_istituzionali']} sponsor istituzionali · indirizzo {'conservato' if info['race_in_uso'] else info['indirizzo'] or '—'}")
         return {"ok": True, "siti": info["siti"], "indirizzo_liberato": info["indirizzo"]}
 
-    return {"router": r, "ensure_indexes": ensure_indexes, "branding": branding}
+    cms = web_cms.build(db, {**ctx, "clean": clean, "public_org": public_org, "public_event": public_event, "backend_url": (os.environ.get("BACKEND_PUBLIC_URL") or app_url).rstrip("/")})
+    r.include_router(cms["router"])
+
+    async def all_indexes():
+        await ensure_indexes()
+        await cms["ensure_indexes"]()
+    return {"router": r, "ensure_indexes": all_indexes, "branding": branding, "ensure_org_slug": ensure_org_slug}

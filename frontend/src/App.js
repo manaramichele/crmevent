@@ -9,6 +9,8 @@ import { WebDashboard, WebOrgSite, WebEvents, WebEventSite, WebSponsors, WebSett
 import { IdentitySetup } from "@/components/race/Site";
 import { raceHost } from "@/lib/raceHost";
 import PublicSite from "@/pages/race/PublicSite";
+import PublicEntry from "@/components/cms/Site";
+import { CmsHome, CmsSiteAdmin, CmsBuilder } from "@/pages/web/Cms";
 import { RaceLayout } from "@/components/race/RaceLayout";
 import RaceHome from "@/pages/race/RaceHome";
 import RaceEvent from "@/pages/race/RaceEvent";
@@ -350,7 +352,7 @@ function Shell() {
         <Route path="/organizzazione/moduli" element={<Protected><Perm s="admin"><OrgHub key="moduli" section="moduli" /></Perm></Protected>} />
         <Route path="/organizzazione/utenti" element={<Protected><Perm s="admin"><OrgHub key="utenti" section="utenti" /></Perm></Protected>} />
         <Route path="/event-web" element={<Protected><span /></Protected>} />
-        <Route path="/:org" element={<PublicSite />} />
+        <Route path="/:org" element={<PublicEntry />} />
         <Route path="/:org/gestione" element={<RaceArea module="index" />} />
         <Route path="/:org/gestione/race" element={<RaceArea><RaceHome /></RaceArea>} />
         <Route path="/:org/gestione/race/eventi" element={<RaceArea><RaceHome onlyEvents /></RaceArea>} />
@@ -361,14 +363,17 @@ function Shell() {
         <Route path="/:org/gestione/race/impostazioni" element={<RaceArea><RaceSettings /></RaceArea>} />
         <Route path="/:org/gestione/race/scopri" element={<RaceArea><RaceDiscover /></RaceArea>} />
         <Route path="/:org/gestione/web" element={<RaceArea module="web"><WebDashboard /></RaceArea>} />
+        <Route path="/:org/gestione/web/cms" element={<RaceArea module="web"><CmsHome /></RaceArea>} />
+        <Route path="/:org/gestione/web/cms/:sid" element={<RaceArea module="web"><CmsSiteAdmin /></RaceArea>} />
+        <Route path="/:org/gestione/web/cms/:sid/pagine/:pid" element={<RaceArea module="web"><CmsBuilder /></RaceArea>} />
         <Route path="/:org/gestione/web/sito" element={<RaceArea module="web"><WebOrgSite /></RaceArea>} />
         <Route path="/:org/gestione/web/eventi" element={<RaceArea module="web"><WebEvents /></RaceArea>} />
         <Route path="/:org/gestione/web/eventi/:id" element={<RaceArea module="web"><WebEventSite /></RaceArea>} />
         <Route path="/:org/gestione/web/sponsor" element={<RaceArea module="web"><WebSponsors /></RaceArea>} />
         <Route path="/:org/gestione/web/impostazioni" element={<RaceArea module="web"><WebSettings /></RaceArea>} />
         {["eventi", "eventi/:id", "eventi/:id/guida", "iscritti", "partecipanti", "impostazioni", "scopri"].map((p) => <Route key={p} path={`/:org/gestione/${p}`} element={<RaceArea module="old" />} />)}
-        <Route path="/:org/:evento" element={<PublicSite />} />
-        <Route path="/:org/:evento/:pagina" element={<PublicSite />} />
+        <Route path="/:org/:evento" element={<PublicEntry />} />
+        <Route path="/:org/:evento/:pagina" element={<PublicEntry />} />
         <Route path="/:org/:evento/iscrizioni/ordine/:token" element={<PublicOrder />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

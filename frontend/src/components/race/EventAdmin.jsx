@@ -10,7 +10,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 const err = (e) => toast.error(formatApiError(e.response?.data?.detail));
 const dt = (s) => (s ? new Date(s).toLocaleDateString("it-IT") : "—");
 const copy = async (text, msg) => { try { await navigator.clipboard.writeText(text); toast.success(msg); } catch { window.prompt("Copia il collegamento:", text); } };
-const siteOf = (e, slug) => (slug && e.site_slug && e.sito_stato === "pubblicato" ? `${window.location.origin}/${slug}/${e.site_slug}` : null);
+const siteOf = (e) => (e.site_slug && e.sito_stato === "pubblicato" && e.links?.evento ? e.links.evento : null); // indirizzo generato dal backend
 
 export const archive = async (id, on, done) => {
   if (on && !window.confirm("Archiviare l'evento? Le iscrizioni vengono chiuse e il sito non è più visibile. Iscritti, ordini e comunicazioni restano conservati e potrai ripristinarlo.")) return;
