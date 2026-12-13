@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Plus, Trash2, ArrowUp, ArrowDown, Building2, Pencil, AlertTriangle } from "lucide-react";
 import api, { formatApiError } from "@/lib/api";
@@ -13,7 +14,7 @@ function CompanyDialog({ company, onClose, onSaved }) {
   const [d, setD] = useState({ ...EMPTY, ...(company || {}) }); const [busy, setBusy] = useState(false);
   const set = (k, v) => setD((o) => ({ ...o, [k]: v }));
   const save = async () => { setBusy(true); try { const { data } = company?.id ? await api.put(`/sponsor-hub/companies/${company.id}`, d) : await api.post("/sponsor-hub/companies", d); onSaved(data); } catch (e) { fail(e); setBusy(false); } };
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label="Azienda" data-testid="sponsor-company-dialog">
       <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-2xl bg-white p-6 sm:rounded-2xl">
         <h2 className="font-display text-xl font-bold text-slate-900">{company?.id ? "Modifica azienda" : "Nuova azienda"}</h2>
@@ -31,7 +32,7 @@ function CompanyDialog({ company, onClose, onSaved }) {
         </div>
         <div className="mt-5 flex justify-end gap-2"><Btn variant="ghost" onClick={onClose}>Annulla</Btn><Btn onClick={save} disabled={busy || !d.nome.trim()} data-testid="sponsor-company-save">Salva azienda</Btn></div>
       </div>
-    </div>);
+    </div>, document.body);
 }
 
 function Row({ k, meta, channels, i, n, upd, move, remove, editCompany }) {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Globe, Search, Trash2, X } from "lucide-react";
 import api, { formatApiError } from "@/lib/api";
@@ -25,7 +26,7 @@ function ResetWebDialog({ org, onClose, onDone }) {
   useEffect(() => { api.get(`/platform/web/orgs/${org.org_id}/reset-info`).then(({ data }) => setInfo(data)).catch((e) => { err(e); onClose(); }); }, [org.org_id]); // eslint-disable-line react-hooks/exhaustive-deps
   const match = info && nome.trim().toLowerCase() === (info.org || "").trim().toLowerCase();
   const run = async () => { setBusy(true); try { await api.post(`/platform/web/orgs/${org.org_id}/reset`, { nome, confermo: ok }); toast.success(`Event Web azzerato per ${info.org}`); onDone(); } catch (e) { err(e); setBusy(false); } };
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label="Reset Event Web" data-testid="web-reset-dialog">
       <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-2xl bg-white p-6 sm:rounded-2xl">
         <div className="flex items-start justify-between gap-3"><h2 className="font-display text-xl font-bold text-slate-900">Reset Event Web · {org.nome}</h2><button type="button" onClick={onClose} aria-label="Chiudi" className="rounded p-1 text-slate-500 hover:bg-slate-100"><X className="h-5 w-5" /></button></div>
@@ -40,7 +41,7 @@ function ResetWebDialog({ org, onClose, onDone }) {
           <label className="mt-3 block text-sm font-semibold text-slate-700">Scrivi il nome dell'organizzazione per confermare: <span className="font-normal text-slate-500">{info.org}</span><input className="mt-1.5 h-11 w-full rounded-lg border border-slate-300 px-3" value={nome} onChange={(e) => setNome(e.target.value)} autoComplete="off" data-testid="web-reset-name" /></label>
           <div className="mt-5 flex justify-end gap-2"><button type="button" onClick={onClose} className="h-11 rounded-xl px-4 text-sm font-semibold text-slate-600 hover:bg-slate-100">Annulla</button><button type="button" disabled={!ok || !match || busy} onClick={run} className="inline-flex h-11 items-center gap-2 rounded-xl bg-red-600 px-4 text-sm font-semibold text-white disabled:opacity-40" data-testid="web-reset-submit"><Trash2 className="h-4 w-4" />Reset Event Web</button></div></>}
       </div>
-    </div>);
+    </div>, document.body);
 }
 
 export default function PlatformWeb() {
