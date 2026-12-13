@@ -1,12 +1,13 @@
 """CRMEvent – completamento dell'organizzazione Demo ufficiale: sito Event Web «Bologna Running Events» e sito Event Race «Bologna City Run 2027».
-Agisce solo sull'organizzazione con is_demo_official=true e type=test (deve essercene esattamente una). Usa le API dei moduli, carica le immagini
+Agisce solo sull'organizzazione Demo: quella indicata con --org-id (deve chiamarsi «Demo», tipo test o interna) oppure l'unica già contrassegnata.
+La classificazione (type) non viene mai modificata: viene aggiunto solo il contrassegno demo_protetta, che blocca email, Brevo e pagamenti reali. Usa le API dei moduli, carica le immagini
 sul server su cui gira, riconosce per nome ciò che esiste già (nessun duplicato) e non elimina nulla.
 
 Anteprima (nessuna scrittura):  python3 scripts/demo_sites_seed.py --env .env --api https://crmevent.it --email <super admin>
 Esecuzione (salva prima un backup): aggiungere --apply      · senza ordini dimostrativi: --senza-partecipanti
 Ripristino del backup:          python3 scripts/demo_sites_seed.py --env .env --email <super admin> --restore <file di backup>
 La password del Super Admin viene chiesta a terminale (oppure variabile DEMO_SEED_PASSWORD)."""
-import argparse, datetime, getpass, gzip, io, math, os, random, re, unicodedata
+import argparse, datetime, getpass, gzip, io, math, os, random, re, time, unicodedata
 import requests
 from bson import json_util
 from PIL import Image, ImageDraw, ImageFont
@@ -17,26 +18,36 @@ ap = argparse.ArgumentParser(); ap.add_argument('--env', default='/app/backend/.
 ap.add_argument('--apply', action='store_true'); ap.add_argument('--senza-partecipanti', action='store_true'); ap.add_argument('--restore'); ap.add_argument('--backup-dir', default='.')
 ap.add_argument('--account', default='demo.crmevent@gmail.com', help='account con cui si accede alla Demo')
 ap.add_argument('--unica-organizzazione', action='store_true', help="sospende (senza eliminare) l'accesso dell'account alle altre organizzazioni, solo se prive di contenuti")
+ap.add_argument('--org-id', help="identificativo dell'organizzazione Demo di destinazione (deve chiamarsi «Demo» ed essere di tipo test o interna)"); ap.add_argument('--slug', default='bolognarunningevents')
 ap.add_argument('--test-org', help='solo verifiche in sviluppo: organizzazione di prova marcata seed_test')
 A = ap.parse_args()
 env = dotenv_values(A.env); db = MongoClient(env['MONGO_URL'])[env['DB_NAME']]
 API = (A.api or dotenv_values('/app/frontend/.env')['REACT_APP_BACKEND_URL']).rstrip('/') + '/api'
 PHOTOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'demo_assets')
-SLUG = 'bolognarunningevents'
+SLUG = A.slug
 NAVY, ORANGE, LIME = '#10243A', '#FF6B35', '#B5E600'
 FONT = next((f for f in ('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf') if os.path.exists(f)), None)
 S = requests.Session()
 
 
 def org():
+    """Individua con certezza l'organizzazione Demo: con --org-id quella indicata (dopo i controlli), altrimenti l'unica già contrassegnata."""
+    F = {'_id': 0, 'id': 1, 'nome': 1, 'name': 1, 'sito': 1, 'type': 1, 'is_demo_official': 1, 'demo_protetta': 1}
     if A.test_org:
-        o = db.organizations.find_one({'id': A.test_org, 'type': 'test', 'seed_test': True}, {'_id': 0, 'id': 1, 'nome': 1, 'sito': 1})
+        o = db.organizations.find_one({'id': A.test_org, 'type': 'test', 'seed_test': True}, F)
         assert o, 'Organizzazione di prova non valida'
         return o
-    l = list(db.organizations.find({'is_demo_official': True, 'type': 'test'}, {'_id': 0, 'id': 1, 'nome': 1, 'name': 1, 'sito': 1}))
-    assert len(l) == 1, f'Attesa una sola organizzazione Demo ufficiale, trovate {len(l)}'
-    o = l[0]
-    return o
+    if A.org_id:
+        o = db.organizations.find_one({'id': A.org_id}, F)
+        assert o, f'Nessuna organizzazione con id {A.org_id} in questo database'
+        assert (o.get('nome') or o.get('name') or '').strip().lower() == 'demo', f"L'organizzazione {A.org_id} si chiama «{o.get('nome') or o.get('name')}», non «Demo»: operazione interrotta"
+        assert o.get('type') in ('test', 'interna'), f"L'organizzazione {A.org_id} è di tipo «{o.get('type')}»: sono ammesse solo organizzazioni di tipo test o interna, mai clienti"
+        altre = [x['id'] for x in db.organizations.find({'id': {'$ne': o['id']}, '$or': [{'demo_protetta': True}, {'is_demo_official': True, 'type': 'test'}]}, {'_id': 0, 'id': 1})]
+        assert not altre or os.environ.get('DEMO_SEED_DEV_TEST'), f"Esiste già un'altra organizzazione Demo contrassegnata ({', '.join(altre)}): operazione interrotta, decidere prima quale completare"
+        return o
+    l = list(db.organizations.find({'$or': [{'is_demo_official': True, 'type': 'test'}, {'demo_protetta': True}]}, F))
+    assert len(l) == 1, f"Attesa una sola organizzazione Demo contrassegnata, trovate {len(l)}: indicare l'organizzazione con --org-id <id>"
+    return l[0]
 
 
 def rgb(h): return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
@@ -211,6 +222,10 @@ def main():
     foto = len([f for f in os.listdir(PHOTOS) if f.endswith('.webp')]) if os.path.isdir(PHOTOS) else 0; done = {fname(a['key']) for a in db.demo_assets.find({'org_id': ORG}) if a.get('src') == 'foto'}
     print(f"=== ANTEPRIMA · database {env['DB_NAME']} · server {API}")
     print(f"Organizzazione Demo: {o.get('nome') or o.get('name')} · id {ORG} · organizzazioni totali nel database: {db.organizations.count_documents({})} (le altre non vengono toccate)")
+    prot = o.get('demo_protetta') or (o.get('is_demo_official') and o.get('type') == 'test')
+    print(f"\nCLASSIFICAZIONE E PROTEZIONI\n  tipo: {o.get('type')} [invariato] · is_demo_official: {o.get('is_demo_official', 'assente')} [invariato]")
+    print('  contrassegno demo_protetta: ' + ('già presente' if o.get('demo_protetta') else 'assente -> true  [MODIFICA: unico campo aggiunto all\'organizzazione]'))
+    print('  effetto: per questa sola organizzazione pagamenti Event Race sempre di prova, nessuna email di conferma/pettorale, nessun invio o contatto Brevo, siti esclusi dai motori di ricerca' + ('' if prot else ' (attivo dopo --apply)'))
     print('\nINDIRIZZI PUBBLICI')
     print(f"  sito organizzazione: /{sito.get('slug') or '(nessuno)'} -> /{SLUG}" + ('  [invariato]' if sito.get('slug') == SLUG else '  [MODIFICA: il vecchio indirizzo reindirizza al nuovo]'))
     print('\nSOVRASCRITTURE sul sito dell\'organizzazione (valore attuale -> nuovo)')
@@ -252,8 +267,11 @@ def main():
     if not A.apply:
         print('\nSOLA ANTEPRIMA: nessuna modifica eseguita. Ripetere con --apply per procedere (viene prima salvato un backup).'); return
     code = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'race.py')
-    assert '_demo_org' in open(code, encoding='utf-8').read(), 'Il codice del server non è aggiornato (manca il blocco di email e pagamenti reali per la Demo): aggiornare e riavviare il backend prima di procedere.'
+    assert 'demo_protetta' in open(code, encoding='utf-8').read(), 'Il codice del server non è aggiornato (manca il blocco di email e pagamenti reali per la Demo): aggiornare e riavviare il backend prima di procedere.'
+    if not o.get('demo_protetta') and not (o.get('is_demo_official') and o.get('type') == 'test'):
+        assert input(f"Per confermare scrivere l'identificativo dell'organizzazione Demo ({ORG}): ").strip() == ORG, 'Conferma non valida'
     backup()
+    if not o.get('demo_protetta'): db.organizations.update_one({'id': ORG}, {'$set': {'demo_protetta': True}})  # solo contrassegno di protezione: type invariato
     assert S.post(API + '/auth/login', json={'email': A.email, 'password': os.environ.get('DEMO_SEED_PASSWORD') or getpass.getpass('Password Super Admin: ')}).status_code == 200, 'Accesso non riuscito'
     S.headers['X-Org-Id'] = ORG
     if acc and not linked and not A.test_org:
@@ -352,7 +370,9 @@ def main():
         return out + [{**by[t], 'attiva': False} for t in ('merchandising', 'risultati')]
     publish(x, 'bolognacityrun', sections, {'cta': 'Iscriviti', 'countdown': True, 'mostra_posti': True})
     # ---------- partecipanti fittizi (pagamenti simulati, indirizzi @example.com: nessuna email reale)
-    pub = ok(requests.get(f'{API}/public/race/id/{rid}')); rnd = random.Random(7)
+    pub = ok(requests.get(f'{API}/public/race/id/{rid}')); rnd = random.Random(7); t0 = time.time()
+    while not pub.get('prova') and not A.senza_partecipanti and time.time() - t0 < 90:  # il server rilegge il contrassegno entro un minuto
+        time.sleep(10); pub = ok(requests.get(f'{API}/public/race/id/{rid}'))
     if not A.senza_partecipanti and not pub.get('prova'): print('Partecipanti dimostrativi SALTATI: su questo server i pagamenti di prova per la Demo non sono attivi (codice non aggiornato).')
     if not A.senza_partecipanti and pub.get('prova') and db.race_registrations.count_documents({'org_id': ORG, 'race_id': rid}) == 0:
         for i in range(24):
@@ -363,11 +383,14 @@ def main():
                 requests.post(f'{API}/public/race/orders/{r.json()["token"]}/simulate', json={'esito': 'fallito' if i % 12 == 5 else 'riuscito'})
             elif r.status_code != 200: print('ordine non creato', r.status_code, r.text[:200])
     # ---------- Event Planner ed Event Map: attivazione su Bologna City Run e contenuti dimostrativi
+    noaddon = set()
     for prod in ('planner', 'eventmap'):
         st = next((e for e in ok(S.get(f'{API}/addons/{prod}'))['events'] if e['id'] == EID), {})
-        if not st.get('active'): ok(S.post(f'{API}/addons/{prod}/events/{EID}/activate'))
+        if not st.get('active'):
+            r_ = S.post(f'{API}/addons/{prod}/events/{EID}/activate')
+            if r_.status_code >= 400: print(f'ATTENZIONE: {prod} non attivabile gratuitamente su questa organizzazione ({r_.text[:120]}): contenuti di {prod} saltati.'); noaddon.add(prod)
     PN = 'Piazza Maggiore · Expo, partenza e arrivo'
-    if not any(p_['nome'] == PN for p_ in ok(S.get(f'{API}/planner/events/{EID}/projects'))['projects']):
+    if 'planner' not in noaddon and not any(p_['nome'] == PN for p_ in ok(S.get(f'{API}/planner/events/{EID}/projects'))['projects']):
         pr = ok(S.post(f'{API}/planner/events/{EID}/projects', json={'nome': PN})); lay = {l['nome']: l['id'] for l in pr['layers']}; LON, LAT = 11.3431, 44.4938; k = [0]
         def at(dx, dy): return [round(LON + dx / 78800, 6), round(LAT + dy / 111200, 6)]  # metri -> gradi alla latitudine di Bologna
         def P(layer, **kw): k[0] += 1; return {'id': f'bcr{k[0]}', 'quantita': 1, 'layer_id': lay[layer], **kw}
@@ -390,7 +413,7 @@ def main():
         F += [box(-20 + i * 9, -8, 3, 3, 0, 'Sponsor', f'Stand {n}', '#9333EA', 'Sponsor') for i, (n, *_r) in enumerate(EV_SP)]
         ok(S.put(f"{API}/planner/projects/{pr['id']}/content", json={'version': pr['version'], 'features': F, 'layers': pr['layers']}))
         S.patch(f"{API}/planner/projects/{pr['id']}", json={'center': [LON, LAT], 'zoom': 17.6})
-    ok(S.post(f'{API}/eventmap/events/{EID}/races/from-tracks'))  # crea solo le gare delle tracce non ancora usate
+    if 'eventmap' not in noaddon: ok(S.post(f'{API}/eventmap/events/{EID}/races/from-tracks'))  # crea solo le gare delle tracce non ancora usate
     fin = ok(S.get(f'{API}/race/events/{rid}'))
     print('BCR', fin['links'], fin['completamento'], fin.get('conteggi'), '| immagini', db.demo_assets.count_documents({'org_id': ORG}))
 

@@ -295,7 +295,7 @@ def build(db, deps: dict):
     async def _demo_org(org_id: str) -> bool:
         """Organizzazione Demo ufficiale: dati dimostrativi, mai email o pagamenti reali."""
         if time.time() - _demo_cache["at"] > 60:
-            _demo_cache.update(at=time.time(), ids={o["id"] async for o in db.organizations.find({"is_demo_official": True, "type": "test"}, {"_id": 0, "id": 1})})
+            _demo_cache.update(at=time.time(), ids={o["id"] async for o in db.organizations.find({"$or": [{"is_demo_official": True, "type": "test"}, {"demo_protetta": True}]}, {"_id": 0, "id": 1})})
         return org_id in _demo_cache["ids"]
 
     async def _pay(org_id: str) -> str:
