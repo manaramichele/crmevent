@@ -15,6 +15,7 @@ from dotenv import dotenv_values
 
 ap = argparse.ArgumentParser(); ap.add_argument('--env', default='/app/backend/.env'); ap.add_argument('--api'); ap.add_argument('--email', required=True)
 ap.add_argument('--apply', action='store_true'); ap.add_argument('--senza-partecipanti', action='store_true'); ap.add_argument('--restore'); ap.add_argument('--backup-dir', default='.')
+ap.add_argument('--account', default='demo.crmevent@gmail.com', help='account con cui si accede alla Demo')
 ap.add_argument('--test-org', help='solo verifiche in sviluppo: organizzazione di prova marcata seed_test')
 A = ap.parse_args()
 env = dotenv_values(A.env); db = MongoClient(env['MONGO_URL'])[env['DB_NAME']]
@@ -121,7 +122,7 @@ def asset(key, make=None):
 
 def backup():
     """Copia di tutti i documenti della sola organizzazione Demo, prima di qualsiasi modifica."""
-    out = {'org_id': ORG, 'db': env['DB_NAME'], 'at': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'organization': db.organizations.find_one({'id': ORG}), 'collections': {}}
+    out = {'account': db.users.find_one({'email': A.account.lower()}, {'_id': 0, 'email': 1, 'org_id': 1}), 'org_id': ORG, 'db': env['DB_NAME'], 'at': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'organization': db.organizations.find_one({'id': ORG}), 'collections': {}}
     for c in sorted(db.list_collection_names()):
         if c != 'organizations' and not c.startswith('system.'):
             docs = list(db[c].find({'org_id': ORG}))
@@ -147,6 +148,7 @@ def restore(path):
         if now.get(c): db[c].delete_many({'org_id': ORG})
         if b['collections'].get(c): db[c].insert_many(b['collections'][c])
     db.organizations.replace_one({'id': ORG}, b['organization'])
+    if b.get('account'): db.users.update_one({'email': b['account']['email']}, {'$set': {'org_id': b['account'].get('org_id')}})
     print('Ripristino completato. I file immagine caricati restano sul server ma non sono più collegati.')
 
 
@@ -221,6 +223,16 @@ def main():
     bcr = crm.get('Bologna City Run 2027') and rc.get(crm['Bologna City Run 2027']['id']); nreg = db.race_registrations.count_documents({'org_id': ORG, 'race_id': bcr['id']}) if bcr else 0
     print('\nPARTECIPANTI DIMOSTRATIVI\n  ' + ('non richiesti (--senza-partecipanti)' if A.senza_partecipanti else f'già presenti {nreg} iscrizioni a Bologna City Run: nessuna aggiunta' if nreg else '24 ordini fittizi (@example.com) su 3 distanze: pagati, in attesa, pagamento non riuscito · nessuna email, pagamento solo di prova'))
     print(f"  iscrizioni già presenti nella Demo: {db.race_registrations.count_documents({'org_id': ORG})} · conservate")
+    acc = db.users.find_one({'email': A.account.lower()}, {'_id': 0, 'user_id': 1, 'org_id': 1, 'role': 1}); linked = False
+    print(f"\nACCOUNT DI ACCESSO ALLA DEMO ({A.account})")
+    if not acc:
+        print('  ATTENZIONE: account inesistente in questo database: i contenuti saranno visibili solo dopo averlo creato dalla Demo con «Invita utente».')
+    else:
+        mem = {m['org_id']: m for m in db.memberships.find({'user_id': acc['user_id'], 'active': True})}; linked = ORG in mem and acc.get('org_id') == ORG
+        for oid in mem:
+            oo = db.organizations.find_one({'id': oid}, {'_id': 0, 'nome': 1, 'type': 1}) or {}
+            print(f"  oggi accede a: {oo.get('nome')} (id {oid}, tipo {oo.get('type')})" + (' <- organizzazione Demo ufficiale' if oid == ORG else f" <- NON è la Demo ufficiale · eventi {db.events.count_documents({'org_id': oid})}, iscrizioni {db.race_registrations.count_documents({'org_id': oid})}"))
+        print('  già collegato alla Demo ufficiale come organizzazione predefinita: nessuna modifica' if linked else '  MODIFICA: l\'account viene collegato alla Demo ufficiale come amministratore e la Demo diventa la sua organizzazione predefinita (gli altri accessi restano attivi)')
     if not A.apply:
         print('\nSOLA ANTEPRIMA: nessuna modifica eseguita. Ripetere con --apply per procedere (viene prima salvato un backup).'); return
     code = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'race.py')
@@ -228,6 +240,13 @@ def main():
     backup()
     assert S.post(API + '/auth/login', json={'email': A.email, 'password': os.environ.get('DEMO_SEED_PASSWORD') or getpass.getpass('Password Super Admin: ')}).status_code == 200, 'Accesso non riuscito'
     S.headers['X-Org-Id'] = ORG
+    if acc and not linked and not A.test_org:
+        if not db.memberships.find_one({'user_id': acc['user_id'], 'org_id': ORG, 'active': True}):
+            st = list(db.staff.find({'org_id': ORG, 'categoria': {'$in': ['staff', 'collaboratore']}}, {'_id': 0, 'persona_id': 1, 'ruolo': 1}))
+            assert st, 'Nella Demo non esiste una persona dello Staff a cui collegare l\'account: crearne una e ripetere.'
+            pid = next((x for x in st if 'coordinat' in (x.get('ruolo') or '').lower()), st[0])['persona_id']
+            ok(S.post(f'{API}/platform/organizations/{ORG}/members', json={'email': A.account.lower(), 'role': 'admin_org', 'persona_id': pid}))
+        db.users.update_one({'user_id': acc['user_id']}, {'$set': {'org_id': ORG}}); print(f'Account {A.account} collegato alla Demo.')
     ok(S.put(f'{API}/platform/services/{ORG}/web', json={'stato': 'attivo'})); ok(S.put(f'{API}/platform/services/{ORG}/race', json={'stato': 'attivo'}))
     chan = ok(S.get(API + '/sponsor-hub/meta')); CH = [c['id'] for c in chan['canali_web'] + chan['canali_race']]
     gal = [asset(f'gal{i}', lambda i=i: scene(100 + i, PAL[i % 6][0], mix(PAL[i % 6][0], PAL[i % 6][1], 0.5 + 0.03 * i) and '#%02x%02x%02x' % mix(PAL[i % 6][0], PAL[i % 6][1], 0.55), PAL[i % 6][1], (1200, 900), 2 + i % 5, f'{t} · immagine dimostrativa')) for i, t in enumerate(GALLERY)]
