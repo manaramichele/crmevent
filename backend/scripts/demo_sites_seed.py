@@ -16,6 +16,7 @@ from dotenv import dotenv_values
 ap = argparse.ArgumentParser(); ap.add_argument('--env', default='/app/backend/.env'); ap.add_argument('--api'); ap.add_argument('--email', required=True)
 ap.add_argument('--apply', action='store_true'); ap.add_argument('--senza-partecipanti', action='store_true'); ap.add_argument('--restore'); ap.add_argument('--backup-dir', default='.')
 ap.add_argument('--account', default='demo.crmevent@gmail.com', help='account con cui si accede alla Demo')
+ap.add_argument('--unica-organizzazione', action='store_true', help="sospende (senza eliminare) l'accesso dell'account alle altre organizzazioni, solo se prive di contenuti")
 ap.add_argument('--test-org', help='solo verifiche in sviluppo: organizzazione di prova marcata seed_test')
 A = ap.parse_args()
 env = dotenv_values(A.env); db = MongoClient(env['MONGO_URL'])[env['DB_NAME']]
@@ -122,7 +123,8 @@ def asset(key, make=None):
 
 def backup():
     """Copia di tutti i documenti della sola organizzazione Demo, prima di qualsiasi modifica."""
-    out = {'account': db.users.find_one({'email': A.account.lower()}, {'_id': 0, 'email': 1, 'org_id': 1}), 'org_id': ORG, 'db': env['DB_NAME'], 'at': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'organization': db.organizations.find_one({'id': ORG}), 'collections': {}}
+    _u = db.users.find_one({'email': A.account.lower()}, {'_id': 0, 'email': 1, 'org_id': 1, 'user_id': 1})
+    out = {'account': _u, 'account_memberships': list(db.memberships.find({'user_id': _u['user_id']})) if _u else [], 'org_id': ORG, 'db': env['DB_NAME'], 'at': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'organization': db.organizations.find_one({'id': ORG}), 'collections': {}}
     for c in sorted(db.list_collection_names()):
         if c != 'organizations' and not c.startswith('system.'):
             docs = list(db[c].find({'org_id': ORG}))
@@ -148,7 +150,10 @@ def restore(path):
         if now.get(c): db[c].delete_many({'org_id': ORG})
         if b['collections'].get(c): db[c].insert_many(b['collections'][c])
     db.organizations.replace_one({'id': ORG}, b['organization'])
-    if b.get('account'): db.users.update_one({'email': b['account']['email']}, {'$set': {'org_id': b['account'].get('org_id')}})
+    if b.get('account'):
+        db.users.update_one({'email': b['account']['email']}, {'$set': {'org_id': b['account'].get('org_id')}})
+        for m in b.get('account_memberships') or []:
+            if m['org_id'] != ORG: db.memberships.update_one({'id': m['id']}, {'$set': {'active': m.get('active', True)}})
     print('Ripristino completato. I file immagine caricati restano sul server ma non sono più collegati.')
 
 
@@ -223,16 +228,22 @@ def main():
     bcr = crm.get('Bologna City Run 2027') and rc.get(crm['Bologna City Run 2027']['id']); nreg = db.race_registrations.count_documents({'org_id': ORG, 'race_id': bcr['id']}) if bcr else 0
     print('\nPARTECIPANTI DIMOSTRATIVI\n  ' + ('non richiesti (--senza-partecipanti)' if A.senza_partecipanti else f'già presenti {nreg} iscrizioni a Bologna City Run: nessuna aggiunta' if nreg else '24 ordini fittizi (@example.com) su 3 distanze: pagati, in attesa, pagamento non riuscito · nessuna email, pagamento solo di prova'))
     print(f"  iscrizioni già presenti nella Demo: {db.race_registrations.count_documents({'org_id': ORG})} · conservate")
-    acc = db.users.find_one({'email': A.account.lower()}, {'_id': 0, 'user_id': 1, 'org_id': 1, 'role': 1}); linked = False
+    acc = db.users.find_one({'email': A.account.lower()}, {'_id': 0, 'user_id': 1, 'org_id': 1, 'role': 1}); linked = False; others = {}
     print(f"\nACCOUNT DI ACCESSO ALLA DEMO ({A.account})")
     if not acc:
         print('  ATTENZIONE: account inesistente in questo database: i contenuti saranno visibili solo dopo averlo creato dalla Demo con «Invita utente».')
     else:
         mem = {m['org_id']: m for m in db.memberships.find({'user_id': acc['user_id'], 'active': True})}; linked = ORG in mem and acc.get('org_id') == ORG
+        CONT = ('events', 'persons', 'staff', 'companies', 'sponsors', 'race_events', 'race_registrations', 'lodgings', 'meals', 'pipeline_tasks', 'files')
         for oid in mem:
-            oo = db.organizations.find_one({'id': oid}, {'_id': 0, 'nome': 1, 'type': 1}) or {}
-            print(f"  oggi accede a: {oo.get('nome')} (id {oid}, tipo {oo.get('type')})" + (' <- organizzazione Demo ufficiale' if oid == ORG else f" <- NON è la Demo ufficiale · eventi {db.events.count_documents({'org_id': oid})}, iscrizioni {db.race_registrations.count_documents({'org_id': oid})}"))
-        print('  già collegato alla Demo ufficiale come organizzazione predefinita: nessuna modifica' if linked else '  MODIFICA: l\'account viene collegato alla Demo ufficiale come amministratore e la Demo diventa la sua organizzazione predefinita (gli altri accessi restano attivi)')
+            oo = db.organizations.find_one({'id': oid}, {'_id': 0, 'nome': 1, 'type': 1}) or {}; n = {c: db[c].count_documents({'org_id': oid}) for c in CONT}; n = {k: v for k, v in n.items() if v}
+            if oid != ORG: others[oid] = n
+            print(f"  oggi accede a: {oo.get('nome')} (id {oid}, tipo {oo.get('type')})" + (' <- organizzazione Demo ufficiale' if oid == ORG else ' <- NON è la Demo ufficiale') + f" · contenuti: {n or 'nessuno'}")
+        print('  già collegato alla Demo ufficiale come organizzazione predefinita: nessuna modifica' if linked else '  MODIFICA: l\'account viene collegato alla Demo ufficiale come amministratore e la Demo diventa la sua organizzazione predefinita')
+        full = [o_ for o_, n in others.items() if n]
+        if full: print(f"  ATTENZIONE: l'account accede anche a un'altra organizzazione CON contenuti ({', '.join(full)}): nessuna modifica a quell'accesso; decidere prima quale organizzazione completare.")
+        if [o_ for o_, n in others.items() if not n]:
+            print('  MODIFICA (--unica-organizzazione): accesso alle altre organizzazioni prive di contenuti SOSPESO (non eliminato, ripristinabile): nel selettore resta solo la Demo' if A.unica_organizzazione else '  nel selettore resteranno più organizzazioni: aggiungere --unica-organizzazione per sospendere l\'accesso a quelle prive di contenuti')
     if not A.apply:
         print('\nSOLA ANTEPRIMA: nessuna modifica eseguita. Ripetere con --apply per procedere (viene prima salvato un backup).'); return
     code = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'race.py')
@@ -247,6 +258,9 @@ def main():
             pid = next((x for x in st if 'coordinat' in (x.get('ruolo') or '').lower()), st[0])['persona_id']
             ok(S.post(f'{API}/platform/organizations/{ORG}/members', json={'email': A.account.lower(), 'role': 'admin_org', 'persona_id': pid}))
         db.users.update_one({'user_id': acc['user_id']}, {'$set': {'org_id': ORG}}); print(f'Account {A.account} collegato alla Demo.')
+    if acc and A.unica_organizzazione and not A.test_org:
+        for oid, n in others.items():
+            if not n: db.memberships.update_one({'user_id': acc['user_id'], 'org_id': oid}, {'$set': {'active': False, 'sospeso_da': 'demo_sites_seed'}}); print(f'Accesso a {oid} sospeso (non eliminato).')
     ok(S.put(f'{API}/platform/services/{ORG}/web', json={'stato': 'attivo'})); ok(S.put(f'{API}/platform/services/{ORG}/race', json={'stato': 'attivo'}))
     chan = ok(S.get(API + '/sponsor-hub/meta')); CH = [c['id'] for c in chan['canali_web'] + chan['canali_race']]
     gal = [asset(f'gal{i}', lambda i=i: scene(100 + i, PAL[i % 6][0], mix(PAL[i % 6][0], PAL[i % 6][1], 0.5 + 0.03 * i) and '#%02x%02x%02x' % mix(PAL[i % 6][0], PAL[i % 6][1], 0.55), PAL[i % 6][1], (1200, 900), 2 + i % 5, f'{t} · immagine dimostrativa')) for i, t in enumerate(GALLERY)]
