@@ -215,7 +215,7 @@ def build(db, ctx: dict):
         return {**DEFAULTS, **((await db.settings.find_one({"key": "race_comms"}, {"_id": 0}) or {}).get("value") or {})}
 
     async def is_demo(org_id: Optional[str]) -> bool:
-        return bool(org_id and await db.organizations.find_one({"id": org_id, "is_demo_official": True, "type": "test"}, {"_id": 1}))
+        return bool(org_id and await db.organizations.find_one({"id": org_id, **{"$or": [{"is_demo_official": True, "type": "test"}, {"demo_protetta": True}]}}, {"_id": 1}))
 
     async def transport(org_id: Optional[str] = None) -> tuple:
         """La Demo ufficiale resta sempre in simulazione: nessun invio e nessun contatto verso Brevo."""
