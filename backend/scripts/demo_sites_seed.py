@@ -1,21 +1,30 @@
-"""Siti dimostrativi Event Web («Bologna Running Events») ed Event Race («Bologna City Run 2027») nella Demo ufficiale di sviluppo.
-Usa le API reali dei moduli (nessun contenuto nel codice delle pagine). Ripetibile: riconosce ciò che esiste già. Nessuna email, pagamenti simulati."""
-import io, math, random, sys
+"""Siti dimostrativi Event Web («Bologna Running Events») ed Event Race («Bologna City Run 2027») nella sola organizzazione Demo ufficiale.
+Usa le API reali dei moduli; ripetibile senza duplicati (riconosce per nome ciò che esiste già); non tocca le altre organizzazioni.
+
+Sviluppo:   python3 scripts/demo_sites_seed.py --email <super admin> --apply --partecipanti
+Produzione: cd <cartella backend> && DEMO_SEED_PASSWORD='...' python3 scripts/demo_sites_seed.py --env .env --api https://<dominio> --email <super admin>
+            (senza --apply mostra solo il riepilogo, nessuna scrittura; aggiungere --apply per eseguire)
+--partecipanti crea 24 ordini fittizi: solo se il server ha i pagamenti di prova attivi, altrimenti vengono saltati."""
+import argparse, getpass, io, math, os, random
 import requests
 from PIL import Image, ImageDraw, ImageFont
 from pymongo import MongoClient
 from dotenv import dotenv_values
 
-env = dotenv_values('/app/backend/.env'); db = MongoClient(env['MONGO_URL'])[env['DB_NAME']]
-API = dotenv_values('/app/frontend/.env')['REACT_APP_BACKEND_URL'] + '/api'
+ap = argparse.ArgumentParser(); ap.add_argument('--env', default='/app/backend/.env'); ap.add_argument('--api'); ap.add_argument('--email', required=True)
+ap.add_argument('--apply', action='store_true'); ap.add_argument('--partecipanti', action='store_true'); A = ap.parse_args()
+env = dotenv_values(A.env); db = MongoClient(env['MONGO_URL'])[env['DB_NAME']]
+API = (A.api or dotenv_values('/app/frontend/.env')['REACT_APP_BACKEND_URL']).rstrip('/') + '/api'
 NAVY, ORANGE, LIME = '#10243A', '#FF6B35', '#B5E600'
-FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
+FONT = next((f for f in ('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf') if os.path.exists(f)), None)
+assert FONT, 'Font non trovato: installare fonts-dejavu-core'
 S = requests.Session()
 
 
 def org():
-    o = db.organizations.find_one({'is_demo_official': True, 'type': 'test'}, {'_id': 0, 'id': 1, 'nome': 1})
-    assert o, 'Organizzazione Demo ufficiale non trovata'
+    l = list(db.organizations.find({'is_demo_official': True, 'type': 'test'}, {'_id': 0, 'id': 1, 'nome': 1, 'name': 1, 'sito': 1}))
+    assert len(l) == 1, f'Attesa una sola organizzazione Demo ufficiale, trovate {len(l)}'
+    o = l[0]
     return o
 
 
@@ -131,7 +140,16 @@ COGNOMI = ['Rossi', 'Bianchi', 'Ferrari', 'Russo', 'Gallo', 'Costa', 'Fontana', 
 def main():
     global ORG
     o = org(); ORG = o['id']
-    assert S.post(API + '/auth/login', json={'email': sys.argv[1], 'password': sys.argv[2]}).status_code == 200
+    names = ['Bologna City Run 2027', 'Bologna Summer Run 2027', 'Bologna Half Marathon 2027', 'Bologna Christmas Run 2027']; sp = [n for n, *_ in ORG_SP + EV_SP]
+    have_e = {e['nome'] for e in db.events.find({'org_id': ORG, 'nome': {'$in': names}})}; have_c = {c['nome'] for c in db.companies.find({'org_id': ORG, 'nome': {'$in': sp}})}
+    print(f"Database: {env['DB_NAME']} · API: {API}\nOrganizzazione Demo: {o.get('nome') or o.get('name')} ({ORG}) · indirizzo pubblico attuale: /{(o.get('sito') or {}).get('slug') or '-'} -> /bolognarunningevents")
+    print('Eventi da creare:', [n for n in names if n not in have_e] or 'nessuno', '· da aggiornare:', sorted(have_e) or 'nessuno')
+    print('Aziende sponsor da creare:', [n for n in sp if n not in have_c] or 'nessuna', '· già presenti:', len(have_c))
+    print('Immagini già caricate:', db.demo_assets.count_documents({'org_id': ORG}), 'su 41 · iscrizioni già presenti nella Demo:', db.race_registrations.count_documents({'org_id': ORG}))
+    print('Identità, news (4), gallery (12), sezioni del sito, 3 percorsi con GPX, tariffe, programma, FAQ: aggiornati ai valori dimostrativi. Altri dati della Demo e altre organizzazioni: non toccati.')
+    if not A.apply:
+        print('SOLA ANTEPRIMA: nessuna modifica eseguita. Ripetere con --apply per procedere.'); return
+    assert S.post(API + '/auth/login', json={'email': A.email, 'password': os.environ.get('DEMO_SEED_PASSWORD') or getpass.getpass('Password Super Admin: ')}).status_code == 200, 'Accesso non riuscito'
     S.headers['X-Org-Id'] = ORG
     ok(S.put(f'{API}/platform/services/{ORG}/web', json={'stato': 'attivo'})); ok(S.put(f'{API}/platform/services/{ORG}/race', json={'stato': 'attivo'}))
     chan = ok(S.get(API + '/sponsor-hub/meta')); CH = [c['id'] for c in chan['canali_web'] + chan['canali_race']]
@@ -178,7 +196,8 @@ def main():
         v = ok(S.get(f'{API}/race/events/{old["id"]}/site')); c = v['contenuto']; c['grafica']['titolo'] = ''; c['seo'] = {'titolo': '', 'descrizione': 'Sito dimostrativo creato con CRMEvent.', 'immagine_url': ''}
         ok(S.put(f'{API}/race/events/{old["id"]}/site', json={'slug': 'christmas-run-2026', 'contenuto': c})); ok(S.post(f'{API}/race/events/{old["id"]}/site/stato', json={'azione': 'pubblica'}))
     # ---------- Bologna City Run 2027: sito completo
-    x = race('Bologna City Run 2027', 'demo_evt_bcr'); rid = x['id']; had = {p['nome']: p['id'] for p in x['percorsi']}
+    crm = db.events.find_one({'org_id': ORG, 'nome': 'Bologna City Run 2027'}, {'_id': 0, 'id': 1})
+    x = race('Bologna City Run 2027', crm and crm['id']); rid = x['id']; EID = x['event_id']; had = {p['nome']: p['id'] for p in x['percorsi']}
     C = [('Half Marathon', 21.097, '09:00', 1500, 'hm', 'Ventuno chilometri nel cuore della città: viali, centro storico e parchi, con arrivo in Piazza Maggiore. Per runner allenati.', '3 ore', 2),
          ('City Run', 10, '09:15', 1000, 'cr', 'Dieci chilometri veloci e scorrevoli tra le vie del centro: la distanza ideale per mettersi alla prova.', '1 ora e 45 minuti', 1),
          ('Family Run', 5, '09:30', 500, 'fr', 'Cinque chilometri non competitivi da correre o camminare insieme: famiglie, scuole, gruppi e amici a quattro zampe.', None, 1)]
@@ -200,7 +219,7 @@ def main():
         for nome, prezzo in (('Maglia tecnica ufficiale', 18), ('Pasta party del sabato', 8)):
             S.post(f'{API}/race/events/{rid}/products', json={'nome': nome, 'prezzo': prezzo, 'tipo': 'prodotto', 'descrizione': 'Servizio aggiuntivo dimostrativo', 'attivo': True})
     for i, (n, descr, cat) in enumerate(EV_SP):
-        S.post(API + '/sponsor-hub/links', json={'company_id': company(i + 6, n, descr, ['#0ea5e9', '#16a34a', '#f97316', '#7c3aed', '#06b6d4', '#e11d48'][i]), 'scope': 'evento', 'event_id': 'demo_evt_bcr', 'categoria': cat, 'pubblicato': True, 'verificato': True, 'canali': CH, 'ordine': i})
+        S.post(API + '/sponsor-hub/links', json={'company_id': company(i + 6, n, descr, ['#0ea5e9', '#16a34a', '#f97316', '#7c3aed', '#06b6d4', '#e11d48'][i]), 'scope': 'evento', 'event_id': EID, 'categoria': cat, 'pubblicato': True, 'verificato': True, 'canali': CH, 'ordine': i})
     def sections(cur):
         by = {z['tipo']: z for z in cur}
         D = {'info': {'partenza': 'Piazza Maggiore', 'arrivo': 'Piazza Maggiore', 'tipologia': 'Corsa su strada · evento dimostrativo'}, 'presentazione': {'testo': '', 'immagini': gal[:3]},
@@ -216,8 +235,9 @@ def main():
         return out + [{**by[t], 'attiva': False} for t in ('merchandising', 'risultati')]
     publish(x, 'bolognacityrun', sections, {'cta': 'Iscriviti', 'countdown': True, 'mostra_posti': True})
     # ---------- partecipanti fittizi (pagamenti simulati, indirizzi @example.com: nessuna email reale)
-    if db.race_registrations.count_documents({'org_id': ORG, 'race_id': rid}) == 0:
-        pub = ok(requests.get(f'{API}/public/race/id/{rid}')); rnd = random.Random(7)
+    pub = ok(requests.get(f'{API}/public/race/id/{rid}')); rnd = random.Random(7)
+    if A.partecipanti and not pub.get('prova'): print('Partecipanti dimostrativi SALTATI: su questo server i pagamenti di prova non sono attivi.')
+    if A.partecipanti and pub.get('prova') and db.race_registrations.count_documents({'org_id': ORG, 'race_id': rid}) == 0:
         for i in range(24):
             q = pub['quote'][i % 3]; n = 1 + (i % 4 == 0) + (i % 9 == 0)
             P = [{'nome': rnd.choice(NOMI), 'cognome': rnd.choice(COGNOMI), 'data_nascita': f'{rnd.randint(1962, 2004)}-{rnd.randint(1, 12):02d}-{rnd.randint(1, 28):02d}', 'email': f'runner{i}{j}@example.com', 'cellulare': f'33355{i:02d}{j}00'} for j in range(n)]
