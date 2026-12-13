@@ -3,7 +3,8 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { CalendarDays, MapPin, Clock, ChevronDown, Mail, Phone, Globe, FileText, ExternalLink, Menu, X, ShoppingBag } from "lucide-react";
 import api from "@/lib/api";
 import { fileUrl } from "@/components/crm";
-import { eur, itDate } from "@/lib/race";
+import { eur, itDate, useRaceStatus } from "@/lib/race";
+import { useAuth } from "@/context/AuthContext";
 import PublicRace from "@/pages/race/PublicRace";
 import DemoPage from "@/pages/DemoPage";
 
@@ -31,7 +32,7 @@ function useHead({ title, description, canonical, image, noindex, favicon, jsonL
 const FONT = { fontFamily: "'Figtree', system-ui, sans-serif" };
 const DISPLAY = { fontFamily: "'Bricolage Grotesque', 'Figtree', sans-serif" };
 const NotFound = () => (<div className="grid min-h-screen place-items-center bg-slate-50 px-6 text-center" data-testid="site-not-found"><div><p className="text-6xl font-extrabold text-slate-300">404</p><h1 className="mt-3 text-xl font-bold text-slate-900">Pagina non disponibile</h1><p className="mt-1 text-sm text-slate-500">Il sito potrebbe non essere ancora pubblicato o l'indirizzo non è corretto.</p><Link to="/" className="mt-5 inline-block text-sm font-semibold text-slate-700 underline">Vai a CRMEvent</Link></div></div>);
-const Powered = () => <p className="mt-6 text-xs opacity-60">Powered by CRMEvent Race · <a href="/privacy-policy" className="underline">Privacy</a> · <a href="/cookie-policy" className="underline">Cookie</a> · Questo sito usa solo cookie tecnici</p>;
+const Powered = () => <p className="mt-6 text-xs opacity-60">Powered by CRMEvent · <a href="/privacy-policy" className="underline">Privacy</a> · <a href="/cookie-policy" className="underline">Cookie</a> · Questo sito usa solo cookie tecnici</p>;
 
 function Countdown({ date: d, time }) {
   const [now, setNow] = useState(Date.now());
@@ -69,7 +70,7 @@ function Section({ z, d, enroll, acc }) {
     news: () => <div className="grid gap-4 md:grid-cols-2">{voci.map((v, i) => <article key={i} className="rounded-3xl border border-black/5 bg-white p-5"><div className="text-xs font-semibold text-slate-400">{v.data && itDate(v.data)}</div><h3 className="mt-1 text-lg font-bold" style={DISPLAY}>{v.titolo}</h3><Txt className="mt-1 text-sm text-slate-600">{v.testo}</Txt></article>)}</div>,
     galleria: () => <div className="space-y-8">{voci.map((v, i) => <div key={i}><h3 className="text-lg font-bold" style={DISPLAY}>{v.titolo}</h3><Imgs list={v.immagini} />{v.url && <a href={v.url} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold underline">Vedi tutte le foto<ExternalLink className="h-3.5 w-3.5" /></a>}</div>)}</div>,
     risultati: () => <ul className="max-w-2xl space-y-2">{voci.map((v, i) => <li key={i}><a href={v.url} target="_blank" rel="noreferrer" className="flex items-center justify-between rounded-2xl border border-black/5 bg-white p-4 font-bold hover:border-slate-300">{v.titolo}<ExternalLink className="h-4 w-4" /></a></li>)}</ul>,
-    sponsor: () => <div className="space-y-10">{d.sponsor_categorie.map((c, ci) => { const ps = d.sponsor.filter((p) => p.categoria === c); const h = ci === 0 ? "h-24 sm:h-28" : ci < 3 ? "h-16 sm:h-20" : "h-12 sm:h-14"; return ps.length > 0 && <div key={c} data-testid={`site-sponsor-cat-${c}`}><h3 className="mb-4 text-xs font-bold uppercase tracking-[0.2em] text-slate-400">{c}</h3><div className="flex flex-wrap items-center gap-x-10 gap-y-6">{ps.map((p) => { const inner = p.logo_url ? <img src={img(p.logo_url)} alt={p.nome} title={p.descrizione || p.nome} loading="lazy" className={`${h} w-auto max-w-[14rem] object-contain`} /> : <span className={`grid ${h} place-items-center rounded-2xl border border-black/5 bg-white px-6 font-bold`} style={DISPLAY}>{p.nome}</span>; return p.url ? <a key={p.id} href={p.url} target="_blank" rel="noreferrer sponsored">{inner}</a> : <span key={p.id}>{inner}</span>; })}</div></div>; })}</div>,
+    sponsor: () => <div className="space-y-10">{d.sponsor_categorie.map((c, ci) => { const ps = d.sponsor.filter((p) => p.categoria === c && (d.essenziale || !p.posizioni || p.posizioni.some((q) => ["sezione", "home_evento"].includes(q)))); const dim = ps[0]?.dimensione ?? (ci === 0 ? 3 : ci < 3 ? 2 : 1); const h = dim >= 3 ? "h-24 sm:h-28" : dim === 2 ? "h-16 sm:h-20" : "h-12 sm:h-14"; return ps.length > 0 && <div key={c} data-testid={`site-sponsor-cat-${c}`}><h3 className="mb-4 text-xs font-bold uppercase tracking-[0.2em] text-slate-400">{c}</h3><div className="flex flex-wrap items-center gap-x-10 gap-y-6">{ps.map((p) => { const inner = p.logo_url ? <img src={img(p.logo_url)} alt={p.nome} title={p.descrizione || p.nome} loading="lazy" className={`${h} w-auto max-w-[14rem] object-contain`} /> : <span className={`grid ${h} place-items-center rounded-2xl border border-black/5 bg-white px-6 font-bold`} style={DISPLAY}>{p.nome}</span>; return p.url ? <a key={p.id} href={p.url} target="_blank" rel="noreferrer sponsored">{inner}</a> : <span key={p.id}>{inner}</span>; })}</div></div>; })}</div>,
     contatti: () => <div className="grid gap-6 md:grid-cols-2"><div><h3 className="text-xl font-extrabold" style={DISPLAY}>{d.org.nome_pubblico}</h3><Txt className="mt-2 text-sm text-slate-600">{x.testo || d.org.descrizione}</Txt><Txt className="mt-3 text-xs text-slate-400">{d.org.dati_legali}</Txt></div><ul className="space-y-2 text-sm font-medium">{[[Mail, d.org.email || r.contatti?.email, (v) => `mailto:${v}`], [Phone, d.org.telefono || r.contatti?.telefono, (v) => `tel:${v}`], [Globe, d.org.sito_web, (v) => v], [MapPin, d.org.indirizzo, null]].filter((i) => i[1]).map(([I, v, f]) => <li key={v} className="flex items-center gap-2"><I className="h-4 w-4" style={{ color: acc }} />{f ? <a className="underline-offset-2 hover:underline" href={f(v)}>{v}</a> : v}</li>)}<li className="flex gap-3 pt-2">{["facebook", "instagram", "youtube", "tiktok"].filter((k) => d.org[k]).map((k) => <a key={k} href={d.org[k]} target="_blank" rel="noreferrer" className="rounded-full border border-slate-300 bg-white px-3 py-1 text-xs font-bold capitalize">{k}</a>)}</li></ul></div>,
     custom: () => <><Txt className="max-w-3xl text-slate-600">{x.testo}</Txt><Imgs list={x.immagini} />{x.btn_url && <a href={x.btn_url} target="_blank" rel="noreferrer" className="mt-5 inline-flex h-11 items-center rounded-full px-6 text-sm font-bold" style={{ background: acc, color: textOn(acc) }}>{x.btn_label || "Scopri di più"}</a>}</>,
   }[z.tipo];
@@ -85,7 +86,8 @@ function EventSite({ d, base, pagina }) {
   useHead({ title: d.seo.titolo || `${title} – ${d.org.nome_pubblico}`, description: d.seo.descrizione || g.sottotitolo || `${title} · ${ev.citta || ""}`, canonical: d.canonical, image: img(d.seo.immagine_url || g.hero_url), noindex: d.noindex, favicon: img(g.favicon_url || d.org.favicon_url),
     jsonLd: d.json_ld });
   useEffect(() => { const id = PAGES[pagina]; if (id) setTimeout(() => document.getElementById(id)?.scrollIntoView(), 150); }, [pagina]);
-  const cta = (cls = "") => <Link to={enroll} className={`inline-flex items-center justify-center rounded-full font-bold shadow-lg transition-transform hover:scale-[1.03] ${cls}`} style={{ background: acc, color: textOn(acc) }} data-testid="site-cta">{canEnroll ? g.cta || "Iscriviti" : STATO[d.iscrizioni_stato]}</Link>;
+  const ext = !d.race_attivo && g.iscrizioni_url;
+  const cta = (cls = "") => ext ? <a href={g.iscrizioni_url} target="_blank" rel="noreferrer" className={`inline-flex items-center justify-center rounded-full font-bold shadow-lg ${cls}`} style={{ background: acc, color: textOn(acc) }} data-testid="site-cta-external">{g.cta || "Iscriviti"}</a> : <Link to={enroll} className={`inline-flex items-center justify-center rounded-full font-bold shadow-lg transition-transform hover:scale-[1.03] ${cls}`} style={{ background: acc, color: textOn(acc) }} data-testid="site-cta">{canEnroll ? g.cta || "Iscriviti" : STATO[d.iscrizioni_stato]}</Link>;
   return (
     <div className="min-h-screen pb-20 text-slate-900 sm:pb-0" style={{ ...FONT, background: g.sfondo || "#fff" }} data-testid="event-site">
       {d.stato === "anteprima" && <div className="bg-amber-400 px-4 py-2 text-center text-xs font-bold text-amber-950" data-testid="site-preview-banner">ANTEPRIMA · questa versione non è ancora pubblica</div>}
@@ -112,10 +114,17 @@ function EventSite({ d, base, pagina }) {
     </div>);
 }
 
+// Barra visibile solo a chi amministra questa organizzazione: collega il sito pubblico alle aree gestionali.
+function ManageBar({ org }) {
+  const { user, actingOrgId } = useAuth(); const st = useRaceStatus(user || null, actingOrgId, org);
+  if (!user || !st || st.slug !== org || !(st.can_manage || st.web?.can_manage)) return null;
+  return <div className="sticky top-0 z-40 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 bg-slate-900 px-4 py-2 text-xs font-semibold text-white" data-testid="site-manage-bar"><span className="opacity-70">Stai vedendo il sito come un visitatore</span>{st.web?.can_manage && <Link to={`/${org}/gestione/web`} className="underline" data-testid="site-manage-web">Gestisci sito</Link>}{st.can_manage && <Link to={`/${org}/gestione/race`} className="underline" data-testid="site-manage-race">Gestisci iscrizioni</Link>}</div>;
+}
+
 function OrgHome({ d, view }) {
-  const o = d.org; const acc = o.colore;
+  const o = d.org; const acc = o.colore; const top = (l) => [...l].sort((a, b) => Number(!!b.evidenza) - Number(!!a.evidenza));
   useHead({ title: `${o.nome_pubblico}${view === "iscrizioni" ? " – Iscrizioni aperte" : view === "eventi" ? " – Eventi" : ""}`, description: o.descrizione, canonical: d.canonical, image: img(o.cover_url), favicon: img(o.favicon_url) });
-  const open = d.eventi.filter((e) => ["aperte", "ultimi_posti"].includes(e.iscrizioni)); const next = d.eventi.filter((e) => !e.passato); const past = d.eventi.filter((e) => e.passato);
+  const open = top(d.eventi.filter((e) => ["aperte", "ultimi_posti"].includes(e.iscrizioni))); const next = top(d.eventi.filter((e) => !e.passato)); const past = d.eventi.filter((e) => e.passato);
   const Grid = ({ title, list, id }) => list.length > 0 && <section className="mx-auto max-w-6xl px-5 py-12 sm:px-8" data-testid={id}><h2 className="mb-6 text-2xl font-extrabold sm:text-3xl" style={DISPLAY}>{title}</h2><div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{list.map((e) => (
     <Link key={e.slug} to={`/${o.slug}/${e.slug}`} className="group overflow-hidden rounded-3xl border border-black/5 bg-white transition-shadow hover:shadow-xl" data-testid={`org-event-${e.slug}`}><div className="aspect-[16/10] overflow-hidden" style={{ background: e.colore || acc }}>{e.cover_url && <img src={img(e.cover_url)} alt="" loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />}</div>
       <div className="p-5"><p className="text-xs font-semibold uppercase tracking-widest text-slate-400">{e.data && itDate(e.data)}{e.citta ? ` · ${e.citta}` : ""}</p><h3 className="mt-1 text-xl font-extrabold" style={DISPLAY}>{e.nome}</h3><p className="mt-2 inline-block rounded-full px-2.5 py-0.5 text-xs font-bold" style={{ background: `${acc}1a`, color: acc }}>{e.passato ? "Edizione conclusa" : STATO[e.iscrizioni]}</p></div></Link>))}</div></section>;
@@ -127,6 +136,7 @@ function OrgHome({ d, view }) {
           <nav className="mt-8 flex flex-wrap gap-2 text-sm font-bold">{[["", "Home", d.home_attiva], ["/eventi", "Eventi", true], ["/iscrizioni", "Iscrizioni aperte", true]].filter((i) => i[2]).map(([p, l]) => <Link key={l} to={`/${o.slug}${p}`} className="rounded-full bg-white/15 px-4 py-2 backdrop-blur hover:bg-white/25">{l}</Link>)}</nav></div></header>
       {view === "iscrizioni" ? (open.length ? <Grid id="org-open" title="Iscrizioni aperte" list={open} /> : <p className="mx-auto max-w-6xl px-5 py-16 text-slate-500 sm:px-8" data-testid="org-open-empty">Al momento non ci sono eventi con iscrizioni aperte.</p>)
         : <>{view === "home" && <Grid id="org-open" title="Iscrizioni aperte" list={open} />}<Grid id="org-next" title="Prossimi eventi" list={next} /><Grid id="org-past" title="Eventi passati" list={past} />{d.eventi.length === 0 && <p className="mx-auto max-w-6xl px-5 py-16 text-slate-500 sm:px-8">Nessun evento pubblicato.</p>}</>}
+      {view === "home" && d.sponsor?.length > 0 && <section className="mx-auto max-w-6xl px-5 py-12 sm:px-8" data-testid="org-sponsors"><h2 className="mb-6 text-xs font-bold uppercase tracking-[0.2em] text-slate-400">Con il sostegno di</h2><div className="flex flex-wrap items-center gap-x-10 gap-y-6">{d.sponsor.map((p) => { const h = p.dimensione >= 3 ? "h-20" : p.dimensione === 2 ? "h-14" : "h-10"; const inner = p.logo_url ? <img src={img(p.logo_url)} alt={p.nome} title={`${p.nome} · ${p.categoria}`} loading="lazy" className={`${h} w-auto max-w-[14rem] object-contain`} /> : <span className="font-bold text-slate-600">{p.nome}</span>; return p.url ? <a key={p.id} href={p.url} target="_blank" rel="noreferrer sponsored" data-testid={`org-sponsor-${p.nome}`}>{inner}</a> : <span key={p.id} data-testid={`org-sponsor-${p.nome}`}>{inner}</span>; })}</div></section>}
       <footer className="px-5 py-12 text-sm text-white sm:px-8" style={{ background: o.colore2 }}><div className="mx-auto max-w-6xl"><p className="text-lg font-extrabold" style={DISPLAY}>{o.nome_pubblico}</p><p className="mt-2 flex flex-wrap gap-x-5 gap-y-1 opacity-80">{o.email && <a href={`mailto:${o.email}`}>{o.email}</a>}{o.telefono && <span>{o.telefono}</span>}{o.indirizzo && <span>{o.indirizzo}</span>}{o.sito_web && <a href={o.sito_web} className="underline">{o.sito_web.replace(/^https?:\/\//, "")}</a>}{["facebook", "instagram", "youtube", "tiktok"].filter((k) => o[k]).map((k) => <a key={k} href={o[k]} className="capitalize underline">{k}</a>)}</p><p className="mt-3 whitespace-pre-line text-xs opacity-60">{o.dati_legali}</p><Powered /></div></footer>
     </div>);
 }
@@ -142,8 +152,9 @@ export default function PublicSite() {
     return () => { on = false; };
   }, [path]); // eslint-disable-line react-hooks/exhaustive-deps
   if (st.loading) return <div className="grid min-h-screen place-items-center bg-white"><div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-200 border-t-slate-700" /></div>;
-  if (st.error || (orgView === "home" && !st.data.home_attiva)) return org === "demo" && orgView === "home" ? <DemoPage /> : <NotFound />;
-  if (orgView) return <OrgHome d={st.data} view={orgView} />;
+  if (st.error) return org === "demo" && orgView === "home" ? <DemoPage /> : <NotFound />;
+  // Senza sito dell'organizzatore pubblicato, /{org} mostra l'elenco essenziale degli eventi con iscrizioni aperte.
+  if (orgView) return <><ManageBar org={org} /><OrgHome d={st.data} view={orgView === "home" && st.data.essenziale ? "iscrizioni" : orgView} /></>;
   if (pagina === "iscrizioni") return <PublicRace slugProp={st.data.race_slug} sitePath={`/${org}/${evento}`} />;
-  return <EventSite d={st.data} base={`/${org}/${evento}`} pagina={pagina} />;
+  return <><ManageBar org={org} /><EventSite d={st.data} base={`/${org}/${evento}`} pagina={pagina} /></>;
 }

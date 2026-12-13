@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import OrgModulesAdmin from "@/components/modules/OrgModulesAdmin";
 import PlatformRace from "@/pages/PlatformRace";
+import PlatformWeb from "@/pages/PlatformWeb";
 import { ConfigCard } from "@/pages/AddonAdmin";
 
 const MODS = [["planner", "Event Planner"], ["eventmap", "Event Map"], ["controlroom", "Control Room"]];
@@ -62,7 +63,7 @@ export default function ModulesAdmin({ embedded = false }) {
   const [rows, setRows] = useState(null);
   const [params, setParams] = useSearchParams();
   const orgId = params.get("org");
-  const tab = ["config", "race"].includes(params.get("tab")) ? params.get("tab") : "orgs";
+  const tab = ["config", "race", "web"].includes(params.get("tab")) ? params.get("tab") : "orgs";
   const [race, setRace] = useState({});
   useEffect(() => { if (tab === "orgs") api.get("/platform/race/orgs").then(({ data }) => setRace(Object.fromEntries(data.map((o) => [o.org_id, o])))).catch(() => {}); }, [tab]);
   const load = useCallback(() => api.get("/platform/modules/orgs").then(({ data }) => setRows(data)).catch((e) => toast.error(formatApiError(e.response?.data?.detail))), []);
@@ -87,10 +88,10 @@ export default function ModulesAdmin({ embedded = false }) {
       ) : (
         <>
           <div className="flex gap-1 border-b border-slate-200">
-            {[["orgs", "Organizzazioni"], ["config", "Configurazione globale"], ["race", "Event Race"]].map(([k, l]) => (
+            {[["orgs", "Organizzazioni"], ["config", "Configurazione globale"], ["web", "Event Web"], ["race", "Event Race"]].map(([k, l]) => (
               <button key={k} type="button" onClick={() => go(k === "orgs" ? {} : { tab: k })} className={`px-4 py-2 text-sm font-semibold border-b-2 -mb-px ${tab === k ? "border-[#0ABAB5] text-slate-900" : "border-transparent text-slate-500"}`} data-testid={`modules-admin-tab-${k}`}>{l}</button>))}
           </div>
-          {tab === "race" ? <PlatformRace /> : tab === "config" ? <ConfigCard onSaved={load} /> : !rows ? <p className="text-sm text-slate-400">Caricamento…</p> : <OrgTable rows={rows} race={race} onOpen={(id) => go({ org: id })} />}
+          {tab === "web" ? <PlatformWeb /> : tab === "race" ? <PlatformRace /> : tab === "config" ? <ConfigCard onSaved={load} /> : !rows ? <p className="text-sm text-slate-400">Caricamento…</p> : <OrgTable rows={rows} race={race} onOpen={(id) => go({ org: id })} />}
         </>
       )}
     </div>

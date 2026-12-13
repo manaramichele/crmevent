@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { Eye, Rocket, Copy, ExternalLink, PauseCircle, Save, GripVertical, ArrowUp, ArrowDown, Plus, Trash2, AlertTriangle } from "lucide-react";
 import api, { formatApiError } from "@/lib/api";
 import { ImageUpload } from "@/components/crm";
-import { rid, rp, patchRaceStatus } from "@/lib/race";
+import { rid, rp, wp, patchRaceStatus, useStatus } from "@/lib/race";
 import { useNavigate } from "react-router-dom";
 import { Card, Btn, Field, Toggle, inputCls, selCls } from "@/components/race/ui";
 import { textOn } from "@/pages/race/PublicSite";
@@ -26,7 +26,7 @@ const DEFS = {
   news: { v: [["data", "Data", D], ["titolo", "Titolo", T], ["testo", "Testo", A]] },
   galleria: { v: [["titolo", "Edizione", T], ["immagini", "Immagini", M], ["url", "Link a galleria esterna", T]] },
   risultati: { v: [["titolo", "Titolo (es. Classifica 2026)", T], ["url", "Link", T]] },
-  sponsor: { auto: "Mostra gli sponsor visibili della scheda «Sponsor»." },
+  sponsor: { auto: "Mostra gli sponsor pubblicati della scheda «Sponsor & Partner»." },
   contatti: { auto: "I contatti arrivano dall'identità digitale dell'organizzazione.", f: [["testo", "Testo aggiuntivo", A]] },
   custom: { f: [["testo", "Testo", A], ["immagini", "Immagini", M], ["btn_label", "Testo del pulsante", T], ["btn_url", "Link del pulsante", T]] },
 };
@@ -68,29 +68,6 @@ function Sections({ c, set }) {
     </Card>);
 }
 
-const POS = [["home", "Homepage evento"], ["iscrizioni", "Pagina iscrizioni"], ["footer", "Footer"], ["conferma", "Conferma iscrizione"], ["email", "Email dell'evento"]];
-function Sponsors({ c, set, crm }) {
-  const sp = c.sponsor; const upd = (i, k, v) => set("sponsor", sp.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
-  const add = (extra = {}) => set("sponsor", [...sp, { id: rid(), nome: "", logo_url: "", categoria: c.sponsor_categorie[1] || c.sponsor_categorie[0], descrizione: "", url: "", visibile: false, hero: false, posizioni: ["home"], dal: null, al: null, ...extra }]);
-  const avail = crm.filter((x) => !sp.some((p) => p.company_id === x.company_id));
-  return (
-    <Card title="Sponsor e partner" subtitle="Ogni sponsor compare sul sito solo quando attivi «Visibile»: decidi tu cosa pubblicare." testid="site-sponsors">
-      {avail.length > 0 && <div className="mb-4 rounded-xl bg-slate-50 p-3" data-testid="site-sponsor-crm"><p className="text-sm font-semibold text-slate-700">Sponsor confermati in CRMEvent per questo evento</p><div className="mt-2 flex flex-wrap gap-2">{avail.map((x) => <button key={x.company_id} type="button" onClick={() => add({ ...x, categoria: c.sponsor_categorie.includes(x.categoria) ? x.categoria : c.sponsor_categorie[1] })} className="rounded-full border border-slate-300 bg-white px-3 py-1 text-sm font-semibold hover:border-slate-500" data-testid={`site-sponsor-crm-${x.nome}`}>+ {x.nome}</button>)}</div></div>}
-      <div className="space-y-3">{sp.map((p, i) => (
-        <div key={p.id} className="rounded-xl border border-slate-200 p-3" data-testid={`site-sponsor-${i}`}>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><Field label="Nome"><input className={inputCls} value={p.nome} onChange={(e) => upd(i, "nome", e.target.value)} data-testid={`site-sponsor-${i}-nome`} /></Field>
-            <Field label="Categoria"><select className={inputCls} value={p.categoria} onChange={(e) => upd(i, "categoria", e.target.value)} data-testid={`site-sponsor-${i}-cat`}>{c.sponsor_categorie.map((k) => <option key={k}>{k}</option>)}</select></Field>
-            <Field label="Sito web"><input className={inputCls} value={p.url} placeholder="https://" onChange={(e) => upd(i, "url", e.target.value)} /></Field><Field label="Logo"><ImageUpload value={p.logo_url} onChange={(u) => upd(i, "logo_url", u)} testid={`site-sponsor-${i}-logo`} /></Field></div>
-          <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm"><Toggle checked={p.visibile} onChange={(v) => upd(i, "visibile", v)} label="Visibile sul sito" testid={`site-sponsor-${i}-visibile`} /><Toggle checked={p.hero} onChange={(v) => upd(i, "hero", v)} label="Mostra in apertura (Title Sponsor)" testid={`site-sponsor-${i}-hero`} />
-            {POS.slice(1).map(([k, l]) => <label key={k} className="inline-flex items-center gap-1.5 text-slate-600"><input type="checkbox" checked={p.posizioni.includes(k)} onChange={(e) => upd(i, "posizioni", e.target.checked ? [...p.posizioni, k] : p.posizioni.filter((x) => x !== k))} />{l}</label>)}
-            <span className="inline-flex items-center gap-1 text-slate-500">Visibile dal<input type="date" className={`${inputCls} !h-8 !w-36`} value={p.dal || ""} onChange={(e) => upd(i, "dal", e.target.value || null)} />al<input type="date" className={`${inputCls} !h-8 !w-36`} value={p.al || ""} onChange={(e) => upd(i, "al", e.target.value || null)} /></span>
-            <button type="button" onClick={() => set("sponsor", sp.filter((_, j) => j !== i))} className="ml-auto text-xs font-semibold text-red-600">Elimina</button></div>
-        </div>))}</div>
-      <Btn variant="ghost" className="mt-3" onClick={() => add()} data-testid="site-sponsor-add"><Plus className="h-4 w-4" />Aggiungi sponsor</Btn>
-      <Field label="Categorie (una per riga, dalla più importante)" className="mt-5 max-w-md"><textarea rows={5} className={`${inputCls} h-auto py-2 text-sm`} value={c.sponsor_categorie.join("\n")} onChange={(e) => set("sponsor_categorie", e.target.value.split("\n"))} data-testid="site-sponsor-cats" /></Field>
-    </Card>);
-}
-
 function Graphics({ c, set }) {
   const g = c.grafica; const up = (k, v) => set("grafica", { ...g, [k]: v }); const acc = g.colore_btn || g.colore;
   const lum = (h) => (textOn(h) === "#ffffff" ? 0 : 1); const low = lum(g.colore2) === 1;
@@ -107,7 +84,7 @@ function Graphics({ c, set }) {
     </Card>);
 }
 
-const TABS = [["grafica", "1. Grafica"], ["contenuti", "2. Contenuti"], ["sponsor", "3. Sponsor"], ["impostazioni", "4. Indirizzo e SEO"]];
+const TABS = [["grafica", "1. Grafica"], ["contenuti", "2. Contenuti"], ["impostazioni", "3. Indirizzo e SEO"]];
 const STATI = { bozza: ["Bozza", "bg-slate-100 text-slate-700"], pubblicato: ["Pubblicato", "bg-emerald-100 text-emerald-800"], sospeso: ["Sospeso", "bg-amber-100 text-amber-800"], archiviato: ["Archiviato", "bg-slate-200 text-slate-700"] };
 export function SitePanel({ race }) {
   const [v, setV] = useState(null); const [c, setC] = useState(null); const [slug, setSlug] = useState(""); const [tab, setTab] = useState("grafica"); const [dirty, setDirty] = useState(false); const [busy, setBusy] = useState(false);
@@ -138,14 +115,15 @@ export function SitePanel({ race }) {
       <div className="inline-flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1" role="tablist">{TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${tab === k ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"}`} data-testid={`site-tab-${k}`}>{l}</button>)}</div>
       {tab === "grafica" && <Graphics c={c} set={set} />}
       {tab === "contenuti" && <Sections c={c} set={set} />}
-      {tab === "sponsor" && <Sponsors c={c} set={set} crm={v.crm_sponsor || []} />}
       {tab === "impostazioni" && <>
         <Card title="Indirizzo del sito" testid="site-address">
-          {!v.org_slug && <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="site-need-org-slug">Prima scegli l'indirizzo della tua organizzazione in <a href="/race/impostazioni" className="font-bold underline">Impostazioni → Identità digitale</a>.</p>}
+          {!v.org_slug && <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="site-need-org-slug">Prima scegli l'indirizzo della tua organizzazione in <a href={wp("sito")} className="font-bold underline">Sito organizzatore</a>.</p>}
           <div className="flex items-center rounded-xl border border-slate-300 bg-white"><span className="shrink-0 pl-3 font-mono text-sm text-slate-500">{v.base_url.replace(/^https?:\/\//, "")}/{v.org_slug || "organizzazione"}/</span><input value={slug} onChange={(e) => { setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "")); setDirty(true); }} placeholder="christmasrun2027" aria-label="Indirizzo del sito" className="h-11 min-w-0 flex-1 rounded-r-xl bg-transparent px-1 font-mono text-sm outline-none" data-testid="site-slug" /></div>
           <p className="mt-1 text-xs text-slate-500">Se lo cambi dopo la pubblicazione, il vecchio indirizzo continuerà a funzionare e porterà al nuovo.</p>
           <div className="mt-4 flex flex-wrap gap-2"><Btn variant="ghost" onClick={() => window.confirm("Archiviare il sito? Resta visibile come edizione conclusa, con le iscrizioni chiuse.") && state("archivia", "Sito archiviato")} disabled={busy || !v.ha_pubblicato} data-testid="site-archive">Archivia (edizione conclusa)</Btn></div>
         </Card>
+        {race.race_attivo === false && <Card title="Iscrizioni su un altro sistema" subtitle="Event Race non è attivo: puoi far puntare il pulsante «Iscriviti» a un sistema di iscrizione esterno." testid="site-external-enroll">
+          <Field label="Link alle iscrizioni" className="max-w-md"><input className={inputCls} placeholder="https://" value={c.grafica.iscrizioni_url || ""} onChange={(e) => set("grafica", { ...c.grafica, iscrizioni_url: e.target.value })} data-testid="site-external-enroll-url" /></Field></Card>}
         <Card title="Motori di ricerca e condivisione" subtitle="Facoltativo: se lasci vuoto usiamo titolo, sottotitolo e immagine principale." testid="site-seo">
           <div className="grid gap-4 sm:grid-cols-2"><Field label="Titolo per Google"><input className={inputCls} maxLength={70} value={c.seo.titolo} onChange={(e) => set("seo", { ...c.seo, titolo: e.target.value })} data-testid="site-seo-titolo" /></Field><Field label="Immagine di condivisione"><ImageUpload value={c.seo.immagine_url} onChange={(u) => set("seo", { ...c.seo, immagine_url: u })} testid="site-seo-img" noun="immagine" /></Field>
             <Field label="Descrizione" className="sm:col-span-2"><textarea rows={2} maxLength={170} className={`${inputCls} h-auto py-2`} value={c.seo.descrizione} onChange={(e) => set("seo", { ...c.seo, descrizione: e.target.value })} data-testid="site-seo-descrizione" /></Field></div>
@@ -158,23 +136,24 @@ export function SitePanel({ race }) {
 }
 
 const IDF = [["nome_pubblico", "Nome pubblico", T], ["descrizione", "Presentazione", A], ["logo_url", "Logo", I], ["cover_url", "Immagine di copertina", I], ["favicon_url", "Favicon", I], ["email", "Email pubblica", T], ["telefono", "Telefono", T], ["indirizzo", "Indirizzo", T], ["sito_web", "Sito web esterno", T], ["facebook", "Facebook (link)", T], ["instagram", "Instagram (link)", T], ["youtube", "YouTube (link)", T], ["tiktok", "TikTok (link)", T], ["privacy_url", "Link all'informativa privacy", T], ["dati_legali", "Dati legali (ragione sociale, P. IVA…)", A], ["dominio", "Dominio istituzionale (facoltativo)", T]];
+const ESSENTIAL = ["nome_pubblico", "logo_url", "email", "telefono", "privacy_url", "dati_legali"];
 export function IdentityCard() {
-  const navigate = useNavigate();
+  const navigate = useNavigate(); const full = !!useStatus()?.web?.can_manage;
   const [d, setD] = useState(null); const [busy, setBusy] = useState(false); const [orig, setOrig] = useState(null); const [vecchio, setVecchio] = useState("reindirizza");
   useEffect(() => { api.get("/race/identity").then(({ data }) => { setD(data); setOrig(data.slug || null); }).catch(fail); }, []);
   if (!d) return null;
   const set = (k, v) => setD((o) => ({ ...o, [k]: v }));
-  const save = async () => { setBusy(true); try { const { data } = await api.put("/race/identity", { slug: d.slug || "", home_attiva: d.home_attiva, dati: d, vecchio }); setD(data); setOrig(data.slug || null); setVecchio("reindirizza"); toast.success("Identità digitale salvata"); const moved = data.slug && !window.location.pathname.startsWith(`/${data.slug}`); patchRaceStatus({ slug: data.slug || null, home_attiva: data.home_attiva }); if (moved) navigate(rp("impostazioni"), { replace: true }); } catch (e) { fail(e); } setBusy(false); };
+  const save = async () => { setBusy(true); try { const { data } = await api.put("/race/identity", { slug: d.slug || "", home_attiva: d.home_attiva, dati: d, vecchio }); setD(data); setOrig(data.slug || null); setVecchio("reindirizza"); toast.success("Identità digitale salvata"); const moved = data.slug && !window.location.pathname.startsWith(`/${data.slug}`); patchRaceStatus({ slug: data.slug || null, home_attiva: data.home_attiva }); if (moved) navigate(window.location.pathname.includes("/gestione/web") ? wp("sito") : rp("impostazioni"), { replace: true }); } catch (e) { fail(e); } setBusy(false); };
   const url = d.slug ? `${d.base_url}/${d.slug}` : null;
   return (
-    <Card title="Identità digitale" subtitle="Il tuo spazio web: indirizzo, logo, colori e contatti usati dalla homepage e dai siti dei tuoi eventi." testid="identity-card">
+    <Card title="Identità digitale" subtitle={full ? "Il tuo spazio web: indirizzo, logo, colori e contatti usati dalla homepage e dai siti dei tuoi eventi." : "Indirizzo, logo e colori usati dalle pagine di iscrizione. Il sito completo dell'organizzazione si gestisce con Event Web."} testid="identity-card">
       <Field label="Indirizzo della tua organizzazione" hint="Lettere minuscole, numeri e trattini. Se lo cambi, il vecchio indirizzo porterà al nuovo."><div className="flex max-w-xl items-center rounded-xl border border-slate-300 bg-white"><span className="shrink-0 pl-3 font-mono text-sm text-slate-500">{d.base_url.replace(/^https?:\/\//, "")}/</span><input value={d.slug || ""} onChange={(e) => set("slug", e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))} placeholder="nome-organizzazione" className="h-11 min-w-0 flex-1 rounded-r-xl bg-transparent px-1 font-mono text-sm outline-none" data-testid="identity-slug" /></div></Field>
       {orig && d.slug && d.slug !== orig && <fieldset className="mt-3 max-w-xl rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" data-testid="identity-old-choice"><legend className="px-1 font-semibold">Cosa fare del vecchio indirizzo «{orig}»?</legend>
         {[["reindirizza", "Mantienilo come reindirizzamento (consigliato)", "I collegamenti già distribuiti continuano a funzionare e portano al nuovo indirizzo."], ["libera", "Chiedi di liberarlo", "La liberazione deve essere autorizzata dall'assistenza CRMEvent. Fino ad allora resta un reindirizzamento; dopo, i vecchi collegamenti potrebbero non funzionare più o portare a un'altra organizzazione."]].map(([k, l, h]) => (
           <label key={k} className="mt-2 flex cursor-pointer items-start gap-2"><input type="radio" name="vecchio-indirizzo" checked={vecchio === k} onChange={() => setVecchio(k)} className="mt-1 accent-[#ff5a3c]" data-testid={`identity-old-${k}`} /><span><b>{l}</b><span className="block text-xs">{h}</span></span></label>))}</fieldset>}
       {d.precedenti?.length > 0 && <p className="mt-2 text-xs text-slate-500" data-testid="identity-previous">Indirizzi precedenti che portano qui: {d.precedenti.map((p) => `/${p.old}${p.richiesta_liberazione ? " (liberazione richiesta)" : ""}`).join(", ")}</p>}
-      <div className="mt-4 flex flex-wrap items-center gap-4"><Toggle checked={d.home_attiva} onChange={(v) => set("home_attiva", v)} label="Homepage pubblica dell'organizzazione attiva" testid="identity-home" />{url && d.home_attiva && <a href={`/${d.slug}?vista=pubblica`} target="_blank" rel="noreferrer" className="text-sm font-semibold underline" data-testid="identity-open">Apri {url.replace(/^https?:\/\//, "")}</a>}</div>
-      <div className="mt-5 grid gap-4 sm:grid-cols-2">{IDF.map(([k, l, t]) => <Field key={k} label={l} className={t === A ? "sm:col-span-2" : ""}><Input type={t} value={d[k]} onChange={(v) => set(k, v)} testid={`identity-${k}`} /></Field>)}
+      {full && <div className="mt-4 flex flex-wrap items-center gap-4"><Toggle checked={d.home_attiva} onChange={(v) => set("home_attiva", v)} label="Homepage pubblica dell'organizzazione attiva" testid="identity-home" />{url && d.home_attiva && <a href={`/${d.slug}`} target="_blank" rel="noreferrer" className="text-sm font-semibold underline" data-testid="identity-open">Apri {url.replace(/^https?:\/\//, "")}</a>}</div>}
+      <div className="mt-5 grid gap-4 sm:grid-cols-2">{IDF.filter(([k]) => full || ESSENTIAL.includes(k)).map(([k, l, t]) => <Field key={k} label={l} className={t === A ? "sm:col-span-2" : ""}><Input type={t} value={d[k]} onChange={(v) => set(k, v)} testid={`identity-${k}`} /></Field>)}
         <div className="flex gap-4">{[["colore", "Colore principale"], ["colore2", "Colore secondario"]].map(([k, l]) => <label key={k} className="text-sm font-semibold text-slate-700">{l}<input type="color" value={d[k]} onChange={(e) => set(k, e.target.value)} className="mt-1.5 block h-11 w-16 cursor-pointer rounded-lg border border-slate-300" data-testid={`identity-${k}`} /></label>)}</div></div>
       {d.dominio && url && <p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Per collegare <b>{d.dominio}</b>: nel pannello del tuo dominio imposta un reindirizzamento (redirect 301) verso <b className="font-mono">{url}</b>.</p>}
       <Btn className="mt-5" onClick={save} disabled={busy} data-testid="identity-save">Salva identità digitale</Btn>
@@ -182,7 +161,7 @@ export function IdentityCard() {
 }
 
 // Procedura guidata: l'organizzazione sceglie il proprio indirizzo prima di entrare nello spazio Event Race.
-export function IdentitySetup() {
+export function IdentitySetup({ module = "race" }) {
   const navigate = useNavigate();
   const [d, setD] = useState(null); const [chk, setChk] = useState(null); const [busy, setBusy] = useState(false);
   const slugify = (v) => v.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9-]/g, "").slice(0, 50);
@@ -195,12 +174,12 @@ export function IdentitySetup() {
   }, [slug]);
   if (!d) return null;
   const ok = chk?.name === slug && chk.available;
-  const save = async () => { setBusy(true); try { const { data } = await api.put("/race/identity", { slug, dati: { nome_pubblico: d.nome } }); patchRaceStatus({ slug: data.slug, home_attiva: data.home_attiva }); toast.success("Indirizzo creato"); navigate(rp(), { replace: true }); } catch (e) { fail(e); setBusy(false); } };
+  const save = async () => { setBusy(true); try { const { data } = await api.put("/race/identity", { slug, dati: { nome_pubblico: d.nome } }); patchRaceStatus({ slug: data.slug, home_attiva: data.home_attiva }); toast.success("Indirizzo creato"); navigate(module === "web" ? wp() : rp(), { replace: true }); } catch (e) { fail(e); setBusy(false); } };
   return (
     <div className="mx-auto max-w-xl" data-testid="identity-setup">
       <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#ff5a3c]">Primo passo</p>
       <h1 className="mt-2 font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Scegli l'indirizzo della tua organizzazione</h1>
-      <p className="mt-2 text-sm text-slate-600">È l'indirizzo del tuo spazio Event Race e della tua pagina pubblica. Potrai cambiarlo in seguito dalle Impostazioni: il vecchio indirizzo porterà al nuovo.</p>
+      <p className="mt-2 text-sm text-slate-600">È l'indirizzo unico della tua organizzazione, usato da Event Web e da Event Race per le pagine pubbliche. Potrai cambiarlo in seguito dalle Impostazioni: il vecchio indirizzo porterà al nuovo.</p>
       <div className="mt-6 space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
         <Field label="Nome pubblico"><Input value={d.nome} onChange={(v) => setD((o) => ({ ...o, nome: v }))} testid="identity-setup-nome" /></Field>
         <Field label="Indirizzo" hint="Lettere minuscole, numeri e trattini, almeno 3 caratteri.">

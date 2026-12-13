@@ -1,15 +1,30 @@
 import { NavLink, useNavigate } from "react-router-dom";
-import { LayoutDashboard, CalendarDays, Users, Settings, ArrowLeftRight, Sparkles, LogOut, Flag, Contact, ExternalLink } from "lucide-react";
-import { rp } from "@/lib/race";
+import { LayoutDashboard, CalendarDays, Users, Settings, ArrowLeftRight, Sparkles, LogOut, Flag, Contact, ExternalLink, Globe, Handshake, PanelsTopLeft } from "lucide-react";
+import { rp, wp } from "@/lib/race";
 import { useAuth } from "@/context/AuthContext";
 
 const nav = (st) => [
   { to: rp("", st), label: "Dashboard", icon: LayoutDashboard, end: true, id: "dashboard" },
   { to: rp("eventi", st), label: "Eventi", icon: CalendarDays, id: "eventi" },
-  { to: rp("iscritti", st), label: "Iscritti", icon: Users, id: "iscritti" },
+  { to: rp("iscritti", st), label: "Iscrizioni", icon: Users, id: "iscritti" },
   { to: rp("partecipanti", st), label: "Partecipanti", icon: Contact, id: "partecipanti" },
   { to: rp("impostazioni", st), label: "Impostazioni", icon: Settings, id: "impostazioni" },
 ];
+
+const webNav = (st) => [
+  { to: wp("", st), label: "Dashboard", icon: LayoutDashboard, end: true, id: "web-dashboard" },
+  { to: wp("sito", st), label: "Sito organizzatore", icon: Globe, id: "web-sito" },
+  { to: wp("eventi", st), label: "Siti degli eventi", icon: PanelsTopLeft, id: "web-eventi" },
+  { to: wp("sponsor", st), label: "Sponsor & Partner", icon: Handshake, id: "web-sponsor" },
+  { to: wp("impostazioni", st), label: "Impostazioni", icon: Settings, id: "web-impostazioni" },
+];
+
+export const WebLogo = ({ light }) => (
+  <span className="inline-flex items-center gap-2 whitespace-nowrap font-display text-base font-extrabold tracking-tight" data-testid="web-logo">
+    <span className="grid h-8 w-8 place-items-center rounded-lg bg-[#0e7490] text-white"><Globe className="h-4 w-4" /></span>
+    <span className={light ? "text-white" : "text-slate-900"}>Event <span className="text-[#22b8cf]">Web</span></span>
+  </span>
+);
 
 export const RaceLogo = ({ light }) => (
   <span className="inline-flex items-center gap-2 whitespace-nowrap font-display text-base font-extrabold tracking-tight" data-testid="race-logo">
@@ -18,9 +33,13 @@ export const RaceLogo = ({ light }) => (
   </span>
 );
 
-export function RaceLayout({ children, raceOnly, status, setup }) {
-  const NAV = setup ? [] : nav(status);
-  const pub = !setup && status?.slug ? `/${status.slug}?vista=pubblica` : null;
+export function RaceLayout({ children, raceOnly, status, setup, module = "race" }) {
+  const web = module === "web";
+  const NAV = setup ? [] : web ? webNav(status) : nav(status);
+  const Logo = web ? WebLogo : RaceLogo;
+  const home = web ? wp("", status) : rp("", status);
+  const other = !setup && (web ? status?.can_manage && { to: rp("", status), label: "Vai a Event Race", icon: Flag, id: "to-race" } : status?.web?.can_manage && { to: wp("", status), label: "Vai a Event Web", icon: Globe, id: "to-web" });
+  const pub = !setup && status?.slug ? `/${status.slug}` : null;
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const link = (n, mobile) => (
@@ -37,9 +56,10 @@ export function RaceLayout({ children, raceOnly, status, setup }) {
   return (
     <div className="min-h-screen bg-slate-50 lg:flex" data-testid="race-layout">
       <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col bg-[#0b1220] p-4 lg:flex">
-        <button onClick={() => navigate(rp("", status))} className="mb-6 px-1 text-left"><RaceLogo light /></button>
-        <nav className="flex-1 space-y-1" aria-label="Menu Event Race">{NAV.map((n) => link(n))}</nav>
-        {pub && <a href={pub} target="_blank" rel="noreferrer" data-testid="race-view-public" title={status.home_attiva ? "Apri il sito come lo vede un visitatore" : "La homepage pubblica non è ancora attiva: la attivi da Impostazioni"}
+        <button onClick={() => navigate(home)} className="mb-6 px-1 text-left"><Logo light /></button>
+        <nav className="flex-1 space-y-1" aria-label={web ? "Menu Event Web" : "Menu Event Race"}>{NAV.map((n) => link(n))}</nav>
+        {other && <button onClick={() => navigate(other.to)} data-testid={`module-${other.id}`} className="mb-2 flex items-center gap-3 rounded-lg border border-white/15 px-3 py-2.5 text-sm font-semibold text-slate-200 transition-colors hover:bg-white/10"><other.icon className="h-4 w-4" />{other.label}</button>}
+        {pub && <a href={pub} target="_blank" rel="noreferrer" data-testid="race-view-public" title="Apri il sito come lo vede un visitatore"
           className="mb-2 flex items-center gap-3 rounded-lg bg-[#ff5a3c] px-3 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#e94e31]"><ExternalLink className="h-4 w-4" />Visualizza sito pubblico</a>}
         <button onClick={() => navigate(switcher.to)} data-testid={switcher.id}
           className="mb-2 flex items-center gap-3 rounded-lg border border-white/15 px-3 py-2.5 text-sm font-semibold text-slate-200 transition-colors hover:bg-white/10">
@@ -52,8 +72,9 @@ export function RaceLayout({ children, raceOnly, status, setup }) {
       </aside>
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4 lg:hidden">
-          <RaceLogo />
-          {pub && <a href={pub} target="_blank" rel="noreferrer" data-testid="race-view-public-mobile" aria-label="Visualizza sito pubblico" className="ml-auto mr-2 inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#ff5a3c] px-3 text-xs font-semibold text-white"><ExternalLink className="h-3.5 w-3.5" />Sito</a>}
+          <Logo />
+          {other && <button onClick={() => navigate(other.to)} data-testid={`module-${other.id}-mobile`} aria-label={other.label} className="ml-auto mr-2 inline-flex h-9 items-center rounded-lg border border-slate-300 px-2.5 text-slate-700"><other.icon className="h-4 w-4" /></button>}
+          {pub && <a href={pub} target="_blank" rel="noreferrer" data-testid="race-view-public-mobile" aria-label="Visualizza sito pubblico" className={`${other ? "" : "ml-auto "}mr-2 inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#ff5a3c] px-3 text-xs font-semibold text-white`}><ExternalLink className="h-3.5 w-3.5" />Sito</a>}
           <button onClick={() => navigate(switcher.to)} data-testid={`${switcher.id}-mobile`} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700">
             <switcher.icon className="h-3.5 w-3.5" />{raceOnly ? "Scopri CRMEvent" : "CRMEvent"}
           </button>

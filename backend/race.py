@@ -20,6 +20,7 @@ from pymongo.errors import DuplicateKeyError
 
 import race_shop
 import race_site
+import sponsor_hub
 import race_comms
 
 BIB_MAX = 9999999
@@ -196,6 +197,11 @@ class ServiceIn(BaseModel):
     race_only: bool = False
 
 
+class ServiceStateIn(BaseModel):
+    stato: str = Field(pattern="^(nascosto|visibile|attivo)$")
+    race_only: bool = False
+
+
 class ItemIn(BaseModel):
     quota_id: str
     categoria_id: Optional[str] = None
@@ -296,7 +302,33 @@ def build(db, deps: dict):
 
     async def svc(org_id: str) -> dict:
         s = await db.org_services.find_one({"org_id": org_id, "service": SERVICE}, {"_id": 0}) or {}
-        return {"active": bool(s.get("active")), "race_only": bool(s.get("active") and s.get("race_only"))}
+        return {"active": bool(s.get("active")), "visible": bool(s.get("visible", s.get("active"))), "race_only": bool(s.get("active") and s.get("race_only"))}
+
+    async def web_svc(org_id: str) -> dict:
+        """Event Web per l'organizzazione. Senza una scelta esplicita del Super Admin resta attivo solo per chi aveva già un sito pubblicato con Event Race (continuità del servizio)."""
+        s = await db.org_services.find_one({"org_id": org_id, "service": "web"}, {"_id": 0})
+        if s is not None:
+            return {"active": bool(s.get("active")), "visible": bool(s.get("visible", s.get("active"))), "legacy": False}
+        if not (await svc(org_id))["active"]:
+            return {"active": False, "visible": False, "legacy": False}
+        o = await db.organizations.find_one({"id": org_id}, {"_id": 0, "sito.home_attiva": 1}) or {}
+        on = bool((o.get("sito") or {}).get("home_attiva")) or bool(await db.race_events.find_one({"org_id": org_id, "sito.stato": "pubblicato"}, {"_id": 1}))
+        return {"active": on, "visible": on, "legacy": on}
+
+    def _admin(user: dict) -> dict:
+        if user.get("org_role") not in ("admin_org", "superadmin"):
+            raise HTTPException(status_code=403, detail="Area riservata agli amministratori dell'organizzazione")
+        return user
+
+    async def web_editor(user: dict = Depends(require_member)) -> dict:
+        if not (await web_svc(user["org_id"]))["active"]:
+            raise HTTPException(status_code=403, detail="Event Web non è attivo per questa organizzazione")
+        return _admin(user)
+
+    async def any_editor(user: dict = Depends(require_member)) -> dict:
+        if not ((await svc(user["org_id"]))["active"] or (await web_svc(user["org_id"]))["active"]):
+            raise HTTPException(status_code=403, detail="Event Web ed Event Race non sono attivi per questa organizzazione")
+        return _admin(user)
 
     async def is_race_only(org_id: str) -> bool:
         return (await svc(org_id))["race_only"]
@@ -320,6 +352,7 @@ def build(db, deps: dict):
         await db.race_bib_log.create_index([("race_id", 1), ("at", -1)])
         await shop["ensure_indexes"]()
         await site["ensure_indexes"]()
+        await hub["ensure_indexes"]()
 
     def _pkey(d: dict, fallback: str) -> str:
         n = lambda v: re.sub(r"\s+", " ", unicodedata.normalize("NFKD", str(v or "")).encode("ascii", "ignore").decode().lower().strip())
@@ -367,9 +400,11 @@ def build(db, deps: dict):
 
     shop = race_shop.build(db, {"editor": editor, "sa": sa, "race": _race, "reserve": _reserve, "release": _release, "audit": audit, "pay": PAY})
     r.include_router(shop["router"])
-    site = race_site.build(db, {"editor": editor, "sa": sa, "race": _race, "event": _event, "audit": audit, "svc": svc, "app_url": (os.environ.get("FRONTEND_URL") or app_url).rstrip("/"), "public": lambda x: _public(x, False)})
+    hub = sponsor_hub.build(db, {"any_editor": any_editor, "audit": audit})
+    r.include_router(hub["router"])
+    site = race_site.build(db, {"web_editor": web_editor, "any_editor": any_editor, "web_svc": web_svc, "hub": hub, "editor": editor, "sa": sa, "race": _race, "event": _event, "audit": audit, "svc": svc, "app_url": (os.environ.get("FRONTEND_URL") or app_url).rstrip("/"), "public": lambda x: _public(x, False)})
     r.include_router(site["router"])
-    comms = race_comms.build(db, {"editor": editor, "sa": sa, "race": _race, "event": _event, "audit": audit, "svc": svc, "logger": log, "app_url": (os.environ.get("FRONTEND_URL") or app_url).rstrip("/")})
+    comms = race_comms.build(db, {"editor": editor, "sa": sa, "race": _race, "event": _event, "audit": audit, "svc": svc, "hub": hub, "logger": log, "app_url": (os.environ.get("FRONTEND_URL") or app_url).rstrip("/")})
     r.include_router(comms["router"])
     _bg = set()
 
@@ -432,7 +467,10 @@ def build(db, deps: dict):
     async def status(user: dict = Depends(require_member)):
         s = await svc(user["org_id"])
         sito = (await db.organizations.find_one({"id": user["org_id"]}, {"_id": 0, "sito.slug": 1, "sito.home_attiva": 1}) or {}).get("sito") or {}
-        return {**s, "can_manage": s["active"] and user.get("org_role") in ("admin_org", "superadmin"), "slug": sito.get("slug") or None, "home_attiva": bool(sito.get("home_attiva"))}
+        adm = user.get("org_role") in ("admin_org", "superadmin")
+        w = await web_svc(user["org_id"])
+        return {**s, "can_manage": s["active"] and adm, "slug": sito.get("slug") or None, "home_attiva": bool(sito.get("home_attiva")), "is_admin": adm,
+                "web": {"active": w["active"], "visible": w["visible"], "can_manage": w["active"] and adm}}
 
     @r.get("/race/subdomain/check")
     async def sub_check(name: str, rid: Optional[str] = None, user: dict = Depends(editor)):
@@ -526,6 +564,7 @@ def build(db, deps: dict):
         await db.race_brevo_map.update_many({"org_id": org, "kind": "evento", "ref": rid}, {"$set": {"evento_eliminato_at": _iso()}})
         await db.race_events.delete_one({"org_id": org, "id": rid})
         if modo == "tutto":
+            await db.sponsor_links.delete_many({"org_id": org, "scope": "evento", "event_id": x["event_id"]})
             await db.events.delete_one({"org_id": org, "id": x["event_id"], "origine": "race"})
         return files
 
@@ -560,7 +599,11 @@ def build(db, deps: dict):
         why = None
         if regs or orders:
             why = f"Questa organizzazione ha {regs} iscrizioni e {orders} ordini su eventi reali: per gli obblighi di conservazione il reset non è possibile. Archivia gli eventi interessati oppure elimina singolarmente quelli vuoti."
-        return {"org_id": oid, "org": org.get("nome"), "possibile": why is None, "motivo": why, "eventi": rows, "indirizzo": s.get("slug") or None, "identita": bool(s),
+        web = (await web_svc(oid))["active"]
+        siti = sum(1 for x in evs if (x.get("sito") or {}).get("stato"))
+        return {"org_id": oid, "org": org.get("nome"), "possibile": why is None, "motivo": why, "eventi": rows, "indirizzo": None if web else s.get("slug") or None, "identita": bool(s) and not web, "web_attivo": web,
+                "dipendenze": ([f"Event Web è attivo: indirizzo «/{s.get('slug')}», identità digitale e sponsor istituzionali restano a Event Web" if s.get("slug") else "Event Web è attivo: identità digitale e sponsor istituzionali restano a Event Web"] if web else [])
+                + ([f"{siti} siti evento gestiti in Event Web verranno eliminati insieme ai rispettivi eventi"] if siti else []),
                 "reindirizzamenti": await db.race_slug_history.count_documents({"org_id": oid, "annullato": {"$ne": True}}),
                 "prodotti": await db.race_products.count_documents({"org_id": oid}), "comunicazioni": await db.race_messages.count_documents({"org_id": oid}),
                 "contatti": await db.race_contacts.count_documents({"org_id": oid}), "iscrizioni_reali": regs, "ordini_reali": orders,
@@ -588,9 +631,12 @@ def build(db, deps: dict):
             i = await _delete_info(x, True)
             files += await _purge(x, "race" if i["condiviso"] or not i["creato_in_race"] else "tutto", data=bool(x.get("demo")))
         keep = [d async for d in db.events.find({"org_id": org_id}, {"_id": 0})] + [d async for d in db.sponsors.find({"org_id": org_id}, {"_id": 0})] + [{k: v for k, v in org.items() if k != "sito"}]
-        files += await _drop_files(org_id, [org.get("sito") or {}], keep)
-        await db.organizations.update_one({"id": org_id}, {"$unset": {"sito": ""}})
-        for c in ("race_slug_history", "race_products", "race_messages", "race_message_log", "race_contacts", "race_bib_log"):
+        if not info["web_attivo"]:
+            files += await _drop_files(org_id, [org.get("sito") or {}], keep)
+            await db.organizations.update_one({"id": org_id}, {"$unset": {"sito": ""}})
+            await db.race_slug_history.delete_many({"org_id": org_id})
+        await db.race_slug_history.delete_many({"org_id": org_id, "kind": "evento"})
+        for c in ("race_products", "race_messages", "race_message_log", "race_contacts", "race_bib_log"):
             await db[c].delete_many({"org_id": org_id})
         await db.race_brevo_map.update_many({"org_id": org_id, "kind": "evento"}, {"$set": {"evento_eliminato_at": _iso()}})
         await audit(admin, "race_reset", org_id=org_id, org_name=org.get("nome"), detail=f"{len(info['eventi'])} eventi · indirizzo {info['indirizzo'] or '—'} · {info['reindirizzamenti']} reindirizzamenti · {info['contatti']} contatti · {files} file")
@@ -651,10 +697,13 @@ def build(db, deps: dict):
         x.pop("site_slug", None)
         if (x.get("sito") or {}).get("bozza"):  # nuova edizione: stessi contenuti e grafica, sito in bozza; sponsor copiati solo su richiesta e da verificare
             c = {**x["sito"]["bozza"]}
-            c["sponsor"] = [{**p, "visibile": False} for p in c.get("sponsor") or []] if sponsor else []
+            c["sponsor"] = []
             x["sito"] = {"stato": "bozza", "bozza": c, "updated_at": _iso()}
         else:
             x.pop("sito", None)
+        x["sponsor_migrati"] = _iso()
+        if sponsor:
+            await hub["copy_event"](user["org_id"], src["event_id"], ev["id"])
         ids = await shop["copy_catalog"](rid, x) if prodotti else {}
         x["quote"] = [{**q, "inclusi": [ids[i] for i in q.get("inclusi") or [] if i in ids]} for q in x.get("quote") or []]
         await db.race_events.insert_one({**x})
@@ -1075,7 +1124,7 @@ def build(db, deps: dict):
                         + (f"<h3 style='margin:20px 0 6px'>Ritiro del pettorale</h3><p style='white-space:pre-line'>{escape(ritiro)}</p>" if ritiro else "")
                         + f"<p style='margin:20px 0'><a href='{app_url}/iscrizioni/ordine/{o['token']}' style='background:#0ea5a4;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none'>Vedi la tua iscrizione</a></p>"
                         f"<p style='font-size:12px;color:#94a3b8'>Ordine {escape(o['numero'])} · Iscrizioni gestite con CRMEvent Race</p></div>")
-                mid = None if x.get("demo") or not to else await send_email(to=to, subject=f"Il tuo pettorale – {ev.get('nome')}", html=html)
+                mid = None if x.get("demo") or not to else await send_email(to=to, subject=f"Il tuo pettorale – {ev.get('nome')}", html=html + await _sp_html(x, "email_pettorale"))
                 sent, skipped = sent + (1 if mid else 0), skipped + (0 if mid else 1)
                 for g in regs:
                     await db.race_registrations.update_one({"id": g["id"]}, {"$set": {"pettorale_comunicato": g["pettorale"], "pettorale_comunicato_at": _iso()}})
@@ -1209,6 +1258,14 @@ def build(db, deps: dict):
             raise HTTPException(status_code=422, detail="Per questa quota serve la data di nascita di ogni partecipante")
         return out
 
+    async def _sp_html(x: dict, canale: str) -> str:
+        """Loghi degli sponsor di questo evento autorizzati per il canale email indicato."""
+        base = (os.environ.get("FRONTEND_URL") or app_url).rstrip("/")
+        sp = await hub["live"](x["org_id"], x["event_id"], x, {canale})
+        cells = "".join(f"<img src='{escape(base + p['logo_url'] if p['logo_url'].startswith('/') else p['logo_url'])}' alt='{escape(p['nome'])}' style='max-height:36px;margin:0 8px'>" if p.get("logo_url")
+                        else f"<span style='margin:0 8px;font-weight:bold'>{escape(p['nome'])}</span>" for p in sp[:8])
+        return f"<div style='font-family:Arial,sans-serif;max-width:560px;margin:auto;text-align:center;padding:14px 0;border-top:1px solid #eee;font-size:12px;color:#64748b'>Con il sostegno di<br><br>{cells}</div>" if cells else ""
+
     async def _mail(x: dict, ev: dict, o: dict, regs: list):
         to = (o["buyer"].get("email") or "").strip()
         if not to or x.get("demo"):
@@ -1230,7 +1287,7 @@ def build(db, deps: dict):
                 + f"<p style='margin:20px 0'><a href='{app_url}/iscrizioni/ordine/{o['token']}' style='background:#0ea5a4;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none'>Vedi la tua iscrizione</a></p>"
                 f"<p style='font-size:12px;color:#94a3b8'>Iscrizioni gestite con CRMEvent Race</p></div>")
         try:
-            mid = await send_email(to=to, subject=f"Iscrizione confermata – {ev.get('nome')}", html=html)
+            mid = await send_email(to=to, subject=f"Iscrizione confermata – {ev.get('nome')}", html=html + await _sp_html(x, "email_conferma"))
             await db.race_orders.update_one({"id": o["id"]}, {"$push": {"storico": {"at": _iso(), "azione": "Email di conferma inviata" if mid else "Email di conferma non spedita (indirizzo di prova)"}}})
         except Exception as e:  # la conferma resta valida anche se l'email non parte
             log.warning("race confirm mail failed: %s", e)
@@ -1433,7 +1490,10 @@ def build(db, deps: dict):
         out = []
         for o in await db.organizations.find({}, {"_id": 0, "id": 1, "nome": 1, "type": 1}).sort("nome", 1).to_list(5000):
             a = act.get(o["id"]) or {}
+            w = await web_svc(o["id"])
             out.append({"org_id": o["id"], "nome": o["nome"], "tipo": o.get("type"), "active": bool(a.get("active")), "race_only": bool(a.get("active") and a.get("race_only")),
+                        "stato": "attivo" if a.get("active") else "visibile" if a.get("visible") else "nascosto", "updated_at": a.get("updated_at"), "updated_by": a.get("updated_by"),
+                        "web": "attivo" if w["active"] else "visibile" if w["visible"] else "nascosto",
                         "eventi": await db.race_events.count_documents({"org_id": o["id"]}) if a else 0,
                         "iscritti": await db.race_registrations.count_documents({"org_id": o["id"], "stato": "confermata"}) if a else 0})
         return out
@@ -1444,11 +1504,24 @@ def build(db, deps: dict):
         if not org:
             raise HTTPException(status_code=404, detail="Organizzazione non trovata")
         await db.org_services.update_one({"org_id": org_id, "service": SERVICE}, {"$set": {
-            "active": body.active, "race_only": bool(body.active and body.race_only), "updated_at": _iso(), "billing": "attivazione_super_admin",
+            "active": body.active, "visible": body.active, "race_only": bool(body.active and body.race_only), "updated_at": _iso(), "updated_by": admin.get("email"), "billing": "attivazione_super_admin",
             **({"activated_at": _iso(), "activated_by": admin.get("email")} if body.active else {"deactivated_at": _iso()})}}, upsert=True)
         await audit(admin, "race_service_" + ("activated" if body.active else "deactivated"), org_id=org_id, org_name=org.get("nome"),
                     detail="solo Race" if body.active and body.race_only else None)
         return {"ok": True}
+
+    @r.put("/platform/services/{org_id}/{service}")
+    async def sa_service_state(org_id: str, service: str, body: ServiceStateIn, admin: dict = Depends(sa)):
+        """Event Web ed Event Race: Nascosto / Visibile ma non attivo / Visibile e attivo, indipendenti tra loro. Nessun dato viene cancellato."""
+        org = await db.organizations.find_one({"id": org_id}, {"_id": 0, "nome": 1})
+        if not org or service not in ("web", "race"):
+            raise HTTPException(status_code=404, detail="Organizzazione o modulo non trovato")
+        on = body.stato == "attivo"
+        await db.org_services.update_one({"org_id": org_id, "service": service}, {"$set": {
+            "active": on, "visible": body.stato != "nascosto", "updated_at": _iso(), "updated_by": admin.get("email"), "billing": "attivazione_super_admin",
+            **({"race_only": bool(on and body.race_only)} if service == "race" else {}), **({"activated_at": _iso(), "activated_by": admin.get("email")} if on else {"deactivated_at": _iso()})}}, upsert=True)
+        await audit(admin, f"{service}_service_state", org_id=org_id, org_name=org.get("nome"), detail={"nascosto": "nascosto", "visibile": "visibile ma non attivo", "attivo": "visibile e attivo"}[body.stato] + (" · solo Race" if service == "race" and on and body.race_only else ""))
+        return {"ok": True, "stato": body.stato}
 
     @r.get("/platform/race/monitor")
     async def sa_monitor(admin: dict = Depends(sa)):
@@ -1476,7 +1549,10 @@ def build(db, deps: dict):
                            "ultimi_7_giorni": await db.race_registrations.count_documents({**regs, "created_at": {"$gte": week}})},
             "errori": {"ultimi_7_giorni": {k: await db.race_errors.count_documents({"kind": k, "at": {"$gte": week}}) for k in ("iscrizione", "api", "pubblicazione")},
                        "recenti": [{"at": e["at"], "kind": e["kind"], "status": e.get("status"), "motivo": e.get("motivo"), "org": names.get(e.get("org_id")), "evento": slugs.get(e.get("race_id"))} for e in errs]},
-            "integrazioni": {"pagamenti_online": PAY, "stripe_connect": "non_attivo", "sottodomini": {"dominio": SUBDOM, "attivi": SUB_ON},
+            "partecipanti": await db.race_contacts.count_documents({}),
+            "ordini": {"totale": await db.race_orders.count_documents(regs), "confermati": await db.race_orders.count_documents({**regs, "stato": "confermato"}),
+                       "incassi": round(sum([o.get("totale") or 0 async for o in db.race_orders.find({**regs, "stato": "confermato"}, {"_id": 0, "totale": 1})]), 2), "simulati": PAY == "simulazione"},
+            "integrazioni": {"brevo": "simulazione" if not os.environ.get("BREVO_API_KEY") else "configurato", "pagamenti_online": PAY, "stripe_connect": "non_attivo", "sottodomini": {"dominio": SUBDOM, "attivi": SUB_ON},
                              "email": "servizio email di CRMEvent"},
             "pagine": pages, "operazioni": ops}
 

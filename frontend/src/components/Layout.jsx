@@ -6,9 +6,9 @@ import { useArea, setArea } from "@/lib/area";
 import {
   LayoutDashboard, Headset, Lock, Zap, Store, Video, CalendarDays, Building2, Users, UserCog, RadioTower, Handshake, Contact,
   ListChecks, BellRing, Settings, ChevronLeft, Search, LogOut, Menu, X, CircleUserRound, Inbox, LifeBuoy, BedDouble, CreditCard, Sparkles, AlertTriangle, ShieldCheck, ScrollText, Megaphone, CalendarRange, SlidersHorizontal, BadgeEuro, Coins, MailCheck, LayoutTemplate, HelpCircle, Cookie, MessageSquareWarning, Map as MapIcon, Film, Boxes, ReceiptText, Home, Trophy,
-  Flag,
+  Flag, Globe,
 } from "lucide-react";
-import { useRaceStatus, rp } from "@/lib/race";
+import { useRaceStatus, rp, wp } from "@/lib/race";
 import { can, isOrgAdmin, planBlocks } from "@/lib/perms";
 import { StatusBadge } from "@/components/crm";
 import SupportChat from "@/components/SupportChat";
@@ -67,7 +67,10 @@ const navFor = (u, items, access, superPlan = false) => items.flatMap((n) => {
 const orgGroups = (u, access, iscrittiOn, isSuper = false, asdOn = false, superPlan = false, race = null) => [
   { items: withIscritti(navFor(u, ORG_NAV, access, superPlan), iscrittiOn, asdOn) },
   { title: "Event Planner & Event Map", id: "planner", items: navFor(u, PLANNER_NAV, access, superPlan) },
-  { title: "Event Race", id: "race", items: race?.can_manage ? [{ to: rp("", race), label: "Event Race", icon: Flag, id: "race", perm: "*", end: true, activeIf: (l) => l.pathname === rp("", race) || l.pathname.startsWith(race.slug ? `/${race.slug}/gestione` : "/race/") }] : [] },
+  { title: "Event Web & Event Race", id: "race", items: [
+    ...(race?.web?.visible && race.is_admin ? [{ to: race.web.can_manage ? wp("", race) : "/marketplace", label: "Event Web", icon: Globe, id: "web", perm: "*", end: true, locked: !race.web.can_manage, lockTitle: "Modulo non attivo: contatta l'assistenza CRMEvent per attivarlo", activeIf: (l) => l.pathname === "/event-web" || (!!race.slug && l.pathname.startsWith(`/${race.slug}/gestione/web`)) }] : []),
+    ...(race?.visible && race.is_admin ? [{ to: race.can_manage ? rp("", race) : "/marketplace", label: "Event Race", icon: Flag, id: "race", perm: "*", end: true, locked: !race.can_manage, lockTitle: "Modulo non attivo: contatta l'assistenza CRMEvent per attivarlo", activeIf: (l) => l.pathname.startsWith("/race") || (!!race.slug && l.pathname.startsWith(`/${race.slug}/gestione/race`)) }] : []),
+  ] },
   // Control Room compare solo se il Super Admin l'ha reso visibile per l'organizzazione attiva.
   { title: "Control Room", id: "controlroom", items: access?.controlroom_visible ? navFor(u, CR_NAV, access, superPlan) : [] },
   { title: "Organizzazione", id: "organizzazione", items: navFor(u, isSuper ? ORGANIZATION_NAV.filter((n) => n.id !== "org-moduli") : ORGANIZATION_NAV, access, superPlan) },

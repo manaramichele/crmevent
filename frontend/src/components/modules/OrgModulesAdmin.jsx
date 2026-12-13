@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Power, Eye, EyeOff } from "lucide-react";
 import { ModuleCard } from "@/components/modules/ModuleCard";
+import { ServiceSelect } from "@/pages/PlatformWeb";
 import { ProductPanel } from "@/pages/AddonAdmin";
 
 function StateToggle({ orgId, m, onDone }) {
@@ -14,6 +15,20 @@ function StateToggle({ orgId, m, onDone }) {
     catch (e) { toast.error(formatApiError(e.response?.data?.detail)); }
   };
   return <Button size="sm" variant="outline" onClick={flip} data-testid={`module-toggle-${m.key}`} className={m.disabled ? "" : "text-red-600 border-red-200 hover:bg-red-50"}><Power className="w-4 h-4 mr-1.5" />{m.disabled ? "Riattiva modulo" : "Disattiva modulo"}</Button>;
+}
+
+// Event Web ed Event Race: visibilità e attivazione indipendenti, decise solo dal Super Admin.
+function WebRaceStates({ org }) {
+  const [row, setRow] = useState(null);
+  const load = useCallback(() => api.get("/platform/race/orgs").then(({ data }) => setRow(data.find((o) => o.org_id === org.id) || null)).catch(() => {}), [org.id]);
+  useEffect(() => { load(); }, [load]);
+  if (!row) return null;
+  return (
+    <section className="space-y-3" data-testid="modules-web-race"><h2 className="text-sm font-semibold uppercase tracking-wider text-slate-500">Event Web ed Event Race</h2>
+      <div className="grid gap-4 lg:grid-cols-2">{[["web", "Event Web", row.web, "Sito dell'organizzazione, siti degli eventi e sponsor istituzionali."], ["race", "Event Race", row.stato, "Eventi sportivi, iscrizioni online, partecipanti, pettorali e comunicazioni."]].map(([k, l, v, h]) => (
+        <div key={k} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4" data-testid={`module-state-${k}`}><div><h3 className="font-semibold">{l}</h3><p className="text-xs text-slate-500">{h}</p></div><ServiceSelect orgId={org.id} nome={org.nome} service={k} value={v} onDone={load} /></div>))}</div>
+      <p className="text-xs text-slate-500">I due moduli sono indipendenti: attivarne uno non attiva l'altro. Nascondere o disattivare non cancella siti, eventi, iscritti o pagamenti.</p>
+    </section>);
 }
 
 function CrVisibility({ orgId, m, onDone }) {
@@ -94,6 +109,7 @@ export default function OrgModulesAdmin({ org }) {
         {active.length ? active.map((m) => <ModuleCard key={m.key} m={m} />) : <p className="text-sm text-slate-400" data-testid="modules-active-empty">Nessun modulo attivo.</p>}</section>
       <section className="space-y-3"><h2 className="text-sm font-semibold uppercase tracking-wider text-slate-500">Moduli disponibili ({avail.length})</h2>
         {avail.length ? avail.map((m) => <ModuleCard key={m.key} m={m} />) : <p className="text-sm text-slate-400">Tutti i moduli sono attivi.</p>}</section>
+      <WebRaceStates org={org} />
       <section className="space-y-3" data-testid="modules-manage"><h2 className="text-sm font-semibold uppercase tracking-wider text-slate-500">Gestione attivazioni</h2>
         <p className="text-xs text-slate-500">Le concessioni non creano pagamenti Stripe né fatture e non modificano gli acquisti già effettuati. Disattivare un modulo blocca l'accesso ma conserva tutti i dati.</p>
         <div className="grid lg:grid-cols-3 gap-4">{data.modules.map((m) => (

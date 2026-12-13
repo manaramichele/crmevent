@@ -1,13 +1,13 @@
 import { CommsAdmin } from "@/components/race/Comms";
-import { SlugAdmin, ResetRaceDialog } from "@/components/race/EventAdmin";
+import { ResetRaceDialog } from "@/components/race/EventAdmin";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Flag, Search, ExternalLink } from "lucide-react";
 import api, { formatApiError } from "@/lib/api";
 import { resetRaceStatus } from "@/lib/race";
 
-const OPTS = [["off", "Non attivo"], ["both", "CRMEvent + Race"], ["race", "Solo Race"]];
-const val = (o) => (!o.active ? "off" : o.race_only ? "race" : "both");
+const OPTS = [["nascosto", "Nascosto"], ["visibile", "Visibile ma non attivo"], ["both", "Attivo · CRMEvent + Race"], ["race", "Attivo · solo Race"]];
+const val = (o) => (!o.active ? (o.stato === "visibile" ? "visibile" : "nascosto") : o.race_only ? "race" : "both");
 const dt = (s) => (s ? new Date(s).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
 const KIND = { iscrizione: "Iscrizione", api: "Errore API", pubblicazione: "Pubblicazione" };
 const OPS = { race_service_activated: "Modulo attivato", race_service_deactivated: "Modulo disattivato", race_event_created: "Evento creato", race_event_duplicated: "Evento duplicato", race_event_pubblicato: "Iscrizioni pubblicate", race_event_chiuso: "Iscrizioni chiuse", race_event_bozza: "Evento riportato in bozza", race_registration_cancelled: "Iscrizione annullata", race_discover_trial: "Prova CRMEvent attivata", race_bibs_genera: "Pettorali generati", race_bibs_mancanti: "Pettorali mancanti assegnati", race_bibs_rigenera: "Pettorali rigenerati", race_bibs_pubblicati: "Pettorali pubblicati", race_bibs_nascosti: "Pubblicazione pettorali ritirata" };
@@ -32,12 +32,17 @@ function Monitor({ m }) {
         <Stat testid="race-mon-orgs" label="Organizzazioni abilitate" value={m.organizzazioni.abilitate} sub={`${m.organizzazioni.solo_race} solo Race`} />
         <Stat testid="race-mon-events" label="Eventi creati" value={m.eventi.creati} sub={`${m.eventi.pubblicati} pubblicati`} />
         <Stat testid="race-mon-regs" label="Iscrizioni ricevute" value={m.iscrizioni.ricevute} sub={`${m.iscrizioni.confermate} confermate · ${m.iscrizioni.ultimi_7_giorni} negli ultimi 7 giorni`} />
+        <Stat testid="race-mon-contacts" label="Partecipanti in archivio" value={m.partecipanti} />
+        <Stat testid="race-mon-orders" label="Ordini" value={m.ordini.totale} sub={`${m.ordini.confermati} confermati`} />
+        <Stat testid="race-mon-income" label={m.ordini.simulati ? "Incassi (simulati)" : "Incassi"} value={`${m.ordini.incassi.toFixed(2)} €`} sub={m.ordini.simulati ? "Nessun pagamento reale" : undefined} />
+        <Stat testid="race-mon-fees" label="Commissioni CRMEvent" value="—" sub="Attive con Stripe Connect" />
         <Stat testid="race-mon-errors" label="Errori negli ultimi 7 giorni" value={e7.iscrizione + e7.api + e7.pubblicazione} warn={e7.api > 0} sub={`${e7.iscrizione} iscrizione · ${e7.api} API · ${e7.pubblicazione} pubblicazione`} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Box title="Stato delle integrazioni" testid="race-mon-integrations">
           <ul className="space-y-2 text-sm text-slate-700">
             <li className="flex justify-between gap-3"><span>Pagamenti online</span><b data-testid="race-mon-pay">{it.pagamenti_online === "off" ? "Disattivati: solo iscrizioni gratuite" : "Simulazione (solo sviluppo)"}</b></li>
+            <li className="flex justify-between gap-3"><span>Brevo (comunicazioni)</span><b data-testid="race-mon-brevo">{it.brevo === "simulazione" ? "Simulazione: nessuna email reale" : "Chiave configurata"}</b></li>
             <li className="flex justify-between gap-3"><span>Stripe Connect</span><b data-testid="race-mon-stripe">Non attivo</b></li>
             <li className="flex justify-between gap-3"><span>Indirizzi dedicati (.{it.sottodomini.dominio || "—"})</span><b data-testid="race-mon-sub">{it.sottodomini.attivi ? "Attivi" : "Non attivi: link sul dominio principale"}</b></li>
             <li className="flex justify-between gap-3"><span>Email di conferma</span><b>{it.email}</b></li>
@@ -91,8 +96,8 @@ export default function PlatformRace() {
   useEffect(() => { load(); }, []);
   const set = async (o, v) => {
     if (v === "race" && !window.confirm(`Impostare «${o.nome}» come cliente solo Race? Gli utenti dell'organizzazione vedranno soltanto Event Race.`)) return;
-    if (v === "off" && !window.confirm(`Disattivare Event Race per «${o.nome}»? Le pagine di iscrizione non saranno più raggiungibili. Eventi e iscritti restano salvati e tornano disponibili riattivando il modulo.`)) return;
-    try { await api.put(`/platform/race/orgs/${o.org_id}`, { active: v !== "off", race_only: v === "race" }); resetRaceStatus(); toast.success("Servizi aggiornati"); load(); }
+    if (["nascosto", "visibile"].includes(v) && o.active && !window.confirm(`Disattivare Event Race per «${o.nome}»? Le pagine di iscrizione non saranno più raggiungibili. Eventi, iscritti, ordini e pagamenti restano salvati e tornano disponibili riattivando il modulo.`)) return;
+    try { await api.put(`/platform/services/${o.org_id}/race`, { stato: ["both", "race"].includes(v) ? "attivo" : v, race_only: v === "race" }); resetRaceStatus(); toast.success("Servizi aggiornati"); load(); }
     catch (e) { toast.error(formatApiError(e.response?.data?.detail)); }
   };
   const rows = (orgs || []).filter((o) => !q || o.nome.toLowerCase().includes(q.toLowerCase()));
@@ -122,7 +127,7 @@ export default function PlatformRace() {
         </div>
       </div>
       {reset && <ResetRaceDialog org={reset} onClose={() => setReset(null)} onDone={() => { setReset(null); resetRaceStatus(); setTick((t) => t + 1); load(); }} />}
-      <SlugAdmin key={tick} />
+      <p className="text-xs text-slate-500" data-testid="platform-race-slug-moved">La gestione degli indirizzi pubblici si trova nella scheda «Event Web».{tick ? "" : ""}</p>
       <CommsAdmin />
     </div>
   );

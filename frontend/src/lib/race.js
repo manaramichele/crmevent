@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import api, { formatApiError } from "@/lib/api";
 
 let cache = { key: null, data: null, at: 0 };
-const NONE = { active: false, race_only: false, can_manage: false };
+const NONE = { active: false, visible: false, race_only: false, can_manage: false, web: { active: false, visible: false, can_manage: false } };
 
 // Stato del servizio CRMEvent Race per l'organizzazione attiva: { active, race_only, can_manage }.
 // Mostra subito l'ultimo valore noto e lo ricontrolla a ogni cambio pagina se più vecchio di 20 secondi.
@@ -29,7 +29,15 @@ export function useRaceStatus(user, actingOrgId, pathname = "") {
 export const resetRaceStatus = () => { cache = { key: null, data: null, at: 0 }; };
 export const patchRaceStatus = (p) => { if (cache.data) { cache = { ...cache, data: { ...cache.data, ...p } }; window.dispatchEvent(new Event("crmevent:race-status")); } };
 // Indirizzi dello spazio Event Race dell'organizzazione attiva: /{slug} e /{slug}/gestione/...; senza slug resta /race (procedura guidata).
-export const rp = (sub = "", st = cache.data) => (st?.slug ? (sub ? `/${st.slug}/gestione/${sub}` : `/${st.slug}`) : (sub ? `/race/${sub}` : "/race"));
+export const rp = (sub = "", st = cache.data) => (st?.slug ? `/${st.slug}/gestione/race${sub ? `/${sub}` : ""}` : (sub ? `/race/${sub}` : "/race"));
+// Area gestionale Event Web: /{slug}/gestione/web/...; senza slug /event-web (procedura guidata).
+export const wp = (sub = "", st = cache.data) => (st?.slug ? `/${st.slug}/gestione/web${sub ? `/${sub}` : ""}` : "/event-web");
+// Ultimo stato noto dei moduli per l'organizzazione attiva (si aggiorna da solo).
+export function useStatus() {
+  const [, bump] = useState(0);
+  useEffect(() => { const r = () => bump((n) => n + 1); window.addEventListener("crmevent:race-status", r); return () => window.removeEventListener("crmevent:race-status", r); }, []);
+  return cache.data;
+}
 
 export const rid = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, "0")).join("");
 export const eur = (n) => (Number(n) === 0 ? "Gratis" : new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" }).format(Number(n || 0)));
