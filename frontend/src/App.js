@@ -5,12 +5,13 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from "
 import { Toaster } from "sonner";
 import { TableScrollProxy } from "@/components/TableScrollProxy";
 import { useRaceStatus, rp, wp } from "@/lib/race";
-import { WebDashboard, WebOrgSite, WebEvents, WebEventSite, WebSponsors, WebSettings } from "@/pages/web/EventWeb";
+import { WebDashboard, WebEventSite, WebSponsors, WebSettings } from "@/pages/web/EventWeb";
 import { IdentitySetup } from "@/components/race/Site";
 import { raceHost } from "@/lib/raceHost";
 import PublicSite from "@/pages/race/PublicSite";
 import PublicEntry from "@/components/cms/Site";
-import { CmsHome, CmsSiteAdmin, CmsBuilder } from "@/pages/web/Cms";
+import { CmsSiteAdmin, CmsBuilder } from "@/pages/web/Cms";
+import { WebBuilder, WebMedia, WebRequests } from "@/pages/web/Builder";
 import { RaceLayout } from "@/components/race/RaceLayout";
 import RaceHome from "@/pages/race/RaceHome";
 import RaceEvent from "@/pages/race/RaceEvent";
@@ -363,11 +364,13 @@ function Shell() {
         <Route path="/:org/gestione/race/impostazioni" element={<RaceArea><RaceSettings /></RaceArea>} />
         <Route path="/:org/gestione/race/scopri" element={<RaceArea><RaceDiscover /></RaceArea>} />
         <Route path="/:org/gestione/web" element={<RaceArea module="web"><WebDashboard /></RaceArea>} />
-        <Route path="/:org/gestione/web/cms" element={<RaceArea module="web"><CmsHome /></RaceArea>} />
+        <Route path="/:org/gestione/web/cms" element={<RaceArea module="web"><WebBuilder /></RaceArea>} />
         <Route path="/:org/gestione/web/cms/:sid" element={<RaceArea module="web"><CmsSiteAdmin /></RaceArea>} />
         <Route path="/:org/gestione/web/cms/:sid/pagine/:pid" element={<RaceArea module="web"><CmsBuilder /></RaceArea>} />
-        <Route path="/:org/gestione/web/sito" element={<RaceArea module="web"><WebOrgSite /></RaceArea>} />
-        <Route path="/:org/gestione/web/eventi" element={<RaceArea module="web"><WebEvents /></RaceArea>} />
+        <Route path="/:org/gestione/web/sito" element={<Navigate to="../impostazioni" relative="path" replace />} />
+        <Route path="/:org/gestione/web/libreria" element={<RaceArea module="web"><WebMedia /></RaceArea>} />
+        <Route path="/:org/gestione/web/richieste" element={<RaceArea module="web"><WebRequests /></RaceArea>} />
+        <Route path="/:org/gestione/web/eventi" element={<Navigate to="../cms" relative="path" replace />} />
         <Route path="/:org/gestione/web/eventi/:id" element={<RaceArea module="web"><WebEventSite /></RaceArea>} />
         <Route path="/:org/gestione/web/sponsor" element={<RaceArea module="web"><WebSponsors /></RaceArea>} />
         <Route path="/:org/gestione/web/impostazioni" element={<RaceArea module="web"><WebSettings /></RaceArea>} />

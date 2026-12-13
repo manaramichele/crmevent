@@ -605,6 +605,17 @@ def build(db, ctx: dict):
     async def web_events(user: dict = Depends(editor)):
         return await web_rows(user["org_id"])
 
+    @r.get("/web/builder")
+    async def web_builder(user: dict = Depends(editor)):
+        """Fonte unica della schermata Website builder: stato del sito pubblico e stato del nuovo CMS, per organizzazione ed eventi."""
+        o, rows = await _org(user["org_id"]), await web_rows(user["org_id"]); s = o.get("sito") or {}; cms = {}
+        async for w in db.web_sites.find({"org_id": o["id"]}, {"_id": 0, "id": 1, "race_id": 1, "attivo": 1}):
+            home = await db.web_pages.find_one({"site_id": w["id"], "home": True, "eliminata": {"$ne": True}}, {"_id": 0, "id": 1})
+            cms[w.get("race_id")] = {"id": w["id"], "attivo": bool(w.get("attivo")), "home_page_id": (home or {}).get("id"), "pagine": await db.web_pages.count_documents({"site_id": w["id"], "eliminata": {"$ne": True}})}
+        pub = org_public(o)
+        return {"org": {"nome": pub.get("nome_pubblico") or o.get("nome"), "logo_url": pub.get("logo_url"), "cover_url": s.get("cover_url"), "slug": s.get("slug") or None, "url": f"{app_url}/{s['slug']}" if s.get("slug") else None,
+                        "pubblicato": bool(s.get("home_attiva")), "cms": cms.get(None)}, "eventi": [{**x, "cms": cms.get(x["id"])} for x in rows]}
+
     @r.get("/web/events/{rid}")
     async def web_event(rid: str, user: dict = Depends(editor)):
         x = await get_race(user, rid)

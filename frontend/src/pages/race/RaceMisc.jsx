@@ -33,7 +33,7 @@ export function RaceSettings() {
     <div data-testid="race-settings-page">
       <H1 title="Impostazioni" sub="Pagamenti delle iscrizioni e dati pubblici dell'organizzazione." />
       {/* Un'unica configurazione: con Event Web attivo si modifica lì; con il solo Event Race restano qui i dati essenziali (stessi dati, nessuna copia). */}
-      <div className="mb-6">{webOn ? <Card title="Identità pubblica dell'organizzazione" subtitle="Nome pubblico, indirizzo, logo, colori, contatti e social si gestiscono in un solo posto: Event Web." testid="race-identity-web"><Btn variant="ghost" onClick={() => navigate(wp("sito"))} data-testid="race-identity-open-web"><Globe className="h-4 w-4" />Apri in Event Web<ArrowRight className="h-4 w-4" /></Btn></Card> : <IdentityCard />}</div>
+      <div className="mb-6">{webOn ? <Card title="Identità pubblica dell'organizzazione" subtitle="Nome pubblico, indirizzo, logo, colori, contatti e social si gestiscono in un solo posto: Event Web." testid="race-identity-web"><Btn variant="ghost" onClick={() => navigate(wp("impostazioni"))} data-testid="race-identity-open-web"><Globe className="h-4 w-4" />Apri in Event Web<ArrowRight className="h-4 w-4" /></Btn></Card> : <IdentityCard />}</div>
       <Card title="Pagamenti e conto corrente" subtitle="Collega il conto su cui ricevere gli incassi delle iscrizioni." testid="race-bank">
         <div className="flex flex-wrap items-center gap-4">
           <div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-slate-100 text-slate-500"><Landmark className="h-7 w-7" /></div>
