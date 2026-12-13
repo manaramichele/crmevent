@@ -302,7 +302,7 @@ export function PublicOrder() {
           <p className="mt-1 text-slate-600">{o.evento.nome}{o.evento.data_inizio ? ` · ${longDate(o.evento.data_inizio)}` : ""}</p>
           {ok && <p className="mt-2 text-sm text-slate-500" data-testid="order-mail-note">{o.demo ? "Evento dimostrativo: non viene inviata alcuna email." : <>Abbiamo inviato la conferma a <b>{o.buyer.email}</b>.</>} Conserva questa pagina: è la tua ricevuta di iscrizione.</p>}
           {o.stato === "scaduto" && <p className="mt-2 text-sm text-slate-500">Il tempo per completare il pagamento è scaduto e i posti sono stati liberati.</p>}
-          {!ok && o.stato !== "in_attesa" && <Link to={raceHost() ? "/" : o.links?.path_iscrizioni || `/iscrizioni/${o.slug}`} className="mt-4 inline-block font-semibold underline" data-testid="order-retry">Torna alla pagina di iscrizione</Link>}
+          {!ok && o.stato !== "in_attesa" && <Link to={raceHost() ? "/" : o.links?.path_iscrizioni || "/"} className="mt-4 inline-block font-semibold underline" data-testid="order-retry">Torna alla pagina di iscrizione</Link>}
         </div>
         {o.stato === "in_attesa" && o.simulato && (
           <div className="mt-4 rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50 p-5" data-testid="order-sim">

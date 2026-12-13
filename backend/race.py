@@ -306,8 +306,7 @@ def build(db, deps: dict):
 
     async def _links(x: dict) -> dict:
         """Indirizzi pubblici dell'evento: sempre /{organizzazione}/{evento}[/iscrizioni]."""
-        o = await db.organizations.find_one({"id": x["org_id"]}, {"_id": 0, "sito.slug": 1})
-        return race_routes.links(BASE, o, x)
+        return race_routes.links(BASE, await site["ensure_org_slug"](x["org_id"]), x)
 
     async def _pub_url(x: dict) -> str:
         return f"https://{x['sottodominio']}.{SUBDOM}" if SUB_ON and SUBDOM and x.get("sottodominio") else (await _links(x))["iscrizioni"]
@@ -568,7 +567,7 @@ def build(db, deps: dict):
         out = []
         for x in await db.race_events.find({"org_id": user["org_id"]}, {"_id": 0}).sort("created_at", -1).to_list(500):
             f = await _full(x)
-            out.append({**{k: f[k] for k in ("id", "event_id", "slug", "stato", "mode", "evento", "paid", "public_url", "disponibilita", "conteggi", "demo", "site_slug", "iscrizioni") if k in f},
+            out.append({**{k: f[k] for k in ("id", "event_id", "slug", "stato", "mode", "evento", "paid", "public_url", "links", "disponibilita", "conteggi", "demo", "site_slug", "iscrizioni") if k in f},
                         "archiviato": bool(x.get("archiviato")), "sito_stato": None if (x.get("sito") or {}).get("sospeso_admin") else (x.get("sito") or {}).get("stato")})
         return out
 
@@ -1259,7 +1258,13 @@ def build(db, deps: dict):
     # ---------------- pagina pubblica ----------------
     async def _pub_race(slug: str, by_id: bool = False) -> dict:
         # vecchi indirizzi /iscrizioni/{slug}: univoci perché vince l'evento che aveva quello slug per primo
-        x = await db.race_events.find_one({"id": slug}, {"_id": 0}) if by_id else await db.race_events.find_one({"slug": slug}, {"_id": 0}, sort=[("created_at", 1)])
+        if by_id:
+            x = await db.race_events.find_one({"id": slug}, {"_id": 0})
+        else:  # vecchi indirizzi /iscrizioni/{slug}: validi solo se lo slug identifica un'unica organizzazione
+            xs = [e for e in await db.race_events.find({"slug": slug}, {"_id": 0}).sort("created_at", 1).to_list(50) if e.get("stato") != "bozza" and (await svc(e["org_id"]))["active"]]
+            if len({e["org_id"] for e in xs}) > 1:
+                raise HTTPException(status_code=404, detail="Questo indirizzo non è più univoco: usa il collegamento completo fornito dall'organizzatore")
+            x = xs[0] if xs else None
         if not x or x.get("stato") == "bozza" or not (await svc(x["org_id"]))["active"]:
             raise HTTPException(status_code=404, detail="Pagina di iscrizione non trovata")
         return x
