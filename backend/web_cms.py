@@ -38,41 +38,50 @@ def blk(_t: str, **dati) -> dict:
     return {"id": _id(), "tipo": _t, "dati": dati, "stile": {}}
 
 
-def legacy_blocks(sezioni: list) -> list:
-    """Sezioni del sito precedente → blocchi modificabili, senza perdere testi e immagini."""
+def legacy_blocks(sezioni: list, descr: str = "") -> list:
+    """Sezioni del sito precedente → blocchi modificabili, senza perdere testi e immagini. «origine» ricorda la sezione di partenza."""
     out = []
+
+    def add(t, _t, **dati):
+        out.append({**blk(_t, **dati), "origine": t})
     for z in sezioni or []:
         if not z.get("attiva", True):
             continue
         t, d, tit = z.get("tipo"), z.get("dati") or {}, z.get("titolo") or ""
         if t == "percorsi":
-            out.append(blk("percorso", titolo=tit, fonte="race"))
+            add(t, "percorso", titolo=tit, fonte="race")
         elif t == "iscrizioni":
-            out.append(blk("quote", titolo=tit, fonte="race"))
+            add(t, "quote", titolo=tit, fonte="race")
         elif t == "sponsor":
-            out.append(blk("sponsor", titolo=tit, fonte="crm"))
+            add(t, "sponsor", titolo=tit, fonte="crm")
+        elif t == "contatti":
+            add(t, "contatti", titolo=tit, fonte="crm", testo=d.get("testo") or "")
         elif t == "programma":
-            out.append(blk("programma", titolo=tit, voci=d.get("voci") or []))
+            add(t, "programma", titolo=tit, voci=d.get("voci") or [])
         elif t == "faq":
-            out.append(blk("faq", titolo=tit, voci=d.get("voci") or []))
+            add(t, "faq", titolo=tit, voci=d.get("voci") or [])
         elif t == "news":
-            out.append(blk("news", titolo=tit, fonte="manuale", voci=d.get("voci") or []))
+            add(t, "news", titolo=tit, fonte="manuale", voci=d.get("voci") or [])
         elif t == "galleria":
-            out.append(blk("galleria", titolo=tit, immagini=[i for v in d.get("voci") or [] for i in v.get("immagini") or []]))
+            add(t, "galleria", titolo=tit, immagini=[i for v in d.get("voci") or [] for i in v.get("immagini") or []])
         elif t == "info_utili":
-            out.append(blk("schede", titolo=tit, voci=d.get("voci") or []))
-        elif t in ("info", "ritiro_pettorali"):
-            lab = {"partenza": "Partenza", "arrivo": "Arrivo", "tipologia": "Tipologia", "luogo": "Luogo", "date": "Date", "orari": "Orari", "documenti": "Documenti", "modalita": "Modalità"}
-            voci = [{"titolo": lab.get(k, k), "testo": v} for k, v in d.items() if isinstance(v, str) and v]
+            add(t, "schede", titolo=tit, voci=d.get("voci") or [])
+        elif t == "info":
+            lab = {"partenza": "Partenza", "arrivo": "Arrivo", "tipologia": "Tipologia"}
+            add(t, "info_evento", titolo=tit, fonte="race", voci=[{"titolo": lab.get(k, k.capitalize()), "testo": v} for k, v in d.items() if isinstance(v, str) and v])
+        elif t == "ritiro_pettorali":
+            lab = {"luogo": "Luogo", "date": "Date", "orari": "Orari", "documenti": "Documenti necessari", "modalita": "Modalità"}
+            voci = [{"titolo": lab.get(k, k.capitalize()), "testo": v} for k, v in d.items() if isinstance(v, str) and v]
             if voci:
-                out.append(blk("schede", titolo=tit, voci=voci))
+                add(t, "schede", titolo=tit, voci=voci)
         elif t == "regolamento":
-            out.append(blk("regolamento", titolo=tit, testo=d.get("testo") or "", pdf_url=d.get("pdf_url") or ""))
-        elif d.get("testo") or d.get("immagini"):
-            im = d.get("immagini") or []
-            out.append(blk("testo_immagine", titolo=tit, testo=(d.get("testo") or "") + (f"\n\nRitiro: {d['ritiro']}" if d.get("ritiro") else ""), immagine_url=im[0] if im else ""))
-            if len(im) > 1:
-                out.append(blk("galleria", titolo="", immagini=im[1:]))
+            add(t, "regolamento", titolo=tit, testo=d.get("testo") or "", pdf_url=d.get("pdf_url") or "")
+        else:
+            im = d.get("immagini") or []; testo = d.get("testo") or (descr if t == "presentazione" else "")
+            if testo or im:
+                add(t, "testo_immagine", titolo=tit, testo=testo + (f"\n\nRitiro: {d['ritiro']}" if d.get("ritiro") else ""), immagine_url=im[0] if im else "")
+                if len(im) > 1:
+                    add(t, "galleria", titolo="", immagini=im[1:])
     return out
 
 
@@ -93,6 +102,7 @@ class PageIn(BaseModel):
     titolo: str = Field(min_length=1, max_length=120)
     slug: Optional[str] = None
     da: Optional[str] = None
+    blocchi: Optional[list] = None
 
 
 class PageUpd(BaseModel):
@@ -206,7 +216,7 @@ def build(db, ctx: dict):
             x = await get_race(user, race_id); ls = x.get("sito") or {}; c = ls.get("bozza") or ls.get("pubblicato") or {}; g = c.get("grafica") or {}
             nome = g.get("titolo") or (await db.events.find_one({"id": x["event_id"]}, {"_id": 0, "nome": 1}) or {}).get("nome") or "Evento"
             home = [blk("hero", fonte="race", titolo="", sottotitolo="", immagine_url="", btn="Iscriviti", btn_tipo="iscrizioni"), blk("countdown", fonte="race", titolo="Ci vediamo alla partenza"),
-                    blk("distanze", fonte="race", titolo="Le distanze"), *legacy_blocks(c.get("sezioni"))]
+                    blk("distanze", fonte="race", titolo="Le distanze"), *legacy_blocks(c.get("sezioni"), x.get("descrizione") or "")]
             tema = {k: v for k, v in (("primario", g.get("colore") or x.get("colore")), ("secondario", g.get("colore2") or x.get("colore2")), ("sfondo", g.get("sfondo")), ("pulsanti", g.get("colore_btn"))) if v}
         else:
             ls = o.get("sito") or {}; nome = ls.get("nome_pubblico") or o.get("nome") or "Organizzazione"
@@ -248,10 +258,11 @@ def build(db, ctx: dict):
     async def site_get(sid: str, user: dict = Depends(editor)):
         s = await _site(user, sid)
         o = await db.organizations.find_one({"id": user["org_id"]}, {"_id": 0, "sito": 1}) or {}
-        x = await db.race_events.find_one({"id": s["race_id"]}, {"_id": 0, "slug": 1, "site_slug": 1, "sito.preview_token": 1}) if s.get("race_id") else None
+        x = await db.race_events.find_one({"id": s["race_id"]}, {"_id": 0, "slug": 1, "site_slug": 1, "descrizione": 1, "sito": 1}) if s.get("race_id") else None
+        ls = (x or {}).get("sito") or {}; old = ls.get("bozza") or ls.get("pubblicato") or {}
         base = f"/{(o.get('sito') or {}).get('slug')}" + (f"/{x.get('site_slug') or x['slug']}" if x else "")
         tok = ((x or {}).get("sito") or {}).get("preview_token") if x else (o.get("sito") or {}).get("preview_token")
-        return {**s, "pages": await pages_of(sid), "base": base, "preview_token": tok, "nuove_richieste": await db.web_requests.count_documents({"site_id": sid, "stato": "nuova"})}
+        return {**s, "pages": await pages_of(sid), "base": base, "preview_token": tok, "legacy": clean(legacy_blocks(old.get("sezioni"), (x or {}).get("descrizione") or ""), "blocchi") if x else [], "nuove_richieste": await db.web_requests.count_documents({"site_id": sid, "stato": "nuova"})}
 
     @r.put("/web/cms/sites/{sid}")
     async def site_put(sid: str, body: SiteUpd, user: dict = Depends(editor)):
@@ -293,7 +304,7 @@ def build(db, ctx: dict):
         s = await _site(user, sid); src = await _page(user, body.da) if body.da else None
         if body.slug and (why := await slug_problem(s, body.slug, None)):
             raise HTTPException(status_code=409, detail=why)
-        bl = [{**b, "id": _id()} for b in (src or {}).get("blocchi") or []]
+        bl = [{**b, "id": _id()} for b in ((src or {}).get("blocchi") or clean(body.blocchi or [], "blocchi")) if isinstance(b, dict) and b.get("tipo")]
         return await new_page(s, body.titolo.strip(), bl, body.slug, by=user.get("email", ""))
 
     @r.get("/web/cms/pages/{pid}")

@@ -23,7 +23,7 @@ def main():
     S.headers['X-Org-Id'] = A.org_id
     sites = ok(S.get(API + '/web/cms/sites')); org = sites[0]; bcr = next((x for x in sites if x['nome'] == 'Bologna City Run 2027'), None)
     assert bcr, 'Evento «Bologna City Run 2027» non trovato in questa organizzazione: eseguire prima demo_sites_seed.py'
-    TITOLI = ['Presentazione', 'Programma', 'Regolamento', 'Percorsi', '21 km', '10 km', '5 km', 'Ritiro pettorali', 'Come arrivare', 'Dove dormire', 'FAQ', 'News', 'Gallery', 'I nostri sponsor', 'Diventa sponsor', 'Contatti']
+    TITOLI = ['Presentazione', 'Programma', 'Regolamento', 'Percorsi', '21 km', '10 km', '5 km', 'Ritiro pettorali', 'Come arrivare', 'Dove dormire', 'FAQ', 'News', 'Gallery', 'I nostri sponsor', 'Diventa sponsor', 'Contatti', 'Informazioni utili', 'Pacco gara', 'Expo Village', 'Premiazioni']
     print(f"Sito organizzazione: {'già presente' if org['site'] else 'DA CREARE dai contenuti esistenti'} · Sito Bologna City Run 2027: {'già presente' if bcr['site'] else 'DA CREARE'}")
     print(f"Pagine previste per Bologna City Run: Home + {', '.join(TITOLI)} (create solo se mancanti) · template Sport Modern · menu con sottomenu")
     print('Il sito precedente resta salvato e ripristinabile. Nessun evento, iscrizione, sponsor o account viene creato o modificato.')
@@ -52,6 +52,10 @@ def main():
         'Percorsi': [top('Percorsi', 'Tracce dimostrative, non ufficiali'), B('percorso', titolo='I tre percorsi', fonte='race', percorso=''), cta()],
         '21 km': gara('Half Marathon', 'La distanza regina della Bologna City Run'), '10 km': gara('City Run', 'Dieci chilometri nel cuore della città'), '5 km': gara('Family Run', 'Cinque chilometri per tutti, non competitiva'),
         'Ritiro pettorali': [top('Ritiro pettorali'), B('schede', titolo='Come ritirare pettorale e pacco gara', voci=[{'titolo': {'luogo': 'Luogo', 'date': 'Date', 'orari': 'Orari', 'documenti': 'Documenti', 'modalita': 'Modalità'}.get(k, k), 'testo': v} for k, v in (Z.get('ritiro_pettorali') or {}).items() if isinstance(v, str) and v] or [{'titolo': 'Expo Village', 'testo': 'Sabato 17 aprile dalle 10:00 alle 19:00, Piazza Maggiore.'}]), B('testo', titolo='Pacco gara', testo=(Z.get('pacco_gara') or {}).get('testo') or 'Pettorale, chip, maglia tecnica e medaglia finisher (contenuti dimostrativi).')],
+        'Informazioni utili': [top('Informazioni utili', 'Tutto quello che serve sapere'), B('info_evento', fonte='race', titolo='Informazioni principali', voci=[{'titolo': {'partenza': 'Partenza', 'arrivo': 'Arrivo', 'tipologia': 'Tipologia'}.get(k, k), 'testo': v} for k, v in (Z.get('info') or {}).items() if isinstance(v, str) and v]), B('schede', titolo='Servizi ai partecipanti', voci=(Z.get('info_utili') or {}).get('voci') or [])],
+        'Pacco gara': [top('Pacco gara'), B('testo_immagine', titolo='Pacco gara', testo=((Z.get('pacco_gara') or {}).get('testo') or '') + (f"\n\nRitiro: {Z['pacco_gara']['ritiro']}" if (Z.get('pacco_gara') or {}).get('ritiro') else ''), immagine_url=((Z.get('pacco_gara') or {}).get('immagini') or [''])[0], lato='destra'), cta()],
+        'Expo Village': [top('Expo Village'), B('testo_immagine', titolo='Expo Village', testo='In Piazza Maggiore, sabato 17 aprile dalle 10:00 alle 19:00: ritiro pettorali, stand dei partner, presentazione dell\'evento.\n\nContenuti dimostrativi.', immagine_url=gal[3] if len(gal) > 3 else hero, lato='sinistra', btn='Richiedi uno spazio', btn_tipo='url', btn_url=f"{sb['base']}/diventa-sponsor")],
+        'Premiazioni': [top('Premiazioni'), B('schede', titolo='Premiazioni', voci=[{'titolo': 'Quando e dove', 'testo': 'Domenica 18 aprile alle 11:00, sul palco in Piazza Maggiore.'}, {'titolo': 'Classifica assoluta', 'testo': 'Primi tre uomini e prime tre donne di Half Marathon e City Run.'}, {'titolo': 'Medaglia finisher', 'testo': 'A tutti gli arrivati delle tre distanze.'}])],
         'Come arrivare': [top('Come arrivare'), B('mappa', titolo='Piazza Maggiore, Bologna', lat='44.4938', lon='11.3431', testo='Partenza e arrivo in Piazza Maggiore. In treno: stazione di Bologna Centrale, 15 minuti a piedi. In auto: parcheggi scambiatori e navetta. Informazioni dimostrative.')],
         'Dove dormire': [top('Dove dormire'), B('schede', titolo='Strutture convenzionate (dimostrative)', voci=[{'titolo': 'Hotel Portici Demo', 'testo': '300 m dalla partenza · tariffa runner con colazione anticipata.'}, {'titolo': 'B&B Due Torri Demo', 'testo': 'Centro storico · late check-out la domenica.'}, {'titolo': 'Ostello San Luca Demo', 'testo': 'Soluzione per gruppi e società sportive.'}])],
         'FAQ': [top('Domande frequenti'), B('faq', titolo='FAQ', voci=(Z.get('faq') or {}).get('voci') or [])],
@@ -77,6 +81,18 @@ def main():
         news = [{'data': n.get('data'), 'titolo': n.get('titolo'), 'testo': n.get('testo'), 'immagine_url': gal[(i + 3) % len(gal)] if gal else '', 'pubblicata': True} for i, n in enumerate((Z.get('news') or {}).get('voci') or [])]
         ok(S.put(f'{API}/web/cms/sites/{sid}', json={'template': 'sport_modern', 'tema': {'primario': '#B5E600', 'secondario': '#10243A'}, 'menu': menu, 'news': news, 'footer': {'testo': 'Bologna City Run 2027 · sito dimostrativo CRMEvent.'}, 'impostazioni': {'auto_sponsor': True, 'auto_expo': True, 'lingua': 'it', 'demo_seed': True}}))
         ok(S.post(f'{API}/web/cms/sites/{sid}/publish'))
+    cur = ok(S.get(f'{API}/web/cms/sites/{sid}'))
+    if (cur.get('impostazioni') or {}).get('demo_seed') != 2:  # aggiornamento: informazioni principali, contatti dell'organizzazione e nuove pagine nel menu
+        hid = next(p['id'] for p in cur['pages'] if p.get('home')); hp = ok(S.get(f'{API}/web/cms/pages/{hid}')); bl = hp['blocchi']
+        if not any(b['tipo'] == 'info_evento' for b in bl):
+            i = next((n + 1 for n, b in enumerate(bl) if b['tipo'] == 'countdown'), 1); bl[i:i] = [PAGES['Informazioni utili'][1]]; ok(S.put(f'{API}/web/cms/pages/{hid}', json={'blocchi': bl})); ok(S.post(f'{API}/web/cms/pages/{hid}/publish'))
+        cp = ok(S.get(f"{API}/web/cms/pages/{have['Contatti']['id']}"))
+        if not any(b['tipo'] == 'contatti' for b in cp['blocchi']):
+            ok(S.put(f"{API}/web/cms/pages/{cp['id']}", json={'blocchi': [cp['blocchi'][0], B('contatti', fonte='crm', titolo='Segreteria organizzativa', testo=(Z.get('contatti') or {}).get('testo') or ''), *cp['blocchi'][1:]]})); ok(S.post(f"{API}/web/cms/pages/{cp['id']}/publish"))
+        menu = cur['bozza']['menu']; g = next((m for m in menu if m['etichetta'] == 'Info utili'), None); ids = {k.get('page_id') for m in menu for k in [m, *(m.get('figli') or [])]}
+        if g:
+            g['figli'] = [*[{'id': uuid.uuid4().hex[:10], 'etichetta': t, 'tipo': 'pagina', 'page_id': have[t]['id'], 'visibile': True, 'figli': []} for t in ('Informazioni utili', 'Pacco gara', 'Expo Village', 'Premiazioni') if have[t]['id'] not in ids], *g['figli']]
+        ok(S.put(f'{API}/web/cms/sites/{sid}', json={'menu': menu, 'impostazioni': {**(cur.get('impostazioni') or {}), 'demo_seed': 2}})); ok(S.post(f'{API}/web/cms/sites/{sid}/publish'))
     fin = ok(S.get(f'{API}/web/cms/sites/{sid}')); print(f"Fatto. Bologna City Run: {len(fin['pages'])} pagine, sito attivo: {fin['attivo']} · indirizzo {fin['base']}")
 
 

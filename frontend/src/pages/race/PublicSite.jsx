@@ -114,11 +114,6 @@ function EventSite({ d, base, pagina, token }) {
 }
 
 // Barra visibile solo a chi amministra questa organizzazione: collega il sito pubblico alle aree gestionali.
-function ManageBar({ org }) {
-  const { user, actingOrgId } = useAuth(); const st = useRaceStatus(user || null, actingOrgId, org);
-  if (!user || !st || st.slug !== org || !(st.can_manage || st.web?.can_manage)) return null;
-  return <div className="sticky top-0 z-40 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 bg-slate-900 px-4 py-2 text-xs font-semibold text-white" data-testid="site-manage-bar"><span className="opacity-70">Stai vedendo il sito come un visitatore</span>{st.web?.can_manage && <Link to={`/${org}/gestione/web`} className="underline" data-testid="site-manage-web">Gestisci sito</Link>}{st.can_manage && <Link to={`/${org}/gestione/race`} className="underline" data-testid="site-manage-race">Gestisci iscrizioni</Link>}</div>;
-}
 
 function OrgHome({ d, view }) {
   const o = d.org; const acc = o.colore; const news = (o.news || []).filter((v) => v.titolo); const foto = o.galleria || []; const top = (l) => [...l].sort((a, b) => Number(!!b.evidenza) - Number(!!a.evidenza));
@@ -163,8 +158,8 @@ export default function PublicSite() {
   if (st.loading) return <div className="grid min-h-screen place-items-center bg-white"><div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-200 border-t-slate-700" /></div>;
   if (st.error) return org === "demo" && orgView === "home" ? <DemoPage /> : <NotFound />;
   // Senza sito dell'organizzatore pubblicato, /{org} mostra l'elenco essenziale degli eventi con iscrizioni aperte.
-  if (orgView) return <>{window.self === window.top && <ManageBar org={org} />}<OrgHome d={st.data} view={orgView === "home" && st.data.essenziale ? "iscrizioni" : orgView} /></>;
+  if (orgView) return <><OrgHome d={st.data} view={orgView === "home" && st.data.essenziale ? "iscrizioni" : orgView} /></>;
   const tok = st.data.anteprima ? sp.get("anteprima") : null; const frame = window.self !== window.top;
   if (pagina === "iscrizioni") return <PublicRace rid={st.data.race_id} preview={tok} sitePath={`/${org}/${evento}${tok ? `?anteprima=${tok}` : ""}`} />;
-  return <>{!frame && <ManageBar org={org} />}<EventSite d={st.data} base={`/${org}/${evento}`} pagina={pagina} token={tok} /></>;
+  return <><EventSite d={st.data} base={`/${org}/${evento}`} pagina={pagina} token={tok} /></>;
 }
