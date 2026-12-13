@@ -1,0 +1,44 @@
+{
+  "summary": "Tested the DEVELOPMENT Demo organization's two demonstration public sites: organization site at /bolognarunningevents and event site at /bolognarunningevents/bolognacityrun (+ iscrizioni and 4 secondary events). Backend payloads verified via curl, frontend verified via Playwright at desktop (1440) and mobile (390). Also ran existing backend regression suites event_web.py, race_site.py, race_urls.py.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/public/site/bolognarunningevents/christmas-run-2026", "issue": "seo.titolo renders as 'Christmas Run 2027 – ASD Demo Running' (leftover title from old demo org name). Page loads fine (200), but the organiser portion of the <title> is inconsistent with the new identity 'Bologna Running Events'. Cosmetic demo-data artifact."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/event_web.py",
+    "/app/backend/tests/race_site.py",
+    "/app/backend/tests/race_urls.py"
+  ],
+  "action_items": [
+    "(Low) Regenerate SEO titolo for /bolognarunningevents/christmas-run-2026 so it reads '… – Bologna Running Events' (demo_sites_seed.py update) — only if we want fully consistent titles across the 5 Demo events.",
+    "Pre-existing unrelated: event_web.py one failing scenario 'isolamento: un'altra organizzazione non vede né modifica aziende e associazioni' (44/45). Not caused by this iteration; main agent may want to investigate separately."
+  ],
+  "critical_code_review_comments": [
+    "Public payload `GET /api/public/site/bolognarunningevents` correctly exposes identity fields `titolo_hero='Corri con noi. Vivi la città.'`, `claim='Lo sport, la città, la passione.'` and `chi_siamo` (454 chars). `noindex=true` and `demo=true` are set on both org and event payloads, and no private/commercial sponsor fields are leaked (no match for private/commerciale/contratto/importo/fattur keys).",
+    "Sponsor isolation is clean: org payload returns exactly the 6 org sponsors (Vento Sportswear, Banca dei Portici, EnerVia, Fonte Chiara, Mobilità Felsinea, Radio Due Torri); event payload returns exactly the 6 event sponsors (Nordica Run – Title, Assicura Più – Main, Frutta Viva – Gold, AutoPorta – Silver, Idra Sport Drink – Official, ChronoPasso – Technical). No cross-contamination in either direction.",
+    "Multi-tenant isolation verified: `GET /api/public/site/atleticamanara-demo` returns its own sponsors (Azienda A, B) and events (Manarace, Christmas Run 2027), with no Demo (Bologna) sponsors or events leaking across, and demo=false/noindex=false as expected.",
+    "Slug redirects: `GET /api/public/site/demo` returns HTTP 405 with body `{\"redirect\":\"/bolognarunningevents\"}` and `X-Robots-Tag: noindex, nofollow` — the legacy demo slug correctly resolves to the new slug at the API boundary.",
+    "Org page UI (desktop 1440 and mobile 390): meta robots = `noindex,nofollow`, data-testid `site-demo-note` present with text 'SITO DIMOSTRATIVO · CONTENUTI DI ESEMPIO'. Sticky nav has exactly 7 menu items with correct testids `org-menu-Home / Chi siamo / Eventi / Sponsor & Partner / News / Gallery / Contatti`. Target sections exist: #chi-siamo (testid org-about), #eventi, #news (org-news), #gallery (org-gallery), #sponsor (org-sponsors), footer #contatti. Clicking a nav item scrolls correctly. No horizontal overflow (scrollWidth == innerWidth at both 1440 and 390). 31 images, 0 broken. No 'Lorem' placeholder. Hero shows 'Corri con noi. Vivi la città.' + 'LO SPORT, LA CITTÀ, LA PASSIONE.' claim.",
+    "Org events list contains all four 2027 events (Bologna City Run 2027 18/04, Summer Run 19/06, Half Marathon 17/10, Christmas Run 12/12) plus a fifth legacy 'Christmas Run 2026' (20/12/2026) still visible in /api payload. Briefing names 4 events; the 5th does not violate the brief (events list shows all org events) but note the seo title artifact above.",
+    "Event page (/bolognarunningevents/bolognacityrun) desktop UI: lime #B5E600 accent on CTA 'Iscriviti', nav shows all 9 required items (Le gare, Percorsi, Programma, Iscrizioni, Informazioni utili, Regolamento, Sponsor & Partner, FAQ, Contatti). FAQ section has 13 vocі (briefing required ≥12). Programma has 2027-04-17 / 2027-04-18 entries. Footer link `data-testid=site-footer-org` returns to /bolognarunningevents. No horizontal overflow. 30 images, 0 broken. noindex meta + site-demo-note present.",
+    "Courses in event payload: 3 percorsi (Half Marathon 21.097 km, City Run 10 km, Family Run 5 km). Quote current prices: HM 25€ (poi 30€), CR 15€ (poi 20€), FR 10€ (no prossima). Prices verified on /iscrizioni page as 25,00 € / 15,00 € / 10,00 € with 'Prezzo valido fino al 31/01/2027, poi 30,00 €' and 'poi 20,00 €' badges. NOTE: ora_inizio/limite_partecipanti fields are null in the public payload — briefing mentioned '09:00 max 1500, 09:15 max 1000, 09:30 max 500'. These are not exposed in GET /api/public/site/…, and the main agent should confirm whether they are meant to be surfaced; the briefing says the seed populates them but they do not appear in the public payload (either not populated or not projected).",
+    "Iscrizioni page: shows 'MODALITÀ PROVA · i pagamenti non sono reali, nessun addebito' banner at top, 3 courses with the correct prices and lime progression indicator (step 1 Scegli). Payment is safely in test/simulation mode. No real order was submitted.",
+    "Secondary events load without errors: summer-run, half-marathon, christmas-run, christmas-run-2026 all return HTTP 200 with populated <title>; the christmas-run-2026 title still has the old 'ASD Demo Running' tail (minor seo artifact, flagged above).",
+    "API payload field hygiene: scanned both org and event JSON for substrings private/commercial/commerciale/privato/contratto/importo/fattur — zero matches."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "race_site.py 38/38, race_urls.py 37/37, event_web.py 44/45 (pre-existing isolation case unrelated to this iteration); Bologna demo API payload checks: 100%", "frontend": "100% on executed items (org desktop+mobile, event desktop, iscrizioni, 4 secondary slugs, footer+menu+testids+noindex+demo-note+sponsor isolation)"},
+  "test_credentials": "manara.michele.pro@gmail.com / CrmEvent2026! (super admin, not used for destructive ops in this run)",
+  "seed_data_creation": "NONE. Test was fully read-only against the Demo organization. No registration, order, or Demo data mutation performed. No TEST_ records created.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Not executed in this run (intentionally, to stay read-only on Demo data): (a) the Event Web editor UI /bolognarunningevents/gestione/web was NOT logged into because super-admin impersonation into the Demo org was out of scope for a read-only run — main agent should either provide a non-destructive admin login for Demo or self-verify the three new identity fields ('Titolo di apertura della homepage', 'Claim', 'Chi siamo') in the editor; (b) interactive map + GPX/elevation rendering was not clicked through on the event page (payload has percorsi with GPX but UI render of the map SVG was not explicitly asserted — main agent can self-check or request a follow-up frontend-only iteration). All other brief items are green.",
+  "rca of the issue": "Minor cosmetic artifact: /bolognarunningevents/christmas-run-2026 still carries seo.titolo from the previous demo-org identity ('… – ASD Demo Running'). This is seed data, not a code bug: the identity rename on the Demo org did not retroactively regenerate per-event SEO titles for events seeded before the rename. Mitigation: re-run demo_sites_seed.py which should refresh seo.titolo using the current org name, or patch titolo manually for that single event."
+}

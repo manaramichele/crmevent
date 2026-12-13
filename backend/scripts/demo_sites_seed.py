@@ -175,7 +175,7 @@ def main():
         publish(x, slug)
     old = evs.get('Christmas Run 2026')  # edizione storica: titolo e indirizzo coerenti con la data
     if old:
-        v = ok(S.get(f'{API}/race/events/{old["id"]}/site')); c = v['contenuto']; c['grafica']['titolo'] = ''
+        v = ok(S.get(f'{API}/race/events/{old["id"]}/site')); c = v['contenuto']; c['grafica']['titolo'] = ''; c['seo'] = {'titolo': '', 'descrizione': 'Sito dimostrativo creato con CRMEvent.', 'immagine_url': ''}
         ok(S.put(f'{API}/race/events/{old["id"]}/site', json={'slug': 'christmas-run-2026', 'contenuto': c})); ok(S.post(f'{API}/race/events/{old["id"]}/site/stato', json={'azione': 'pubblica'}))
     # ---------- Bologna City Run 2027: sito completo
     x = race('Bologna City Run 2027', 'demo_evt_bcr'); rid = x['id']; had = {p['nome']: p['id'] for p in x['percorsi']}
