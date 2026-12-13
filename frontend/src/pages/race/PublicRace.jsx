@@ -159,6 +159,7 @@ export default function PublicRace({ host, slugProp, sitePath }) {
       {data.demo && <Banner testid="public-demo-banner">EVENTO DIMOSTRATIVO · dati e iscrizioni non reali</Banner>}
       {!data.demo && data.prova && <Banner testid="public-prova-banner">MODALITÀ PROVA · i pagamenti non sono reali, nessun addebito</Banner>}
       {sitePath && <Link to={sitePath} className="block bg-white px-4 py-2 text-sm font-semibold text-slate-600 hover:text-slate-900" data-testid="public-back-site">← Torna al sito di {data.sito?.titolo || data.evento?.nome}</Link>}
+      {(data.sito?.sponsor || []).some((p) => p.canali?.includes("iscrizioni")) && <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 bg-white px-4 py-3 text-xs text-slate-400" data-testid="public-sponsors"><span>Con il sostegno di</span>{data.sito.sponsor.filter((p) => p.canali?.includes("iscrizioni")).map((p) => (p.logo_url ? <img key={p.id} src={fileUrl(p.logo_url)} alt={p.nome} title={p.nome} className="h-8 w-auto max-w-[8rem] object-contain" /> : <b key={p.id} className="text-slate-600">{p.nome}</b>))}</div>}
       <header className="relative bg-slate-900 text-white">
         {data.cover_url && <img src={fileUrl(data.cover_url)} alt="" className="absolute inset-0 h-full w-full object-cover opacity-50" />}
         <div className="relative mx-auto flex max-w-3xl items-end gap-4 px-4 pb-6 pt-10 sm:pt-16">

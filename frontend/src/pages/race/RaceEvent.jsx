@@ -5,14 +5,15 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Copy, ArrowLeft, ArrowRight, Check, CalendarDays, MapPin, ExternalLink, AlertTriangle, SlidersHorizontal } from "lucide-react";
 import api, { formatApiError } from "@/lib/api";
-import { useRaceEvent, longDate, eur, rp } from "@/lib/race";
+import { useRaceEvent, longDate, eur, rp, wp, useStatus } from "@/lib/race";
 import { Btn, Card, Pill, Meter, SaveState, DemoTag, Toggle } from "@/components/race/ui";
 import { EventInfo, EnrollSettings, CoursesEditor, PricesEditor } from "@/components/race/Editors";
 import { FormBuilder } from "@/components/race/FormBuilder";
 import { PaymentsInfo, PublishPanel, RegistrationsTable } from "@/components/race/Panels";
 import { BibsPanel } from "@/components/race/Bibs";
 import { ShopPanel } from "@/components/race/Shop";
-import { SitePanel } from "@/components/race/Site";
+import { SponsorPanel } from "@/components/race/Sponsors";
+import { Globe } from "lucide-react";
 
 const STEPS = ["Evento", "Iscrizioni", "Modulo", "Pagamenti", "Pubblica"];
 
@@ -33,11 +34,11 @@ function ModeSwitch({ race, patch }) {
 function Shell({ ctx, children, right }) {
   const navigate = useNavigate();
   const { race } = ctx;
-  const [dup, setDup] = useState(false);
+  const [dup, setDup] = useState(false); const webOn = !!useStatus()?.web?.can_manage;
   const duplicate = async () => {
     setDup(true);
     const prodotti = (race.prodotti_catalogo || []).length > 0 && window.confirm("Vuoi copiare anche il catalogo di prodotti e servizi?\n\nOK = copia anche i prodotti · Annulla = duplica senza prodotti.\nOrdini, vendite e consegne non vengono mai copiati.");
-    try { const { data } = await api.post(`/race/events/${race.id}/duplicate`, null, { params: { prodotti, sponsor: window.confirm("Nuova edizione: vuoi copiare anche gli sponsor del sito?\n\nOK = copia (resteranno nascosti finché non li verifichi) · Annulla = non copiare.\nIscritti, ordini, pettorali e vendite non vengono mai copiati.") } }); toast.success("Evento duplicato: controlla date e quote prima di pubblicare"); navigate(`/race/eventi/${data.id}/guida`); }
+    try { const { data } = await api.post(`/race/events/${race.id}/duplicate`, null, { params: { prodotti, sponsor: window.confirm("Nuova edizione: vuoi copiare anche gli sponsor dell'evento?\n\nOK = copia (resteranno nascosti finché non li verifichi) · Annulla = non copiare.\nIscritti, ordini, pettorali e vendite non vengono mai copiati.") } }); toast.success("Evento duplicato: controlla date e quote prima di pubblicare"); navigate(`/race/eventi/${data.id}/guida`); }
     catch (e) { toast.error(formatApiError(e.response?.data?.detail)); }
     setDup(false);
   };
@@ -49,7 +50,7 @@ function Shell({ ctx, children, right }) {
           <div className="flex flex-wrap items-center gap-2"><h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl" data-testid="race-event-title">{race.evento?.nome || "Nuovo evento"}</h1><Pill value={race.stato} />{race.demo && <DemoTag />}</div>
           <p className="mt-1 flex flex-wrap items-center gap-x-3 text-sm text-slate-500">{race.evento?.data_inizio && <span className="inline-flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5" />{longDate(race.evento.data_inizio)}</span>}{race.evento?.citta && <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{race.evento.citta}</span>}</p>
         </div>
-        <div className="flex items-center gap-3"><SaveState saving={ctx.saving} error={ctx.error} savedAt={ctx.savedAt} /><Btn variant="ghost" onClick={duplicate} disabled={dup} data-testid="race-duplicate"><Copy className="h-4 w-4" />Duplica</Btn>{right}</div>
+        <div className="flex items-center gap-3"><SaveState saving={ctx.saving} error={ctx.error} savedAt={ctx.savedAt} />{webOn && race.id && <Btn variant="ghost" onClick={() => navigate(wp(`eventi/${race.id}`))} data-testid="race-to-web"><Globe className="h-4 w-4" />Gestisci sito web</Btn>}<Btn variant="ghost" onClick={duplicate} disabled={dup} data-testid="race-duplicate"><Copy className="h-4 w-4" />Duplica</Btn>{right}</div>
       </div>
       {children}
     </div>
@@ -94,13 +95,13 @@ export function RaceWizard() {
   );
 }
 
-const TABS = [["panoramica", "Panoramica"], ["iscrizioni", "Iscrizioni"], ["sito", "Sito web"], ["pettorali", "Pettorali"], ["comunicazioni", "Comunicazioni"], ["prodotti", "Prodotti e servizi"], ["percorsi", "Percorsi e categorie"], ["prezzi", "Prezzi e promozioni"], ["modulo", "Modulo di iscrizione"], ["configurazione", "Configurazione"]];
+const TABS = [["panoramica", "Panoramica"], ["iscrizioni", "Iscrizioni"], ["pettorali", "Pettorali"], ["sponsor", "Sponsor & Partner"], ["comunicazioni", "Comunicazioni"], ["prodotti", "Prodotti e servizi"], ["percorsi", "Percorsi e categorie"], ["prezzi", "Prezzi e promozioni"], ["modulo", "Modulo di iscrizione"], ["configurazione", "Configurazione"]];
 
 export default function RaceEvent() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [sp, setSp] = useSearchParams();
-  const tab = sp.get("tab") || "panoramica";
+  const tab = sp.get("tab") || "panoramica"; const webOn = !!useStatus()?.web?.can_manage;
   const ctx = useRaceEvent(id);
   const [events, setEvents] = useState([]);
   useEffect(() => { api.get("/race/events").then(({ data }) => setEvents(data)).catch(() => {}); }, []);
@@ -138,7 +139,7 @@ export default function RaceEvent() {
           <PublishPanel race={race} setRace={ctx.setRace} flush={ctx.flush} />
         </>}
         {tab === "iscrizioni" && <RegistrationsTable key={sp.get("stato") || "all"} raceId={id} percorsi={race.percorsi} initialStato={sp.get("stato") || ""} />}
-        {tab === "sito" && <SitePanel race={race} />}
+        {tab === "sponsor" && <SponsorPanel eventId={race.event_id} show={webOn ? "tutti" : "race"} />}
         {tab === "pettorali" && <BibsPanel race={race} />}
         {tab === "comunicazioni" && <CommsPanel race={race} />}
         {tab === "prodotti" && <ShopPanel race={race} onCatalogChange={ctx.reload} />}

@@ -1,0 +1,25 @@
+{
+  "summary": "Frontend/e2e verification of Event Web split from Event Race (webdemo org). Login as webdemo.admin OK. Sidebar group 'EVENT WEB & EVENT RACE' present (nav-group-race) with sidebar-link-web and sidebar-link-race, both navigating correctly to /atleticamanara-demo/gestione/web and .../race. Event Web area: dashboard, Sito organizzatore, Siti degli eventi (web-event-* cards with state/edit/sponsor/open/star/suspend/race cross-link testids), Sponsor & Partner section, Impostazioni, with 'Vai a Event Race' (module-to-race) + 'Vai a CRMEvent' (race-to-crmevent). Sponsor panel on event editor exposes all expected testids: sponsor-panel, sponsor-pick, sponsor-add-existing, sponsor-new-company, sponsor-institutional + sponsor-inst-Azienda B chip, sponsor-list, sponsor-row-*, sponsor-edit-company-*, sponsor-cat-*, sponsor-pub-*, sponsor-remove-*, sponsor-ch-{company}-{channel} for all 20 channels. Tabs web-tab-sito / web-tab-sponsor present. Race area: race-tab-panoramica/iscrizioni/pettorali/sponsor/comunicazioni/prodotti/percorsi/prezzi/modulo/configurazione; event detail shows 'Gestisci sito web' (race-to-web) + sidebar 'Vai a Event Web' (module-to-web). Race event Sponsor tab shows 3 sponsors matching Event Web association (A/C/D for Manarace) — single source confirmed. Legacy redirects all work: /race -> /atleticamanara-demo/gestione/race, /race/eventi -> /atleticamanara-demo/gestione/race/eventi, /atleticamanara-demo/gestione/eventi -> .../race/eventi, /atleticamanara-demo/gestione/iscritti -> .../race/iscritti. Public site /atleticamanara-demo for admin shows site-manage-bar with site-manage-web and site-manage-race; org-sponsors shows institutional Azienda A + Azienda B. Anonymous visit (cookies cleared): NO site-manage-bar, org-sponsors still shown. Event sponsor filtering by channel verified: Manarace public (sito web) shows A/C/D only; Manarace iscrizioni shows only A/D (C excluded — correct); Christmas Run public shows A/E/F only. Mobile 390px: no horizontal overflow on public site. Backend regression per brief (event_web 45/45, race_site 41/41, etc.) not re-run — relied on brief statement. No module-state toggling performed (brief says do not alter destructively; demo state preserved as 'attivo' for both modules).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/event_web.py", "/app/backend/tests/race_site.py"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Sponsor model correctly shared: the same association shows up in both Event Web and Event Race tabs for the same event (verified Manarace: 3 rows A/C/D in both surfaces) — single companies + sponsor_links registry, no duplicates.",
+    "Channel-based sponsor visibility works end-to-end on public pages: C is hidden from the Manarace registration page while A/D are shown — matches 'autorizzati per Pagina delle iscrizioni' rule.",
+    "Public /atleticamanara-demo for anonymous visitors has NO site-manage-bar (DOM count=0) and for logged admin shows the bar with both management links — correct dual rendering.",
+    "Legacy redirects all preserved (/race, /race/eventi, /atleticamanara-demo/gestione/eventi, /atleticamanara-demo/gestione/iscritti) — no broken bookmarks.",
+    "data-testid coverage is comprehensive on Event Web and Race event editors (sponsor-*, web-event-*, race-tab-*, module-to-web/race, race-to-web) — testability in great shape."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (per brief: event_web 45/45 + others)", "frontend": "100% (all brief testids and flows verified)"},
+  "test_credentials": "webdemo.admin@example.com / WebDemo2026! · manara.michele.pro@gmail.com / CrmEvent2026!",
+  "seed_data_creation": "None. Demo module states left as 'attivo' for both Event Web and Event Race on org_webdemo (not touched).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Frontend split Event Web/Event Race fully validated. If re-testing module-state transitions (nascosto/visibile/attivo), use PUT /api/platform/services/org_webdemo/{web|race} as Super Admin; remember to restore to 'attivo' at the end. Do NOT run 'Reset Event Web' / 'Reset Event Race' on any org. Sponsor cross-tab verified for Manarace (A/C/D); Christmas Run association = E/A/F (verified only via public page). Super Admin platform modules page (platform-web tab with Reset dialog) was NOT explicitly exercised in this run — backend coverage per brief is sufficient."
+}

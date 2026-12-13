@@ -69,9 +69,9 @@ def main():
     ck('reset riservato al Super Admin', adm.get(f'{API}/platform/race/orgs/{ORG2}/reset-info').status_code == 403 and adm2.post(f'{API}/platform/race/orgs/{ORG2}/reset', json={'nome': 'Hosp Test 2', 'confermo': True}).status_code == 403 and requests.get(f'{API}/platform/race/orgs/{ORG2}/reset-info').status_code == 401)
     n_ev = db.events.count_documents({'org_id': ORG2}); crm = adm2.post(f'{API}/events', json={'nome': 'Evento CRM Reset TEST', 'data_inizio': '2027-05-01'}); cid = crm.json().get('id') if crm.status_code == 200 else None
     y1 = adm2.post(f'{API}/race/events', json={'nome': 'Reset Test Race'}).json(); y2 = adm2.post(f'{API}/race/events', json={'event_id': cid}).json() if cid else {}
-    v = adm2.get(f'{API}/race/events/{y1["id"]}/site').json(); adm2.put(f'{API}/race/events/{y1["id"]}/site', json={'slug': 'resettest', 'contenuto': v['contenuto']}); adm2.post(f'{API}/race/events/{y1["id"]}/products', json={'nome': 'Maglia', 'prezzo': 0, 'tipo': 'prodotto'})
+    adm2.post(f'{API}/race/events/{y1["id"]}/products', json={'nome': 'Maglia', 'prezzo': 0, 'tipo': 'prodotto'})
     idn(adm2, slug=C); ri = RI(ORG2).json()
-    ck('riepilogo reset: eventi, indirizzo, reindirizzamenti, cosa resta', ri['possibile'] and len(ri['eventi']) == (2 if cid else 1) and ri['indirizzo'] == C and ri['reindirizzamenti'] >= 1 and ri['prodotti'] == 1 and any('eliminato' in e_['esito'] for e_ in ri['eventi']) and (not cid or any('resta in CRMEvent' in e_['esito'] for e_ in ri['eventi'])) and len(ri['conservati']) >= 5, str(ri)[:300])
+    ck('riepilogo reset: eventi, indirizzo, reindirizzamenti, cosa resta', ri['possibile'] and len(ri['eventi']) == (2 if cid else 1) and ri['indirizzo'] == C and ri['reindirizzamenti'] >= 1 and ri['prodotti'] == 1 and any('eliminato' in e_['esito'] for e_ in ri['eventi']) and (not cid or any('resta in CRMEvent' in e_['esito'] for e_ in ri['eventi'])) and len(ri['conservati']) >= 5, str(ri)[300:900])
     ck('doppia conferma obbligatoria', RS(ORG2, nome='Hosp Test 2', confermo=False).status_code == 422 and RS(ORG2, nome='sbagliato', confermo=True).status_code == 422 and db.race_events.count_documents({'org_id': ORG2}) == (2 if cid else 1))
     users_before = db.users.count_documents({'org_id': ORG2}); rs = RS(ORG2, nome=' hosp test 2 ', confermo=True)
     st = adm2.get(f'{API}/race/status').json()

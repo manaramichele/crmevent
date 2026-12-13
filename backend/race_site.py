@@ -15,7 +15,7 @@ RESERVED_ORG = set("""abbonamento accesso accesso-evento account account-sicurez
 completa-organizzazione completa-profilo comunicati-stampa control-room cookie cookie-policy cr crmevent dashboard demo event-map event-planner eventi evento faq favicon followup funzionalita
 gantt importazione impostazioni index invito iscritti iscrizioni lead login logout manifest marketing marketplace miei-eventi novita organizzatori organizzazione ospitalita partecipa permessi
 persone piattaforma pipeline prezzi privacy privacy-policy profilo race registrati registrazione reset-password robots segnalazioni sitemap sponsor staff-volontari static supporto termini
-video www""".split())
+video web event-web www""".split())
 # Secondo livello: pagine dell'organizzazione e sotto-pagine dei siti evento.
 RESERVED_EVENT = set("gestione eventi iscrizioni contatti sponsor chi-siamo news privacy cookie admin api login impostazioni percorso regolamento programma informazioni risultati galleria ordine".split())
 SLUG_RX = re.compile(r"[a-z0-9](?:[a-z0-9-]{1,48})[a-z0-9]")
@@ -80,7 +80,9 @@ class AdminSiteIn(BaseModel):
 
 def build(db, ctx: dict):
     r = APIRouter()
-    editor, sa, get_race, get_event, audit, svc, app_url = ctx["editor"], ctx["sa"], ctx["race"], ctx["event"], ctx["audit"], ctx["svc"], ctx["app_url"]
+    sa, get_race, get_event, audit, svc, app_url = ctx["sa"], ctx["race"], ctx["event"], ctx["audit"], ctx["svc"], ctx["app_url"]
+    editor, any_editor, web_svc, hub = ctx["web_editor"], ctx["any_editor"], ctx["web_svc"], ctx["hub"]  # siti: Event Web; identità e indirizzi: Event Web oppure Event Race
+    WEB_CH = {"home_evento", "hero", "sezione", "pagine", "footer", "banner"}
 
     async def ensure_indexes():
         await db.organizations.create_index("sito.slug", unique=True, partialFilterExpression={"sito.slug": {"$type": "string"}})
@@ -134,7 +136,7 @@ def build(db, ctx: dict):
                 "logo_url": s.get("logo_url") or o.get("logo_url") or "", "colore": s.get("colore") or "#0f766e", "colore2": s.get("colore2") or "#0b1220"}
 
     @r.get("/race/slug/check")
-    async def slug_check(kind: str, name: str, rid: Optional[str] = None, user: dict = Depends(editor)):
+    async def slug_check(kind: str, name: str, rid: Optional[str] = None, user: dict = Depends(any_editor)):
         name = name.strip().lower()
         why = await org_slug_problem(name, await _org(user["org_id"])) if kind == "org" else await event_slug_problem(name, user["org_id"], rid)
         if why and kind == "org" and user.get("role") == "superadmin":
@@ -148,17 +150,19 @@ def build(db, ctx: dict):
         return {**identity(await _org(org_id)), "base_url": app_url, "precedenti": prev}
 
     @r.get("/race/identity")
-    async def identity_get(user: dict = Depends(editor)):
+    async def identity_get(user: dict = Depends(any_editor)):
         return await identity_full(user["org_id"])
 
     @r.put("/race/identity")
-    async def identity_put(body: IdentityIn, user: dict = Depends(editor)):
+    async def identity_put(body: IdentityIn, user: dict = Depends(any_editor)):
         o = await _org(user["org_id"])
         upd = {f"sito.{k}": v for k, v in clean({k: body.dati[k] for k in IDENTITY if k in body.dati}).items()}
         for k in ("colore", "colore2"):
             if f"sito.{k}" in upd and not re.fullmatch(r"#[0-9a-fA-F]{6}", upd[f"sito.{k}"] or ""):
                 upd.pop(f"sito.{k}")
-        if body.home_attiva is not None:
+        if not (await web_svc(o["id"]))["active"]:  # solo Event Race: indirizzo, nome, logo e colori; il sito istituzionale si gestisce da Event Web
+            upd = {k: v for k, v in upd.items() if k in ("sito.nome_pubblico", "sito.logo_url", "sito.colore", "sito.colore2", "sito.email", "sito.telefono", "sito.privacy_url", "sito.dati_legali")}
+        elif body.home_attiva is not None:
             upd["sito.home_attiva"] = body.home_attiva
         old = (o.get("sito") or {}).get("slug")
         if body.slug is not None:
@@ -181,7 +185,7 @@ def build(db, ctx: dict):
     # ---------------- sito evento ----------------
     def default_content(x: dict, ev: dict) -> dict:
         return {"grafica": {"logo_url": "", "favicon_url": "", "hero_url": x.get("cover_url") or "", "hero_mobile_url": "", "colore": x.get("colore") or "#c8102e", "colore2": "#0b1220", "colore_btn": "",
-                            "sfondo": "#ffffff", "titolo": ev.get("nome") or "", "sottotitolo": "", "cta": "Iscriviti", "countdown": True, "mostra_posti": False},
+                            "sfondo": "#ffffff", "titolo": ev.get("nome") or "", "sottotitolo": "", "cta": "Iscriviti", "countdown": True, "mostra_posti": False, "iscrizioni_url": ""},
                 "sezioni": [{"id": t, "tipo": t, "titolo": lab, "attiva": True, "menu": t in ("percorsi", "iscrizioni", "programma", "regolamento", "faq", "contatti"),
                              "dati": {"testo": x.get("descrizione") or ""} if t == "presentazione" else {}} for t, lab in SECTIONS],
                 "sponsor_categorie": SPONSOR_CATS, "sponsor": [], "seo": {"titolo": "", "descrizione": "", "immagine_url": ""}, "dominio": ""}
@@ -239,9 +243,7 @@ def build(db, ctx: dict):
             seen.add(sid)
             sez.append({"id": sid, "tipo": s["tipo"], "titolo": str(s.get("titolo") or "")[:80], "attiva": bool(s.get("attiva")), "menu": bool(s.get("menu")), "dati": s.get("dati") if isinstance(s.get("dati"), dict) else {}})
         cats = [str(k)[:40] for k in (c.get("sponsor_categorie") or []) if k][:30] or SPONSOR_CATS
-        sp = [{"id": str(p.get("id") or uuid.uuid4().hex[:8])[:12], "company_id": p.get("company_id") or None, "nome": str(p.get("nome") or "")[:120], "logo_url": p.get("logo_url") or "", "categoria": p.get("categoria") if p.get("categoria") in cats else cats[-1],
-               "descrizione": str(p.get("descrizione") or "")[:300], "url": p.get("url") or "", "visibile": bool(p.get("visibile")), "hero": bool(p.get("hero")), "posizioni": [q for q in (p.get("posizioni") or []) if q in ("home", "iscrizioni", "footer", "conferma", "email")],
-               "dal": p.get("dal") or None, "al": p.get("al") or None} for p in (c.get("sponsor") or [])[:150] if isinstance(p, dict) and p.get("nome")]
+        sp = ((x.get("sito") or {}).get("bozza") or {}).get("sponsor") or []  # gli sponsor si gestiscono in «Sponsor & Partner» (associazioni condivise): qui resta solo la copia storica
         dom = re.sub(r"^https?://", "", str(c.get("dominio") or "").strip().lower()).strip("/")[:120]
         content = {"grafica": g, "sezioni": sez or base["sezioni"], "sponsor_categorie": cats, "sponsor": sp, "seo": {k: (c.get("seo") or {}).get(k) or "" for k in ("titolo", "descrizione", "immagine_url")},
                    "dominio": dom if re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", dom) else ""}
@@ -310,11 +312,26 @@ def build(db, ctx: dict):
         live = [p for p in c.get("sponsor") or [] if p.get("visibile") and (not p.get("dal") or p["dal"] <= t) and (not p.get("al") or t <= p["al"])]
         return sorted(({k: p.get(k) for k in ("id", "nome", "logo_url", "categoria", "descrizione", "url", "hero", "posizioni")} for p in live), key=lambda p: order.get(p["categoria"], 99))
 
-    async def card(o: dict, x: dict) -> dict:
-        ev, c = await get_event(x["org_id"], x["event_id"]), x["sito"]["pubblicato"]
+    def seg(x: dict) -> str:
+        return x.get("site_slug") or x["slug"]
+
+    def essential(x: dict, ev: dict) -> dict:
+        """Pagina essenziale dell'evento (solo Event Race): logo, colori, data, percorsi, sponsor autorizzati e pulsante Iscriviti."""
+        c = default_content(x, ev)
+        c["sezioni"] = [z for z in c["sezioni"] if z["tipo"] in ("info", "percorsi", "iscrizioni", "sponsor", "contatti")]
+        return c
+
+    def race_live(x: dict) -> bool:
+        return x.get("stato") in ("pubblicato", "chiuso") and not x.get("archiviato")
+
+    async def card(o: dict, x: dict, full: bool, race_on: bool = True) -> dict:
+        ev = await get_event(x["org_id"], x["event_id"])
+        c = x["sito"]["pubblicato"] if full else essential(x, ev)
         pub = await ctx["public"](x)
-        return {"slug": x["site_slug"], "nome": c["grafica"].get("titolo") or ev.get("nome"), "data": ev.get("data_inizio"), "citta": ev.get("citta") or ev.get("localita"), "cover_url": c["grafica"].get("hero_url"),
-                "colore": c["grafica"].get("colore"), "iscrizioni": enroll_state(x, pub), "passato": bool(ev.get("data_inizio") and ev["data_inizio"] < date.today().isoformat())}
+        return {"slug": seg(x), "nome": c["grafica"].get("titolo") or ev.get("nome"), "data": ev.get("data_inizio"), "citta": ev.get("citta") or ev.get("localita"), "cover_url": c["grafica"].get("hero_url"),
+                "logo_url": c["grafica"].get("logo_url") or ev.get("logo_url") or "", "descrizione": c["grafica"].get("sottotitolo") or "", "evidenza": full and bool((x.get("sito") or {}).get("evidenza")),
+                "colore": c["grafica"].get("colore"), "iscrizioni": "chiuse" if full and (not race_on or x["sito"].get("stato") == "archiviato") else enroll_state(x, pub),
+                "passato": bool(ev.get("data_inizio") and ev["data_inizio"] < date.today().isoformat())}
 
     async def live_sites(org_id: str) -> list:
         return await db.race_events.find({"org_id": org_id, "sito.stato": "pubblicato", "sito.sospeso_admin": {"$ne": True}, "site_slug": {"$type": "string"}}, {"_id": 0}).to_list(300)
@@ -322,21 +339,29 @@ def build(db, ctx: dict):
     @r.get("/public/site/{org_slug}")
     async def public_org(org_slug: str):
         o, moved = await find_org(org_slug)
-        if not o or not (await svc(o["id"]))["active"]:
+        race_on, web = bool(o) and (await svc(o["id"]))["active"], bool(o) and (await web_svc(o["id"]))["active"]
+        if not (race_on or web):
             raise HTTPException(status_code=404, detail="Pagina non trovata")
         if moved:
             return {"redirect": f"/{moved}"}
-        cards = sorted([await card(o, x) for x in await live_sites(o["id"])], key=lambda e: e["data"] or "")
-        return {"org": org_public(o), "home_attiva": bool((o.get("sito") or {}).get("home_attiva")), "eventi": cards, "canonical": f"{app_url}/{o['sito']['slug']}"}
+        full = await live_sites(o["id"]) if web else []
+        cards = [await card(o, x, True, race_on) for x in full]
+        if race_on:  # eventi con iscrizioni pubblicate ma senza sito: pagina essenziale
+            done = {x["id"] for x in full}
+            cards += [await card(o, x, False) async for x in db.race_events.find({"org_id": o["id"], "stato": {"$in": ["pubblicato", "chiuso"]}, "archiviato": {"$ne": True}, "sito.sospeso_admin": {"$ne": True}, "id": {"$nin": list(done)}}, {"_id": 0})]
+        home = web and bool((o.get("sito") or {}).get("home_attiva"))
+        return {"org": org_public(o), "home_attiva": home, "essenziale": not home, "eventi": sorted(cards, key=lambda e: e["data"] or ""), "canonical": f"{app_url}/{o['sito']['slug']}",
+                "sponsor": await hub["live"](o["id"], None, None, {"home_org"}) if home else []}
 
     @r.get("/public/site/{org_slug}/{event_slug}")
     async def public_event(org_slug: str, event_slug: str, anteprima: Optional[str] = None):
         o, moved = await find_org(org_slug)
         nf = HTTPException(status_code=404, detail="Pagina non trovata")
-        if not o or not (await svc(o["id"]))["active"]:
+        race_on, web = bool(o) and (await svc(o["id"]))["active"], bool(o) and (await web_svc(o["id"]))["active"]
+        if not (race_on or web):
             raise nf
         event_slug = event_slug.strip().lower()
-        x = await db.race_events.find_one({"org_id": o["id"], "site_slug": event_slug}, {"_id": 0})
+        x = await db.race_events.find_one({"org_id": o["id"], "site_slug": event_slug}, {"_id": 0}) or await db.race_events.find_one({"org_id": o["id"], "slug": event_slug, "site_slug": {"$not": {"$type": "string"}}}, {"_id": 0})
         if not x:
             h = await db.race_slug_history.find_one({"kind": "evento", "org_id": o["id"], "old": event_slug, "annullato": {"$ne": True}})
             x = await db.race_events.find_one({"org_id": o["id"], "id": h["race_id"]}, {"_id": 0}) if h else None
@@ -344,20 +369,24 @@ def build(db, ctx: dict):
                 raise nf
             return {"redirect": f"/{o['sito']['slug']}/{x['site_slug']}"}
         if moved:
-            return {"redirect": f"/{moved}/{x['site_slug']}"}
+            return {"redirect": f"/{moved}/{seg(x)}"}
         s = x.get("sito") or {}
-        preview = bool(anteprima) and secrets.compare_digest(anteprima, s.get("preview_token") or "-")
+        preview = web and bool(anteprima) and secrets.compare_digest(anteprima, s.get("preview_token") or "-")
+        ess = False
         if preview:
             c = s.get("bozza") or default_content(x, await get_event(x["org_id"], x["event_id"]))
-        elif s.get("sospeso_admin") or s.get("stato") in ("sospeso", "bozza", None) or not s.get("pubblicato"):
-            raise nf
-        else:
+        elif web and x.get("site_slug") and not s.get("sospeso_admin") and s.get("stato") in ("pubblicato", "archiviato") and s.get("pubblicato"):
             c = s["pubblicato"]
+        elif race_on and race_live(x) and not s.get("sospeso_admin"):  # solo Event Race, oppure sito non ancora pubblicato: pagina essenziale
+            c, ess = essential(x, await get_event(x["org_id"], x["event_id"])), True
+        else:
+            raise nf
         pub = await ctx["public"](x)
-        url = f"{app_url}/{o['sito']['slug']}/{x['site_slug']}"
-        return {"org": org_public(o), "slug": x["site_slug"], "race_slug": x["slug"], "stato": "anteprima" if preview else s.get("stato"), "archiviato": s.get("stato") == "archiviato", "noindex": preview,
-                "grafica": c["grafica"], "sezioni": [z for z in c["sezioni"] if z.get("attiva")], "sponsor": sponsors_live(c), "sponsor_categorie": c.get("sponsor_categorie") or [], "seo": c.get("seo") or {},
-                "race": pub, "iscrizioni_stato": "chiuse" if s.get("stato") == "archiviato" else enroll_state(x, pub), "apertura": (x.get("iscrizioni") or {}).get("apertura"), "canonical": url,
+        url = f"{app_url}/{o['sito']['slug']}/{seg(x)}"
+        sp = [{**p, "hero": "hero" in p["canali"] and not ess, "posizioni": p["canali"]} for p in await hub["live"](o["id"], x["event_id"], x, {"iscrizioni", "home_evento", "sezione"} if ess else WEB_CH)]
+        return {"org": org_public(o), "slug": seg(x), "race_slug": x["slug"], "stato": "anteprima" if preview else "pubblicato" if ess else s.get("stato"), "archiviato": s.get("stato") == "archiviato" and not ess, "noindex": preview,
+                "essenziale": ess, "race_attivo": race_on, "grafica": c["grafica"], "sezioni": [z for z in c["sezioni"] if z.get("attiva")], "sponsor": sp, "sponsor_categorie": list(dict.fromkeys(p["categoria"] for p in sp)), "seo": c.get("seo") or {},
+                "race": pub, "iscrizioni_stato": "chiuse" if (s.get("stato") == "archiviato" and not ess) or not race_on else enroll_state(x, pub), "apertura": (x.get("iscrizioni") or {}).get("apertura"), "canonical": url,
                 "pettorali": {"pubblicati": bool((x.get("pettorali") or {}).get("pubblicati")), "ritiro": (x.get("pettorali") or {}).get("ritiro") or ""}, "json_ld": json_ld(d0 := {"race": pub, "grafica": c["grafica"], "seo": c.get("seo") or {}, "org": org_public(o), "canonical": url}, enroll_state(x, pub))}
 
     def json_ld(d: dict, stato: str) -> dict:
@@ -376,18 +405,21 @@ def build(db, ctx: dict):
     async def branding(x: dict) -> dict:
         """Dati del sito usati dalla pagina di iscrizione: indirizzo canonico, grafica, sponsor autorizzati."""
         o = await _org(x["org_id"])
-        path = canonical_path(o, x)
-        if not path:
-            return {"canonical_path": None}
-        c = x["sito"]["pubblicato"]
-        return {"canonical_path": path, "sito": {"logo_url": c["grafica"].get("logo_url"), "colore": c["grafica"].get("colore_btn") or c["grafica"].get("colore"), "titolo": c["grafica"].get("titolo"),
-                                                  "org": (o.get("sito") or {}).get("nome_pubblico") or o.get("nome"), "sponsor": [p for p in sponsors_live(c) if "iscrizioni" in (p.get("posizioni") or [])]}}
+        os_ = o.get("sito") or {}
+        sp = await hub["live"](x["org_id"], x["event_id"], x, {"iscrizioni", "carrello", "conferma"})
+        path = canonical_path(o, x) if (await web_svc(o["id"]))["active"] else None
+        if path:
+            g = x["sito"]["pubblicato"]["grafica"]
+            return {"canonical_path": path, "sito": {"logo_url": g.get("logo_url"), "colore": g.get("colore_btn") or g.get("colore"), "titolo": g.get("titolo"), "org": os_.get("nome_pubblico") or o.get("nome"), "sponsor": sp}}
+        # senza sito pubblicato: pagina essenziale sull'indirizzo dell'organizzazione, con logo e colori dell'identità digitale
+        return {"canonical_path": f"/{os_['slug']}/{seg(x)}" if os_.get("slug") and race_live(x) else None,
+                "sito": {"logo_url": os_.get("logo_url") or "", "colore": None, "titolo": None, "org": os_.get("nome_pubblico") or o.get("nome"), "sponsor": sp}}
 
     @r.get("/public/race-sitemap.xml")
     async def sitemap():
         urls = []
         async for o in db.organizations.find({"sito.slug": {"$type": "string"}}, {"_id": 0, "id": 1, "sito": 1}):
-            if not (await svc(o["id"]))["active"]:
+            if not (await web_svc(o["id"]))["active"]:
                 continue
             sites = [x for x in await live_sites(o["id"])]
             if o["sito"].get("home_attiva"):
@@ -488,5 +520,106 @@ def build(db, ctx: dict):
             raise HTTPException(status_code=404, detail="Sito non trovato")
         await audit(admin, "race_site_sospeso_admin" if body.sospeso else "race_site_riattivato_admin", detail=rid)
         return {"ok": True}
+
+    # ---------------- Event Web: area gestionale ----------------
+    async def web_rows(org_id: str) -> list:
+        o, out = await _org(org_id), []
+        race_on = (await svc(org_id))["active"]
+        async for x in db.race_events.find({"org_id": org_id}, {"_id": 0}).sort("created_at", -1):
+            ev, s = await get_event(org_id, x["event_id"]), x.get("sito") or {}
+            g = (s.get("bozza") or {}).get("grafica") or {}
+            out.append({"id": x["id"], "event_id": x["event_id"], "nome": ev.get("nome"), "logo_url": g.get("logo_url") or ev.get("logo_url") or "", "cover_url": g.get("hero_url") or x.get("cover_url") or "", "data": ev.get("data_inizio"),
+                        "citta": ev.get("citta") or ev.get("localita"), "stato": "archiviato" if x.get("archiviato") else x.get("stato"), "sito_stato": s.get("stato") or "da_configurare", "sospeso_admin": bool(s.get("sospeso_admin")),
+                        "iscrizioni": enroll_state(x, await ctx["public"](x)) if race_on else "chiuse", "sponsor": await db.sponsor_links.count_documents({"org_id": org_id, "scope": "evento", "event_id": x["event_id"]}),
+                        "url": site_url(o, x) if s.get("stato") == "pubblicato" else None, "evidenza": bool(s.get("evidenza")), "updated_at": s.get("updated_at"), "demo": bool(x.get("demo"))})
+        return out
+
+    @r.get("/web/dashboard")
+    async def web_dashboard(user: dict = Depends(editor)):
+        o, rows = await _org(user["org_id"]), await web_rows(user["org_id"])
+        s = o.get("sito") or {}
+        ops = await db.audit_logs.find({"org_id": o["id"], "action": {"$regex": "^(race_site_|race_identity|race_slug|sponsor_|web_)"}}, {"_id": 0, "created_at": 1, "action": 1, "detail": 1, "actor_email": 1}).sort("created_at", -1).to_list(8)
+        return {"indirizzo": f"{app_url}/{s['slug']}" if s.get("slug") else None, "slug": s.get("slug") or None, "home_attiva": bool(s.get("home_attiva")), "eventi": len(rows),
+                "siti_pubblicati": sum(1 for x in rows if x["sito_stato"] == "pubblicato"), "siti_bozza": sum(1 for x in rows if x["sito_stato"] in ("bozza", "da_configurare")),
+                "sponsor_istituzionali": await db.sponsor_links.count_documents({"org_id": o["id"], "scope": "org", "pubblicato": True}), "sponsor_eventi": await db.sponsor_links.count_documents({"org_id": o["id"], "scope": "evento"}),
+                "race_attivo": (await svc(o["id"]))["active"], "ultime_modifiche": ops}
+
+    @r.get("/web/events")
+    async def web_events(user: dict = Depends(editor)):
+        return await web_rows(user["org_id"])
+
+    @r.get("/web/events/{rid}")
+    async def web_event(rid: str, user: dict = Depends(editor)):
+        x = await get_race(user, rid)
+        return {"id": x["id"], "event_id": x["event_id"], "slug": x["slug"], "evento": {"nome": (await get_event(x["org_id"], x["event_id"])).get("nome")}, "race_attivo": (await svc(x["org_id"]))["active"]}
+
+    @r.put("/web/events/{rid}/evidenza")
+    async def web_featured(rid: str, body: AdminSiteIn, user: dict = Depends(editor)):
+        await get_race(user, rid)
+        await db.race_events.update_one({"id": rid}, {"$set": {"sito.evidenza": body.sospeso}})
+        return {"ok": True}
+
+    @r.delete("/web/events/{rid}/site")
+    async def web_site_delete(rid: str, user: dict = Depends(editor)):
+        """Elimina solo il sito dell'evento (contenuti e pubblicazione): evento, iscrizioni e sponsor restano in Event Race."""
+        x = await get_race(user, rid)
+        await db.race_events.update_one({"id": rid}, {"$unset": {"sito": ""}, "$set": {"updated_at": _iso()}})
+        await audit(user, "web_site_deleted", org_id=x["org_id"], detail=x.get("site_slug") or x["slug"])
+        return {"ok": True}
+
+    # ---------------- Super Admin: Event Web ----------------
+    @r.get("/platform/web/monitor")
+    async def sa_web(admin: dict = Depends(sa)):
+        rows = []
+        async for o in db.organizations.find({"id": {"$ne": "__platform__"}}, {"_id": 0, "id": 1, "nome": 1, "type": 1, "sito": 1}).sort("nome", 1):
+            w, s = await web_svc(o["id"]), o.get("sito") or {}
+            d = await db.org_services.find_one({"org_id": o["id"], "service": "web"}, {"_id": 0}) or {}
+            rows.append({"org_id": o["id"], "nome": o.get("nome"), "tipo": o.get("type"), "stato": "attivo" if w["active"] else "visibile" if w["visible"] else "nascosto", "migrato": w["legacy"], "slug": s.get("slug") or None,
+                         "home_attiva": bool(s.get("home_attiva")), "siti_pubblicati": await db.race_events.count_documents({"org_id": o["id"], "sito.stato": "pubblicato"}),
+                         "siti_bozza": await db.race_events.count_documents({"org_id": o["id"], "sito.stato": "bozza"}), "updated_at": d.get("updated_at"), "updated_by": d.get("updated_by")})
+        act = [x for x in rows if x["stato"] == "attivo"]
+        return {"abilitate": len(act), "con_sito": sum(1 for x in act if x["home_attiva"] or x["siti_pubblicati"]), "home_pubblicate": sum(1 for x in act if x["home_attiva"]), "siti_pubblicati": sum(x["siti_pubblicati"] for x in rows),
+                "siti_bozza": sum(x["siti_bozza"] for x in rows), "indirizzi": sum(1 for x in rows if x["slug"]), "reindirizzamenti": await db.race_slug_history.count_documents({"annullato": {"$ne": True}}),
+                "errori": [{"at": e["at"], "motivo": e.get("motivo")} async for e in db.race_errors.find({"kind": "pubblicazione"}, {"_id": 0}).sort("at", -1).limit(10)], "organizzazioni": rows}
+
+    KEEP = ("slug", "slug_at", "slug_creato_at", "nome_pubblico", "logo_url", "colore", "colore2", "email", "telefono", "privacy_url", "dati_legali")
+
+    async def web_reset_info(o: dict) -> dict:
+        race_on = (await svc(o["id"]))["active"] or bool(await db.race_events.find_one({"org_id": o["id"]}, {"_id": 1}))
+        s = o.get("sito") or {}
+        return {"org_id": o["id"], "org": o.get("nome"), "possibile": True, "motivo": None, "race_in_uso": race_on, "indirizzo": None if race_on else s.get("slug") or None, "home_attiva": bool(s.get("home_attiva")),
+                "siti": await db.race_events.count_documents({"org_id": o["id"], "sito.stato": {"$exists": True}}), "sponsor_istituzionali": await db.sponsor_links.count_documents({"org_id": o["id"], "scope": "org"}),
+                "reindirizzamenti": 0 if race_on else await db.race_slug_history.count_documents({"org_id": o["id"], "kind": "org", "annullato": {"$ne": True}}),
+                "dipendenze": ([f"Event Race usa l'indirizzo «/{s['slug']}»: indirizzo, nome, logo e colori restano" if s.get("slug") else "Event Race è in uso: nome, logo e colori restano"] if race_on else [])
+                + ["Le pagine degli eventi tornano alla versione essenziale di Event Race (se le iscrizioni sono pubblicate)"],
+                "conservati": ["Organizzazione, utenti e abbonamenti", "Eventi, percorsi, quote, iscrizioni, ordini e pagamenti di Event Race", "Aziende e sponsor dei singoli eventi (condivisi con Event Race e CRMEvent)",
+                               "Attivazione del modulo Event Web", "Immagini e documenti caricati (restano nello spazio di archiviazione)"]}
+
+    @r.get("/platform/web/orgs/{org_id}/reset-info")
+    async def sa_web_reset_info(org_id: str, admin: dict = Depends(sa)):
+        o = await _org(org_id)
+        if not o:
+            raise HTTPException(status_code=404, detail="Organizzazione non trovata")
+        return await web_reset_info(o)
+
+    @r.post("/platform/web/orgs/{org_id}/reset")
+    async def sa_web_reset(org_id: str, body: dict, admin: dict = Depends(sa)):
+        o = await _org(org_id)
+        if not o:
+            raise HTTPException(status_code=404, detail="Organizzazione non trovata")
+        if not body.get("confermo") or str(body.get("nome") or "").strip().casefold() != (o.get("nome") or "").strip().casefold():
+            raise HTTPException(status_code=422, detail="Conferma non valida: spunta la casella e scrivi il nome esatto dell'organizzazione")
+        info, s = await web_reset_info(o), o.get("sito") or {}
+        await db.race_events.update_many({"org_id": org_id, "sito": {"$exists": True}}, {"$unset": {"sito": ""}})
+        await db.sponsor_links.delete_many({"org_id": org_id, "scope": "org"})
+        if info["race_in_uso"]:
+            drop = {f"sito.{k}": "" for k in s if k not in KEEP}
+            if drop:
+                await db.organizations.update_one({"id": org_id}, {"$unset": drop})
+        else:
+            await db.organizations.update_one({"id": org_id}, {"$unset": {"sito": ""}})
+            await db.race_slug_history.delete_many({"org_id": org_id})
+        await audit(admin, "web_reset", org_id=org_id, org_name=o.get("nome"), detail=f"{info['siti']} siti evento · {info['sponsor_istituzionali']} sponsor istituzionali · indirizzo {'conservato' if info['race_in_uso'] else info['indirizzo'] or '—'}")
+        return {"ok": True, "siti": info["siti"], "indirizzo_liberato": info["indirizzo"]}
 
     return {"router": r, "ensure_indexes": ensure_indexes, "branding": branding}

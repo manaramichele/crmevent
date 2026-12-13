@@ -12,6 +12,7 @@ def login(email, pw='HospTest2026!'):
 def cleanup():
     for x in db.race_events.find({'org_id': ORG, 'slug': {'$regex': '^site-test'}}):
         db.events.delete_one({'id': x['event_id'], 'origine': 'race'}); db.race_events.delete_one({'id': x['id']})
+    db.sponsor_links.delete_many({'org_id': ORG}); db.companies.delete_many({'org_id': ORG, 'nome': {'$in': ['Main Spa', 'Title Spa', 'Nascosto', 'Scaduto']}})
     db.race_slug_history.delete_many({'org_id': ORG}); db.organizations.update_one({'id': ORG}, {'$unset': {'sito': ''}})
 def main():
     sa = login('manara.michele.pro@gmail.com', 'CrmEvent2026!'); adm = login('hosptest.admin@example.com')
@@ -45,7 +46,9 @@ def main():
     c['seo'] = {'titolo': 'Site Test 2027', 'descrizione': 'Corri con noi'}; c['dominio'] = 'https://www.sitetest.it/'
     E1 = 'christmasrun2027'
     r = adm.put(f'{API}/race/events/{rid}/site', json={'slug': E1, 'contenuto': c}); v = r.json()
-    ck('bozza salvata e ripulita', r.status_code == 200 and v['slug'] == E1 and v['contenuto']['grafica']['hero_url'] == '' and len(v['contenuto']['sezioni']) == 17 and v['contenuto']['dominio'] == 'www.sitetest.it' and v['contenuto']['sponsor'][0]['posizioni'] == ['home', 'iscrizioni'], r.text[:300])
+    ck('bozza salvata e ripulita', r.status_code == 200 and v['slug'] == E1 and v['contenuto']['grafica']['hero_url'] == '' and len(v['contenuto']['sezioni']) == 17 and v['contenuto']['dominio'] == 'www.sitetest.it' and v['contenuto']['sponsor'] == [], r.text[:300])
+    for nome, cat, kw in (('Main Spa', 'main-sponsor', {'pubblicato': True, 'canali': ['home_evento', 'sezione', 'iscrizioni']}), ('Title Spa', 'title-sponsor', {'pubblicato': True, 'canali': ['hero', 'sezione']}), ('Nascosto', 'gold-sponsor', {'pubblicato': False}), ('Scaduto', 'gold-sponsor', {'pubblicato': True, 'al': '2020-01-01'})):
+        adm.post(f'{API}/sponsor-hub/links', json={'company_id': adm.post(f'{API}/sponsor-hub/companies', json={'nome': nome}).json()['id'], 'event_id': x['event_id'], 'categoria': cat, **kw})
     P = lambda path, **p: requests.get(f'{API}/public/site/{path}', params=p)
     ck('bozza non visibile al pubblico', P(f'{S1}/{E1}').status_code == 404)
     pv = P(f'{S1}/{E1}', anteprima=v['preview_token']); ck('anteprima con codice riservato, non indicizzabile', pv.status_code == 200 and pv.json()['noindex'] is True and P(f'{S1}/{E1}', anteprima='sbagliato').status_code == 404)
@@ -65,7 +68,7 @@ def main():
     ck('iscrizioni aperte sul sito', P(f'{S1}/{E1}').json()['iscrizioni_stato'] == 'aperte')
     old = requests.get(f'{API}/public/race/{x["slug"]}').json(); ck('vecchio link iscrizioni: indica il nuovo indirizzo', old['canonical_path'] == f'/{S1}/{E1}' and old['sito']['sponsor'][0]['nome'] == 'Main Spa')
     # home organizzazione
-    h = P(S1).json(); ck('homepage organizzazione con eventi', h['home_attiva'] and h['org']['slug'] == S1 and [e['slug'] for e in h['eventi']] == [E1] and h['eventi'][0]['iscrizioni'] == 'aperte')
+    h = P(S1).json(); ck('homepage organizzazione con eventi', h['home_attiva'] and h['org']['slug'] == S1 and next(e for e in h['eventi'] if e['slug'] == E1)['iscrizioni'] == 'aperte')
     sm = requests.get(f'{API}/public/race-sitemap.xml').text; ck('sitemap dinamica', f'/{S1}/{E1}</loc>' in sm and f'/{S1}</loc>' in sm)
     m = requests.get(f'{API}/public/site-meta/{S1}/{E1}').text; ck('meta per condivisione: titolo SEO, Open Graph, Schema.org', '<title>Site Test 2027</title>' in m and 'og:title' in m and 'SportsEvent' in m and 'rel="canonical"' in m)
     # cambio slug → reindirizzamenti
@@ -74,7 +77,7 @@ def main():
     S2 = 'hospnew' + U; adm.put(f'{API}/race/identity', json={'slug': S2})
     ck('cambio slug organizzazione: vecchi indirizzi reindirizzano', P(S1).json().get('redirect') == f'/{S2}' and P(f'{S1}/{E2}').json().get('redirect') == f'/{S2}/{E2}' and P(f'{S1}/{E1}').json().get('redirect') == f'/{S2}/{E2}')
     # sospensione / archivio / Super Admin
-    adm.post(f'{API}/race/events/{rid}/site/stato', json={'azione': 'sospendi'}); ck('sospeso: non raggiungibile e fuori sitemap', P(f'{S2}/{E2}').status_code == 404 and f'/{S2}/{E2}' not in requests.get(f'{API}/public/race-sitemap.xml').text)
+    adm.post(f'{API}/race/events/{rid}/site/stato', json={'azione': 'sospendi'}); ck('sospeso: resta solo la pagina essenziale delle iscrizioni, fuori sitemap', P(f'{S2}/{E2}').json().get('essenziale') is True and f'/{S2}/{E2}' not in requests.get(f'{API}/public/race-sitemap.xml').text)
     adm.post(f'{API}/race/events/{rid}/site/stato', json={'azione': 'riattiva'}); adm.post(f'{API}/race/events/{rid}/site/stato', json={'azione': 'archivia'})
     a = P(f'{S2}/{E2}').json(); ck('archiviato: visibile con iscrizioni chiuse', a['archiviato'] is True and a['iscrizioni_stato'] == 'chiuse')
     adm.post(f'{API}/race/events/{rid}/site/stato', json={'azione': 'riattiva'})
@@ -93,9 +96,9 @@ def main():
     x2 = adm.post(API + '/race/events', json={'nome': 'Site Test Due'}).json()
     ck('slug evento univoco nella stessa organizzazione', adm.put(f'{API}/race/events/{x2["id"]}/site', json={'slug': adm.get(f'{API}/race/events/{rid}/site').json()['slug'], 'contenuto': c2}).status_code == 409)
     # nuova edizione
-    d1 = adm.post(f'{API}/race/events/{rid}/duplicate', params={'sponsor': 'true'}).json(); v1 = adm.get(f'{API}/race/events/{d1["id"]}/site').json()
-    ck('nuova edizione: contenuti copiati, sito in bozza, sponsor da verificare', v1['stato'] == 'bozza' and v1['slug'] == '' and v1['contenuto']['grafica']['sottotitolo'] == 'Nuovo testo' and len(v1['contenuto']['sponsor']) == 4 and not any(p['visibile'] for p in v1['contenuto']['sponsor']))
-    d2 = adm.post(f'{API}/race/events/{rid}/duplicate').json(); ck('nuova edizione senza sponsor', adm.get(f'{API}/race/events/{d2["id"]}/site').json()['contenuto']['sponsor'] == [])
+    d1 = adm.post(f'{API}/race/events/{rid}/duplicate', params={'sponsor': 'true'}).json(); v1 = adm.get(f'{API}/race/events/{d1["id"]}/site').json(); L = lambda e_: adm.get(f'{API}/sponsor-hub/links', params={'event_id': e_['event_id']}).json()['links']
+    ck('nuova edizione: contenuti copiati, sito in bozza, sponsor da verificare', v1['stato'] == 'bozza' and v1['slug'] == '' and v1['contenuto']['grafica']['sottotitolo'] == 'Nuovo testo' and len(L(d1)) == 4 and not any(p['pubblicato'] or p['verificato'] for p in L(d1)))
+    d2 = adm.post(f'{API}/race/events/{rid}/duplicate').json(); ck('nuova edizione senza sponsor', L(d2) == [])
     ck('edizione precedente ancora online', P(f'{S2}/{adm.get(f"{API}/race/events/{rid}/site").json()["slug"]}').status_code == 200)
     # permessi
     for who in ('hosptest.gb@example.com', 'hosptest.verdi@example.com'):

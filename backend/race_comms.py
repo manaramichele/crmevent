@@ -353,7 +353,7 @@ def build(db, ctx: dict):
         g = site.get("grafica") or {}
         live = (x.get("sito") or {}).get("stato") == "pubblicato" and not (x.get("sito") or {}).get("sospeso_admin") and s.get("slug") and x.get("site_slug")
         t = date.today().isoformat()
-        sponsor = [p for p in site.get("sponsor") or [] if p.get("visibile") and "email" in (p.get("posizioni") or []) and (not p.get("dal") or p["dal"] <= t) and (not p.get("al") or t <= p["al"])] if live else []
+        sponsor = await ctx["hub"]["live"](x["org_id"], x["event_id"], x, {"email_comunicazioni"})
         return {"org": o, "nome": org_name(o), "logo": abs_url(g.get("logo_url") or s.get("logo_url") or o.get("logo_url") or ""), "colore": g.get("colore_btn") or g.get("colore") or s.get("colore") or "#0f766e",
                 "sito_url": f"{app_url}/{s['slug']}/{x['site_slug']}" if live else None, "sponsor": sponsor, "reply_to": s.get("email") if EMAIL_RX.match(s.get("email") or "") else None,
                 "legali": s.get("dati_legali") or "", "privacy_url": s.get("privacy_url") or ""}

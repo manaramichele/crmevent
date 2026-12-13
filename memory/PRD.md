@@ -1445,3 +1445,19 @@ Richiesta utente: nuovo modello commerciale a 3 abbonamenti (BRONZE €19/€182
 - **Evento dimostrativo**: eliminabile solo dal Super Admin (con iscrizioni e ordini demo); per gli altri 403.
 - Refactor: `_purge` e `_drop_files` in `race.py` condivisi tra eliminazione evento e reset. UI: `ResetRaceDialog` in `components/race/EventAdmin.jsx`, pulsante `platform-race-reset-{org}` in `PlatformRace.jsx`.
 - **Test**: `tests/race_admin.py` 36/36; regressioni verdi; `race_beta.py` 50/52 solo se eseguito dopo le 23:00 UTC (il test usa la data UTC, il backend quella di Roma); testing agent iteration_241 senza difetti.
+
+## Separazione Event Web / Event Race + Sponsor & Partner condivisi (dic 2026, solo sviluppo/preview)
+**Architettura**
+- Due moduli indipendenti per organizzazione in `org_services` (`service: "web"` / `"race"`), stati: Nascosto / Visibile ma non attivo / Visibile e attivo. Solo Super Admin: `PUT /api/platform/services/{org_id}/{web|race}`.
+- Migrazione senza scrittura dati (`web_svc` in race.py): senza scelta esplicita, Event Web è attivo solo per chi ha Race attivo e un sito già pubblicato (home organizzatore o sito evento); nascosto per gli altri.
+- Stesso slug organizzazione, stessi eventi (`events` + `race_events`), nessun duplicato. `/{slug}` = sempre sito pubblico (+ barra «Gestisci sito / Gestisci iscrizioni» per gli autorizzati). Gestione: `/{slug}/gestione/web`, `/{slug}/gestione/race`; `/race/*` e `/{slug}/gestione/eventi…` reindirizzano.
+- Solo Event Race: pagina essenziale dell'evento e elenco eventi con iscrizioni su `/{slug}`; editor sito non accessibile (403).
+- Sponsor: anagrafica unica `companies`; associazioni `sponsor_links` (scope org|evento, categoria, ordine, periodo, pubblicato, canali web/race, verificato). Categorie per organizzazione (`organizations.sponsor_categorie`, 15 predefinite + personalizzate). Vecchi sponsor del sito migrati in modo ripetibile e non distruttivo (`sponsor_migrati`). Dati commerciali mai pubblici.
+- Reset separati: `POST /api/platform/web/orgs/{id}/reset` (solo siti, sito organizzatore, sponsor istituzionali; indirizzo conservato se Race in uso) e reset Event Race (indirizzo/identità restano a Event Web se attivo).
+**File**: backend `race.py`, `race_site.py`, `sponsor_hub.py`; frontend `pages/web/EventWeb.jsx`, `components/race/Sponsors.jsx`, `pages/PlatformWeb.jsx`, `App.js`, `Layout.jsx`, `RaceLayout.jsx`, `Site.jsx`, `PublicSite.jsx`, `RaceEvent.jsx`, `PlatformRace.jsx`, `OrgModulesAdmin.jsx`.
+**Test**: `tests/event_web.py` 45/45, race_site 41/41, race_admin 36/36, race_comms 60/60, race_seed 55/55, race_block1_retest 35/35, race_bibs 83/83, race_shop 74/74, race_beta 52/52, cr_visibility 19/19; testing agent iteration_242 senza rilievi. Demo: `tests/web_demo_seed.py` (Atletica Manara ASD DEMO).
+**Non fatto / backlog**
+- P1: generatore locandine e materiale promozionale (escluso su richiesta); canali «locandine/social» già previsti nelle associazioni.
+- P1: Stripe Connect reale (bloccato: account non abilitato a Connect) — pagamenti in simulazione solo in sviluppo.
+- P2: gallerie/news in Event Web; sponsor nei documenti e nell'area partecipante (canali già configurabili, resa non ancora presente); Brevo reale in preview.
+- Nessun deploy in produzione, nessun push GitHub: da fare solo su autorizzazione.

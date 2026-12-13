@@ -4,7 +4,8 @@ import { useEffect } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from "react-router-dom";
 import { Toaster } from "sonner";
 import { TableScrollProxy } from "@/components/TableScrollProxy";
-import { useRaceStatus, rp } from "@/lib/race";
+import { useRaceStatus, rp, wp } from "@/lib/race";
+import { WebDashboard, WebOrgSite, WebEvents, WebEventSite, WebSponsors, WebSettings } from "@/pages/web/EventWeb";
 import { IdentitySetup } from "@/components/race/Site";
 import { raceHost } from "@/lib/raceHost";
 import PublicSite from "@/pages/race/PublicSite";
@@ -112,9 +113,9 @@ const isSuper = (u) => u && u.role === "superadmin";
 
 const PERSONAL_PATH = /^\/(app|evento\/[^/]+(\/briefing)?)\/?$/;
 
-const RACE_ONLY_OK = /^\/(race|profilo|account-sicurezza|abbonamento|segnalazioni|novita|assistenza)(\/|$)/;
+const RACE_ONLY_OK = /^\/(race|event-web|profilo|account-sicurezza|abbonamento|segnalazioni|novita|assistenza)(\/|$)/;
 
-function Protected({ children, raceArea = false }) {
+function Protected({ children, module = null }) {
   const { user, loading, actingOrgId } = useAuth();
   const { pathname, search } = useLocation();
   const race = useRaceStatus(user || null, actingOrgId, pathname);
@@ -129,16 +130,18 @@ function Protected({ children, raceArea = false }) {
   if (isEventUser(user)) return <Navigate to="/miei-eventi" replace />;
   if (!isSuper(user) && user.needs_org) return <Navigate to="/completa-organizzazione" replace />;
   if (!isSuper(user) && !user.needs_org && user.needs_phone) return <Navigate to="/completa-profilo" replace />;
-  const legacy = pathname === "/race" || pathname.startsWith("/race/");
-  const onRace = raceArea || legacy;
+  const legacyWeb = pathname === "/event-web";
+  const legacy = legacyWeb || pathname === "/race" || pathname.startsWith("/race/");
+  const area = module || (legacyWeb ? "web" : legacy ? "race" : null);
   const raceOnly = !!race?.race_only && !isSuper(user);
-  if (onRace && race === null) return <div className="min-h-screen flex items-center justify-center text-slate-400">Caricamento...</div>;
-  if (onRace && !race.can_manage) return <Navigate to="/app" replace />;
+  if (area && race === null) return <div className="min-h-screen flex items-center justify-center text-slate-400">Caricamento...</div>;
+  // Modulo non attivo per l'organizzazione attiva: nessun accesso nemmeno con l'indirizzo diretto.
+  if (area && !(area === "web" ? race.web?.can_manage : race.can_manage)) return <Navigate to={area === "web" && race.can_manage ? rp("", race) : area === "race" && race.web?.can_manage ? wp("", race) : "/app"} replace />;
   // Vecchi indirizzi /race/...: portano allo spazio dell'organizzazione; senza indirizzo scelto si apre la procedura guidata.
-  if (legacy && race.slug) return <Navigate to={rp(pathname.slice(6), race) + search} replace />;
-  if (raceOnly && !onRace && !RACE_ONLY_OK.test(pathname)) return <Navigate to={rp("", race)} replace />;
-  if (legacy) return <RaceLayout raceOnly={raceOnly} status={race} setup><IdentitySetup /></RaceLayout>;
-  if (onRace || raceOnly) return <RaceLayout raceOnly={raceOnly} status={race}>{children}</RaceLayout>;
+  if (legacy && race.slug) return <Navigate to={(legacyWeb ? wp("", race) : rp(pathname.slice(6), race)) + search} replace />;
+  if (raceOnly && !area && !RACE_ONLY_OK.test(pathname)) return <Navigate to={rp("", race)} replace />;
+  if (legacy) return <RaceLayout raceOnly={raceOnly} status={race} module={area} setup><IdentitySetup module={area} /></RaceLayout>;
+  if (area || raceOnly) return <RaceLayout raceOnly={raceOnly} status={race} module={area || "race"}>{children}</RaceLayout>;
   if (personalMode && !isVol(user) && !user.support) return <VolunteerLayout management>{children}</VolunteerLayout>;
   if (isVol(user)) return <VolunteerLayout>{user.support && <div className="sticky top-0 z-40 -mx-4 -mt-4 mb-3 sm:mx-0 sm:mt-0"><SupportBanner /></div>}{children}</VolunteerLayout>;
   return <Layout>{children}</Layout>;
@@ -207,20 +210,20 @@ function HomeRoute() {
   return isVol(user) || (personal && !user.support) ? <VolunteerDashboard /> : can(user, "dashboard") ? <Dashboard /> : <NoAccess />;
 }
 
-// /{org}: spazio gestionale per chi amministra quell'organizzazione, sito pubblico per tutti gli altri (o con ?vista=pubblica).
-function RaceArea({ home = false, children }) {
+// /{org}/gestione/web e /{org}/gestione/race: aree gestionali protette dell'organizzazione attiva. /{org} è sempre il sito pubblico.
+function RaceArea({ module = "race", children }) {
   const { user, loading, actingOrgId } = useAuth();
   const { org } = useParams();
   const { pathname, search } = useLocation();
   const st = useRaceStatus(user || null, actingOrgId, pathname);
   const wait = <div className="min-h-screen flex items-center justify-center text-slate-400">Caricamento...</div>;
-  if (home && new URLSearchParams(search).get("vista") === "pubblica") return <PublicSite />;
   if (loading || user === null) return wait;
-  if (!user) return home ? <PublicSite /> : <Navigate to="/login" replace />;
+  if (!user) return <Navigate to="/login" replace />;
   if (st === null) return wait;
-  if (!st.can_manage) return home ? <PublicSite /> : <Navigate to="/app" replace />;
-  if (st.slug !== org) return home ? <PublicSite /> : <Navigate to={rp("", st)} replace />;
-  return <Protected raceArea>{children}</Protected>;
+  if (module === "old") return <Navigate to={pathname.replace("/gestione/", "/gestione/race/") + search} replace />;
+  if (module === "index") return <Navigate to={st.can_manage ? rp("", st) : st.web?.can_manage ? wp("", st) : "/app"} replace />;
+  if (st.slug && st.slug !== org) return <Navigate to={module === "web" ? wp("", st) : rp("", st)} replace />;
+  return <Protected module={module}>{children}</Protected>;
 }
 
 function Shell() {
@@ -340,15 +343,24 @@ function Shell() {
         <Route path="/organizzazione" element={<Navigate to="/organizzazione/moduli" replace />} />
         <Route path="/organizzazione/moduli" element={<Protected><Perm s="admin"><OrgHub key="moduli" section="moduli" /></Perm></Protected>} />
         <Route path="/organizzazione/utenti" element={<Protected><Perm s="admin"><OrgHub key="utenti" section="utenti" /></Perm></Protected>} />
-        <Route path="/:org" element={<RaceArea home><RaceHome /></RaceArea>} />
-        <Route path="/:org/gestione" element={<RaceArea><RaceHome /></RaceArea>} />
-        <Route path="/:org/gestione/eventi" element={<RaceArea><RaceHome onlyEvents /></RaceArea>} />
-        <Route path="/:org/gestione/eventi/:id" element={<RaceArea><RaceEvent /></RaceArea>} />
-        <Route path="/:org/gestione/eventi/:id/guida" element={<RaceArea><RaceWizard /></RaceArea>} />
-        <Route path="/:org/gestione/iscritti" element={<RaceArea><RaceRegistrations /></RaceArea>} />
-        <Route path="/:org/gestione/partecipanti" element={<RaceArea><RaceContacts /></RaceArea>} />
-        <Route path="/:org/gestione/impostazioni" element={<RaceArea><RaceSettings /></RaceArea>} />
-        <Route path="/:org/gestione/scopri" element={<RaceArea><RaceDiscover /></RaceArea>} />
+        <Route path="/event-web" element={<Protected><span /></Protected>} />
+        <Route path="/:org" element={<PublicSite />} />
+        <Route path="/:org/gestione" element={<RaceArea module="index" />} />
+        <Route path="/:org/gestione/race" element={<RaceArea><RaceHome /></RaceArea>} />
+        <Route path="/:org/gestione/race/eventi" element={<RaceArea><RaceHome onlyEvents /></RaceArea>} />
+        <Route path="/:org/gestione/race/eventi/:id" element={<RaceArea><RaceEvent /></RaceArea>} />
+        <Route path="/:org/gestione/race/eventi/:id/guida" element={<RaceArea><RaceWizard /></RaceArea>} />
+        <Route path="/:org/gestione/race/iscritti" element={<RaceArea><RaceRegistrations /></RaceArea>} />
+        <Route path="/:org/gestione/race/partecipanti" element={<RaceArea><RaceContacts /></RaceArea>} />
+        <Route path="/:org/gestione/race/impostazioni" element={<RaceArea><RaceSettings /></RaceArea>} />
+        <Route path="/:org/gestione/race/scopri" element={<RaceArea><RaceDiscover /></RaceArea>} />
+        <Route path="/:org/gestione/web" element={<RaceArea module="web"><WebDashboard /></RaceArea>} />
+        <Route path="/:org/gestione/web/sito" element={<RaceArea module="web"><WebOrgSite /></RaceArea>} />
+        <Route path="/:org/gestione/web/eventi" element={<RaceArea module="web"><WebEvents /></RaceArea>} />
+        <Route path="/:org/gestione/web/eventi/:id" element={<RaceArea module="web"><WebEventSite /></RaceArea>} />
+        <Route path="/:org/gestione/web/sponsor" element={<RaceArea module="web"><WebSponsors /></RaceArea>} />
+        <Route path="/:org/gestione/web/impostazioni" element={<RaceArea module="web"><WebSettings /></RaceArea>} />
+        {["eventi", "eventi/:id", "eventi/:id/guida", "iscritti", "partecipanti", "impostazioni", "scopri"].map((p) => <Route key={p} path={`/:org/gestione/${p}`} element={<RaceArea module="old" />} />)}
         <Route path="/:org/:evento" element={<PublicSite />} />
         <Route path="/:org/:evento/:pagina" element={<PublicSite />} />
         <Route path="*" element={<Navigate to="/" replace />} />
