@@ -16,6 +16,7 @@ def cleanup():
     db.race_slug_history.delete_many({'org_id': ORG}); db.organizations.update_one({'id': ORG}, {'$unset': {'sito': ''}})
 def main():
     sa = login('manara.michele.pro@gmail.com', 'CrmEvent2026!'); adm = login('hosptest.admin@example.com')
+    [sa.put(f'{API}/platform/services/{o_}/web', json={'stato': 'attivo'}) for o_ in ['org_hosptest']]
     keep_sito = (db.organizations.find_one({'id': ORG}) or {}).get('sito'); keep_ev = [(x['id'], x['site_slug']) for x in db.race_events.find({'org_id': ORG, 'site_slug': {'$type': 'string'}, 'slug': {'$not': {'$regex': '^site-test'}}})]
     for i_, _ in keep_ev: db.race_events.update_one({'id': i_}, {'$unset': {'site_slug': ''}})
     sa.put(f'{API}/platform/race/orgs/{ORG}', json={'active': True}); cleanup()
@@ -34,7 +35,7 @@ def main():
     x = adm.post(API + '/race/events', json={'nome': 'Site Test'}).json(); rid = x['id']
     adm.put(f'{API}/race/events/{rid}', json={'evento': {'data_inizio': '2027-12-19', 'citta': 'Pisa'}})
     v = adm.get(f'{API}/race/events/{rid}/site').json(); c = v['contenuto']
-    ck('sito: contenuti predefiniti dall\'evento', v['stato'] == 'bozza' and c['grafica']['titolo'] == 'Site Test' and len(c['sezioni']) == 16 and v['preview_token'])
+    ck('sito: contenuti predefiniti dall\'evento', v['stato'] == 'bozza' and c['grafica']['titolo'] == '' and v['condiviso']['titolo'] == 'Site Test' and v['links']['iscrizioni'].endswith('/iscrizioni') and len(c['sezioni']) == 16 and v['preview_token'])
     ck('slug evento riservati', all(chk('evento', n, rid)['available'] is False for n in ('eventi', 'iscrizioni', 'contatti')))
     ck('pubblicazione senza indirizzo rifiutata', adm.post(f'{API}/race/events/{rid}/site/stato', json={'azione': 'pubblica'}).status_code == 422)
     c['grafica'].update(sottotitolo='La corsa di Natale', colore='#c8102e', hero_url='javascript:x')
@@ -104,7 +105,7 @@ def main():
     for who in ('hosptest.gb@example.com', 'hosptest.verdi@example.com'):
         u = login(who); ck(f'{who.split("@")[0]}: accesso negato', all(c_ == 403 for c_ in (u.get(f'{API}/race/identity').status_code, u.put(f'{API}/race/identity', json={'slug': 'x' + U}).status_code, u.get(f'{API}/race/events/{rid}/site').status_code, u.post(f'{API}/race/events/{rid}/site/stato', json={'azione': 'pubblica'}).status_code)))
     ck('senza accesso: 401', requests.get(f'{API}/race/identity').status_code == 401)
-    sa.put(f'{API}/platform/race/orgs/{ORG}', json={'active': False}); ck('modulo disattivato: sito e homepage irraggiungibili', P(S2).status_code == 404 and P(f'{S2}/{E2}').status_code == 404)
+    sa.put(f'{API}/platform/race/orgs/{ORG}', json={'active': False}); sa.put(f'{API}/platform/services/{ORG}/web', json={'stato': 'nascosto'}); ck('modulo disattivato: sito e homepage irraggiungibili', P(S2).status_code == 404 and P(f'{S2}/{E2}').status_code == 404)
     sa.put(f'{API}/platform/race/orgs/{ORG}', json={'active': True})
     for e in (d1, d2, x2):
         db.events.delete_one({'id': e['event_id']}); db.race_events.delete_one({'id': e['id']})

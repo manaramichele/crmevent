@@ -1,4 +1,5 @@
 """CRMEvent Race — archivio partecipanti, collegamento centralizzato a Brevo e comunicazioni agli iscritti."""
+import race_routes
 import asyncio
 import csv
 import hashlib
@@ -355,7 +356,7 @@ def build(db, ctx: dict):
         t = date.today().isoformat()
         sponsor = await ctx["hub"]["live"](x["org_id"], x["event_id"], x, {"email_comunicazioni"})
         return {"org": o, "nome": org_name(o), "logo": abs_url(g.get("logo_url") or s.get("logo_url") or o.get("logo_url") or ""), "colore": g.get("colore_btn") or g.get("colore") or s.get("colore") or "#0f766e",
-                "sito_url": f"{app_url}/{s['slug']}/{x['site_slug']}" if live else None, "sponsor": sponsor, "reply_to": s.get("email") if EMAIL_RX.match(s.get("email") or "") else None,
+                "sito_url": (await ctx["links"](x))["evento"] if live else None, "links": await ctx["links"](x), "sponsor": sponsor, "reply_to": s.get("email") if EMAIL_RX.match(s.get("email") or "") else None,
                 "legali": s.get("dati_legali") or "", "privacy_url": s.get("privacy_url") or ""}
 
     def render(m: dict, b: dict, ev: dict, v: dict, order_token: Optional[str], unsub_token: Optional[str]) -> tuple:
@@ -365,7 +366,7 @@ def build(db, ctx: dict):
             return s
         subject = fill(m["oggetto"]).replace("\n", " ").strip()
         body = escape(fill(m["testo"])).replace("\n", "<br>")
-        btn = {"iscrizione": (f"{app_url}/iscrizioni/ordine/{order_token}", "Vedi la tua iscrizione") if order_token else None, "sito": (b["sito_url"], "Vai al sito dell'evento") if b["sito_url"] else None}.get(m.get("pulsante"))
+        btn = {"iscrizione": (race_routes.order_link(b["links"], order_token), "Vedi la tua iscrizione") if order_token else None, "sito": (b["sito_url"], "Vai al sito dell'evento") if b["sito_url"] else None}.get(m.get("pulsante"))
         logo = f"<div style='text-align:center;padding:18px 0'><img src='{escape(b['logo'])}' alt='' style='max-height:72px'></div>" if b["logo"].startswith("https://") else ""
         sp = "".join(f"<img src='{escape(abs_url(p['logo_url']))}' alt='{escape(p['nome'])}' style='max-height:36px;margin:0 8px'>" if abs_url(p.get("logo_url") or "").startswith("https://")
                      else f"<span style='margin:0 8px;font-weight:bold'>{escape(p['nome'])}</span>" for p in b["sponsor"][:8])

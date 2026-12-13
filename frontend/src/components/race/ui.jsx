@@ -1,6 +1,6 @@
 import { Check, Loader2, AlertTriangle } from "lucide-react";
 
-export const inputCls = "h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-[15px] text-slate-900 placeholder:text-slate-400 focus:border-[#ff5a3c] focus:outline-none focus:ring-2 focus:ring-[#ff5a3c]/25";
+export const inputCls = "h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-[15px] text-slate-900 placeholder:text-slate-400 focus:border-[var(--acc,#ff5a3c)] focus:outline-none focus:ring-2 focus:ring-[color-mix(in_srgb,var(--acc,#ff5a3c)_25%,transparent)]";
 
 export const selCls = inputCls.replace("w-full ", "");
 

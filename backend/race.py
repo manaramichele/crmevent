@@ -22,6 +22,7 @@ import race_shop
 import race_site
 import sponsor_hub
 import race_comms
+import race_routes
 
 BIB_MAX = 9999999
 RESERVED_SUBDOMAINS = set("www app api admin mail smtp imap pop pop3 ftp webmail staging stage dev test demo beta race crm crmevent support help blog status cdn static assets ns1 ns2 mx autodiscover autoconfig cpanel login secure pay payments billing shop docs news press partner partners iscrizioni piattaforma preview".split())
@@ -31,6 +32,8 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$")
 RACE_ONLY_ALLOWED = ("/race", "/events", "/saas", "/account", "/auth", "/notifications", "/news", "/support", "/upload", "/files",
                      "/settings", "/tickets", "/my/", "/org", "/users", "/members", "/privacy", "/contracts", "/profile")
 EVENT_FIELDS = ("nome", "data_inizio", "ora_inizio", "localita", "citta", "provincia", "tipologia", "logo_url")
+COLORS = ("colore", "colore2", "colore_sfondo", "colore_testo")
+LINK_TYPES = ("google_maps", "my_maps", "openrunner", "komoot", "strava", "altro")
 STD_FIELDS = [
     ("nome", "Nome", True, True), ("cognome", "Cognome", True, True), ("data_nascita", "Data di nascita", True, True),
     ("genere", "Genere", False, False), ("email", "Email", True, False), ("cellulare", "Cellulare", True, False),
@@ -114,6 +117,18 @@ class PercorsoIn(BaseModel):
     eta_max: Optional[int] = Field(default=None, ge=0, le=120)
     aperto: bool = True
     categorie: List[CategoriaIn] = []
+    tipologia: Optional[str] = Field(default=None, max_length=60)
+    descrizione: Optional[str] = Field(default=None, max_length=3000)
+    luogo_partenza: Optional[str] = Field(default=None, max_length=160)
+    luogo_arrivo: Optional[str] = Field(default=None, max_length=160)
+    tempo_max: Optional[str] = Field(default=None, max_length=40)
+    dislivello_neg_m: Optional[int] = Field(default=None, ge=0)
+    alt_min_m: Optional[int] = Field(default=None, ge=-500, le=9000)
+    alt_max_m: Optional[int] = Field(default=None, ge=-500, le=9000)
+    terreno: Optional[str] = Field(default=None, max_length=120)
+    immagine_url: Optional[str] = Field(default=None, max_length=500)
+    profilo_url: Optional[str] = Field(default=None, max_length=500)
+    link: List[dict] = Field(default=[], max_length=10)
 
 
 class FasciaIn(BaseModel):
@@ -168,6 +183,10 @@ class RaceUpdate(BaseModel):
     mode: Optional[str] = None
     cover_url: Optional[str] = None
     colore: Optional[str] = None
+    colore2: Optional[str] = None
+    colore_sfondo: Optional[str] = None
+    colore_testo: Optional[str] = None
+    sottotitolo: Optional[str] = Field(default=None, max_length=300)
     descrizione: Optional[str] = Field(default=None, max_length=6000)
     contatti: Optional[dict] = None
     regolamento_url: Optional[str] = None
@@ -272,8 +291,27 @@ def build(db, deps: dict):
     PAY = deps.get("payments_mode") if deps.get("payments_mode") in ("simulazione",) else "off"  # pagamenti online: simulazione (solo sviluppo) | off
     SUBDOM, SUB_ON = deps.get("subdomain_domain") or None, bool(deps.get("subdomains_active"))
 
-    def _pub_url(x: dict) -> str:
-        return f"https://{x['sottodominio']}.{SUBDOM}" if SUB_ON and SUBDOM and x.get("sottodominio") else f"{app_url}/iscrizioni/{x['slug']}"
+    BASE = (os.environ.get("FRONTEND_URL") or app_url).rstrip("/")
+
+    async def _links(x: dict) -> dict:
+        """Indirizzi pubblici dell'evento: sempre /{organizzazione}/{evento}[/iscrizioni]."""
+        o = await db.organizations.find_one({"id": x["org_id"]}, {"_id": 0, "sito.slug": 1})
+        return race_routes.links(BASE, o, x)
+
+    async def _pub_url(x: dict) -> str:
+        return f"https://{x['sottodominio']}.{SUBDOM}" if SUB_ON and SUBDOM and x.get("sottodominio") else (await _links(x))["iscrizioni"]
+
+    async def _order_url(x: dict, token: str) -> str:
+        return race_routes.order_link(await _links(x), token)
+
+    async def _new_slug(org: str, nome: str) -> str:
+        """Indirizzo dell'evento: unico dentro l'organizzazione (organizzazioni diverse possono usare lo stesso)."""
+        base = _slug(nome)
+        base = base if base not in race_site.RESERVED_EVENT and len(base) >= 3 else f"evento-{base}"
+        slug = base
+        while await db.race_events.find_one({"org_id": org, "$or": [{"slug": slug}, {"site_slug": slug}]}, {"_id": 1}):
+            slug = f"{base}-{secrets.token_hex(2)}"
+        return slug
 
     def _q_paid(q: dict) -> bool:
         return any(float(f.get("prezzo") or 0) > 0 for f in q.get("fasce") or [])
@@ -341,7 +379,13 @@ def build(db, deps: dict):
         return user
 
     async def ensure_indexes():
-        await db.race_events.create_index("slug", unique=True)
+        try:  # lo slug evento è unico per organizzazione, non più in tutta la piattaforma
+            if "slug_1" in await db.race_events.index_information():
+                await db.race_events.drop_index("slug_1")
+        except Exception as e:
+            log.warning("race slug index: %s", e)
+        await db.race_events.create_index([("org_id", 1), ("slug", 1)], unique=True)
+        await db.race_events.create_index([("slug", 1), ("created_at", 1)])
         await db.race_events.create_index("sottodominio", unique=True, partialFilterExpression={"sottodominio": {"$type": "string"}})
         await db.race_errors.create_index([("at", -1)])
         await db.race_events.create_index([("org_id", 1), ("event_id", 1)], unique=True)
@@ -402,9 +446,11 @@ def build(db, deps: dict):
     r.include_router(shop["router"])
     hub = sponsor_hub.build(db, {"any_editor": any_editor, "audit": audit})
     r.include_router(hub["router"])
-    site = race_site.build(db, {"web_editor": web_editor, "any_editor": any_editor, "web_svc": web_svc, "hub": hub, "editor": editor, "sa": sa, "race": _race, "event": _event, "audit": audit, "svc": svc, "app_url": (os.environ.get("FRONTEND_URL") or app_url).rstrip("/"), "public": lambda x: _public(x, False)})
+    site = race_site.build(db, {"web_editor": web_editor, "any_editor": any_editor, "web_svc": web_svc, "hub": hub, "editor": editor, "sa": sa, "race": _race, "event": _event, "audit": audit, "svc": svc, "app_url": (os.environ.get("FRONTEND_URL") or app_url).rstrip("/"), "public": lambda x: _public(x, False), "links": _links, "logo_url": deps["logo_url"]})
     r.include_router(site["router"])
-    comms = race_comms.build(db, {"editor": editor, "sa": sa, "race": _race, "event": _event, "audit": audit, "svc": svc, "hub": hub, "logger": log, "app_url": (os.environ.get("FRONTEND_URL") or app_url).rstrip("/")})
+    routes = race_routes.build(db, {"editor": editor, "race": _race, "audit": audit, "full": lambda x: _full(x)})
+    r.include_router(routes["router"])
+    comms = race_comms.build(db, {"editor": editor, "sa": sa, "race": _race, "event": _event, "audit": audit, "svc": svc, "hub": hub, "logger": log, "app_url": BASE, "order_url": _order_url, "links": _links})
     r.include_router(comms["router"])
     _bg = set()
 
@@ -455,8 +501,18 @@ def build(db, deps: dict):
         ev, used = await _event(x["org_id"], x["event_id"]), await _used(x["id"])
         conf = await db.race_registrations.count_documents({"race_id": x["id"], "stato": "confermata"})
         hold = await db.race_registrations.count_documents({"race_id": x["id"], "stato": "in_attesa"})
-        return {**x, "evento": {k: ev.get(k) for k in EVENT_FIELDS}, "paid": _paid(x), "advanced_active": _advanced_active(x),
-                "public_url": _pub_url(x), "pagamenti_online": PAY,
+        if not (x.get("sito") or {}).get("preview_token"):  # serve all'anteprima protetta degli eventi in bozza
+            tok = secrets.token_urlsafe(18)
+            await db.race_events.update_one({"id": x["id"]}, {"$set": {"sito.preview_token": tok}})
+            x = {**x, "sito": {**(x.get("sito") or {}), "preview_token": tok}}
+        lk, tr = await _links(x), await routes["infos"]([p.get("track_id") for p in x.get("percorsi") or []])
+        todo = [lab for lab, ok in (("Data dell'evento", ev.get("data_inizio")), ("Luogo", ev.get("citta") or ev.get("localita")), ("Logo", ev.get("logo_url")), ("Immagine di copertina", x.get("cover_url")),
+                                     ("Descrizione", x.get("descrizione")), ("Distanza dei percorsi", all(p.get("distanza_km") for p in x.get("percorsi") or [])),
+                                     ("Almeno una quota attiva", [q for q in x.get("quote") or [] if q.get("attiva", True)]), ("Apertura o chiusura delle iscrizioni", (x.get("iscrizioni") or {}).get("apertura") or (x.get("iscrizioni") or {}).get("chiusura")),
+                                     ("Contatto dell'organizzatore", (x.get("contatti") or {}).get("email") or (x.get("contatti") or {}).get("telefono"))) if not ok]
+        return {**x, "percorsi": [{**p, "gpx": tr.get(p.get("track_id"))} for p in x.get("percorsi") or []], "evento": {k: ev.get(k) for k in EVENT_FIELDS}, "paid": _paid(x), "advanced_active": _advanced_active(x),
+                "public_url": await _pub_url(x), "links": lk, "preview_token": x["sito"]["preview_token"], "completamento": {"percento": round(100 * (9 - len(todo)) / 9), "mancanti": todo},
+                "pagamenti_online": PAY,
                 "prodotti_catalogo": [{"id": p["id"], "nome": p["nome"], "attivo": p["attivo"]} for p in await shop["catalog"](x["id"])],
                 "sottodominio_info": {"dominio": SUBDOM, "attivo": SUB_ON}, "disponibilita": _avail(x, used),
                 "conteggi": {"confermate": conf, "in_attesa": hold},
@@ -663,10 +719,7 @@ def build(db, deps: dict):
             ev = {"id": uuid.uuid4().hex, "org_id": org, "nome": nome, "stato": "pianificato", "nazione": "Italia", "origine": "race",
                   "created_at": _iso(), "updated_at": _iso()}
             await db.events.insert_one({**ev})
-        base = _slug(ev["nome"])
-        slug = base
-        while await db.race_events.find_one({"slug": slug}, {"_id": 1}):
-            slug = f"{base}-{secrets.token_hex(2)}"
+        slug = await _new_slug(org, ev["nome"])
         pid = _id()
         x = {"id": _id(), "org_id": org, "event_id": ev["id"], "slug": slug, "mode": "semplice", "stato": "bozza", "cover_url": None, "colore": "#0ea5a4",
              "descrizione": ev.get("descrizione") or "", "contatti": {"nome": ev.get("organizzatore") or "", "email": ev.get("email") or "", "telefono": ev.get("telefono") or ""},
@@ -687,10 +740,7 @@ def build(db, deps: dict):
               "nome": f"{old.get('nome') or 'Evento'} (copia)", "stato": "pianificato", "nazione": old.get("nazione") or "Italia", "origine": "race",
               "created_at": _iso(), "updated_at": _iso()}
         await db.events.insert_one({**ev})
-        base = _slug(ev["nome"])
-        slug = base
-        while await db.race_events.find_one({"slug": slug}, {"_id": 1}):
-            slug = f"{base}-{secrets.token_hex(2)}"
+        slug = await _new_slug(user["org_id"], ev["nome"])
         x = {**{k: v for k, v in src.items() if k not in ("demo", "pubblicato_at")}, "id": _id(), "event_id": ev["id"], "slug": slug, "stato": "bozza",
              "created_at": _iso(), "updated_at": _iso(), "created_by": user.get("email")}
         x.pop("pettorali", None)
@@ -735,13 +785,14 @@ def build(db, deps: dict):
                 if why:
                     raise HTTPException(status_code=409 if "già" in why else 422, detail=why)
             upd["sottodominio"] = sub or None
-        for k in ("cover_url", "descrizione", "regolamento_url"):
+        for k in ("cover_url", "descrizione", "regolamento_url", "sottotitolo"):
             if k in d:
                 upd[k] = d[k]
-        if body.colore is not None:
-            if not re.fullmatch(r"#[0-9a-fA-F]{6}", body.colore):
-                raise HTTPException(status_code=422, detail="Colore non valido")
-            upd["colore"] = body.colore
+        for k in COLORS:
+            if d.get(k) is not None:
+                if not re.fullmatch(r"#[0-9a-fA-F]{6}", d[k]) and not (d[k] == "" and k != "colore"):
+                    raise HTTPException(status_code=422, detail="Colore non valido")
+                upd[k] = d[k] or None
         if body.contatti is not None:
             upd["contatti"] = {k: str(body.contatti.get(k) or "")[:160] for k in ("nome", "email", "telefono")}
         if body.commissioni_a_carico is not None:
@@ -757,10 +808,17 @@ def build(db, deps: dict):
         if body.percorsi is not None:
             if not body.percorsi:
                 raise HTTPException(status_code=422, detail="Serve almeno un percorso")
-            percorsi = []
+            percorsi, had = [], {p["id"]: p for p in x.get("percorsi") or []}
             for p in body.percorsi:
                 pd = p.model_dump()
                 pd["id"] = p.id or _id()
+                pd["track_id"] = (had.get(pd["id"]) or {}).get("track_id")  # il tracciato GPX si gestisce con le sue azioni dedicate
+                for k in ("immagine_url", "profilo_url"):
+                    pd[k] = pd[k] if pd.get(k) and race_site.URL_RX.match(pd[k]) else None
+                pd["link"] = [{"tipo": str(lk_.get("tipo")) if lk_.get("tipo") in LINK_TYPES else "altro", "titolo": str(lk_.get("titolo") or "")[:60], "url": str(lk_["url"]).strip()[:500]}
+                              for lk_ in p.link if isinstance(lk_, dict) and re.match(r"^https://[^\s<>\"']+$", str(lk_.get("url") or "").strip())]
+                if pd["alt_min_m"] is not None and pd["alt_max_m"] is not None and pd["alt_max_m"] < pd["alt_min_m"]:
+                    raise HTTPException(status_code=422, detail=f"«{p.nome}»: l'altitudine massima è inferiore alla minima")
                 pd["categorie"] = [{"id": c.id or _id(), "nome": c.nome.strip()} for c in p.categorie]
                 if pd["eta_min"] is not None and pd["eta_max"] is not None and pd["eta_max"] < pd["eta_min"]:
                     raise HTTPException(status_code=422, detail=f"«{p.nome}»: l'età massima è inferiore alla minima")
@@ -864,9 +922,11 @@ def build(db, deps: dict):
     async def qr(rid: str, origin: Optional[str] = None, user: dict = Depends(editor)):
         import qrcode
         x = await _race(user, rid)
-        base = origin if origin and re.fullmatch(r"https://[A-Za-z0-9.-]+", origin) else app_url
+        url = await _pub_url(x)
+        if origin and re.fullmatch(r"https://[A-Za-z0-9.-]+", origin) and url.startswith(BASE + "/"):
+            url = origin + url[len(BASE):]
         buf = io.BytesIO()
-        qrcode.make(_pub_url(x) if SUB_ON and x.get("sottodominio") else f"{base}/iscrizioni/{x['slug']}", box_size=10, border=2).save(buf, format="PNG")
+        qrcode.make(url, box_size=10, border=2).save(buf, format="PNG")
         return Response(buf.getvalue(), media_type="image/png")
 
     # ---------------- iscritti ----------------
@@ -1118,11 +1178,12 @@ def build(db, deps: dict):
                 to = ((o or {}).get("buyer") or {}).get("email") or ""
                 rows = "".join(f"<tr><td style='padding:8px 0;border-bottom:1px solid #eee'><b>{escape(g['nome'])} {escape(g['cognome'])}</b><br><span style='color:#64748b;font-size:13px'>{escape(g['percorso'])} · codice {escape(g['numero'])}</span></td>"
                                f"<td style='padding:8px 0;border-bottom:1px solid #eee;text-align:right;font-size:22px;font-weight:bold'>{g['pettorale']}</td></tr>" for g in regs)
+                ourl = await _order_url(x, o["token"])
                 html = ("<div style='font-family:Arial,sans-serif;max-width:560px;margin:auto;background:#fff;color:#0f172a'>"
                         f"<h2 style='margin:8px 0'>Il tuo pettorale per {escape(ev.get('nome') or '')}</h2><p>Ciao {escape(o['buyer'].get('nome') or '')}, ecco i numeri di pettorale assegnati.</p>"
                         f"<table style='width:100%;border-collapse:collapse;font-size:14px'>{rows}</table>"
                         + (f"<h3 style='margin:20px 0 6px'>Ritiro del pettorale</h3><p style='white-space:pre-line'>{escape(ritiro)}</p>" if ritiro else "")
-                        + f"<p style='margin:20px 0'><a href='{app_url}/iscrizioni/ordine/{o['token']}' style='background:#0ea5a4;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none'>Vedi la tua iscrizione</a></p>"
+                        + f"<p style='margin:20px 0'><a href='{ourl}' style='background:{escape(x.get('colore') or '#0ea5a4')};color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none'>Vedi la tua iscrizione</a></p>"
                         f"<p style='font-size:12px;color:#94a3b8'>Ordine {escape(o['numero'])} · Iscrizioni gestite con CRMEvent Race</p></div>")
                 mid = None if x.get("demo") or not to else await send_email(to=to, subject=f"Il tuo pettorale – {ev.get('nome')}", html=html + await _sp_html(x, "email_pettorale"))
                 sent, skipped = sent + (1 if mid else 0), skipped + (0 if mid else 1)
@@ -1185,8 +1246,9 @@ def build(db, deps: dict):
         return Response(content=out.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": f'attachment; filename="{name}.xlsx"'})
 
     # ---------------- pagina pubblica ----------------
-    async def _pub_race(slug: str) -> dict:
-        x = await db.race_events.find_one({"slug": slug}, {"_id": 0})
+    async def _pub_race(slug: str, by_id: bool = False) -> dict:
+        # vecchi indirizzi /iscrizioni/{slug}: univoci perché vince l'evento che aveva quello slug per primo
+        x = await db.race_events.find_one({"id": slug}, {"_id": 0}) if by_id else await db.race_events.find_one({"slug": slug}, {"_id": 0}, sort=[("created_at", 1)])
         if not x or x.get("stato") == "bozza" or not (await svc(x["org_id"]))["active"]:
             raise HTTPException(status_code=404, detail="Pagina di iscrizione non trovata")
         return x
@@ -1197,14 +1259,16 @@ def build(db, deps: dict):
         org = await db.organizations.find_one({"id": x["org_id"]}, {"_id": 0, "nome": 1}) or {}
         ok, why = _open_state(x, used)
         av = _avail(x, used)
-        sh = await shop["public"](x)
-        return {**(await site["branding"](x) if brand else {}), "prodotti": sh["prodotti"], "slug": x["slug"], "aperte": ok, "motivo": why, "prova": PAY == "simulazione" and _paid(x), "pagamenti_online": PAY != "off", "demo": bool(x.get("demo")),
+        sh, tr = await shop["public"](x), await routes["infos"]([p.get("track_id") for p in x.get("percorsi") or []])
+        return {**(await site["branding"](x) if brand else {}), "race_id": x["id"], "links": {k: v for k, v in (await _links(x)).items() if k.startswith("path")}, **{k: x.get(k) for k in COLORS[1:]}, "sottotitolo": x.get("sottotitolo"),
+                "apertura": (x.get("iscrizioni") or {}).get("apertura"), "prodotti": sh["prodotti"], "slug": x["slug"], "aperte": ok, "motivo": why, "prova": PAY == "simulazione" and _paid(x), "pagamenti_online": PAY != "off", "demo": bool(x.get("demo")),
                 "evento": {**{k: ev.get(k) for k in EVENT_FIELDS if k != "logo_url"}, "logo_url": await deps["logo_url"](x["org_id"], ev) if ev.get("logo_url") else None},
                 "cover_url": x.get("cover_url"), "colore": x.get("colore"), "descrizione": x.get("descrizione"), "regolamento_url": x.get("regolamento_url"),
                 "organizzatore": {"nome": (x.get("contatti") or {}).get("nome") or org.get("nome"), "email": (x.get("contatti") or {}).get("email"), "telefono": (x.get("contatti") or {}).get("telefono")},
                 "iscrizioni": {k: (x.get("iscrizioni") or {}).get(k) for k in ("multipla", "max_per_ordine", "gruppi", "chiusura", "hold_minuti")},
                 "disponibilita": {"disponibili": av["disponibili"], "percento": av["percento"]},
-                "percorsi": [{**{k: p.get(k) for k in ("id", "nome", "distanza_km", "dislivello_m", "partenza", "competitivo", "eta_min", "eta_max", "categorie")},
+                "percorsi": [{**{k: p.get(k) for k in ("id", "nome", "distanza_km", "dislivello_m", "partenza", "competitivo", "eta_min", "eta_max", "categorie", "tipologia", "descrizione", "luogo_partenza", "luogo_arrivo", "tempo_max",
+                                               "dislivello_neg_m", "alt_min_m", "alt_max_m", "terreno", "immagine_url", "profilo_url", "link")}, "gpx": tr.get(p.get("track_id")),
                               "disponibili": av["percorsi"][p["id"]]["disponibili"]} for p in x.get("percorsi") or [] if p.get("aperto", True)],
                 "quote": [{**{k: q.get(k) for k in ("id", "nome", "descrizione", "percorso_id", "categoria_id", "tipo", "persone", "eta_min", "eta_max")},
                            **tier_state(q, used.get(f"price|{q['id']}", 0)), "inclusi": sh["inclusi"].get(q["id"]) or []} for q in x.get("quote") or [] if q.get("attiva", True) and (PAY != "off" or not _q_paid(q))],
@@ -1220,6 +1284,19 @@ def build(db, deps: dict):
     @r.get("/public/race/{slug}")
     async def public_page(slug: str):
         return await _public(await _pub_race(slug))
+
+    @r.get("/public/race/id/{rid}")
+    async def public_by_id(rid: str, anteprima: Optional[str] = None):
+        """Pagina iscrizioni per identificativo dell'evento. Con il codice di anteprima mostra anche le bozze, senza poter iscrivere nessuno."""
+        x = await db.race_events.find_one({"id": rid}, {"_id": 0})
+        if x and anteprima and secrets.compare_digest(anteprima, (x.get("sito") or {}).get("preview_token") or "-") and ((await svc(x["org_id"]))["active"] or (await web_svc(x["org_id"]))["active"]):
+            pub = await _public(x)  # in anteprima il modulo si vede per intero; l'invio è disattivato nella pagina e le bozze non accettano ordini
+            return {**pub, "anteprima": True, "aperte": bool(pub["quote"] and pub["percorsi"]), "motivo": "Anteprima: aggiungi almeno un percorso aperto e una quota attiva per vedere il modulo"}
+        return await _public(await _pub_race(rid, True))
+
+    @r.post("/public/race/id/{rid}/orders")
+    async def create_order_by_id(rid: str, body: OrderIn):
+        return await create_order(rid, body, True)
 
     def _clean_person(x: dict, raw: dict, first: bool, need_dob: bool) -> dict:
         out = {}
@@ -1270,6 +1347,7 @@ def build(db, deps: dict):
         to = (o["buyer"].get("email") or "").strip()
         if not to or x.get("demo"):
             return
+        ourl = await _order_url(x, o["token"])
         logo = await deps["logo_url"](x["org_id"], ev) if ev.get("logo_url") else None
         rows = "".join(f"<tr><td style='padding:6px 0;border-bottom:1px solid #eee'>{escape(g['nome'])} {escape(g['cognome'])}</td>"
                        f"<td style='padding:6px 0;border-bottom:1px solid #eee'>{escape(g['percorso'])}</td>"
@@ -1284,7 +1362,7 @@ def build(db, deps: dict):
                     f"<tr><td style='padding:6px 0;border-bottom:1px solid #eee'>{ln['quantita']} × {escape(ln['nome'])}{' · ' + escape(ln['variante']) if ln.get('variante') else ''}"
                     f"{' (' + escape(ln['partecipante']) + ')' if ln.get('partecipante') else ''}</td><td style='padding:6px 0;border-bottom:1px solid #eee;text-align:right'>"
                     + ("incluso" if ln.get("incluso") else f"{ln['totale']:.2f} €") + "</td></tr>" for ln in o["prodotti"]) + "</table>" if o.get("prodotti") else "")
-                + f"<p style='margin:20px 0'><a href='{app_url}/iscrizioni/ordine/{o['token']}' style='background:#0ea5a4;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none'>Vedi la tua iscrizione</a></p>"
+                + f"<p style='margin:20px 0'><a href='{ourl}' style='background:{escape(x.get('colore') or '#0ea5a4')};color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none'>Vedi la tua iscrizione</a></p>"
                 f"<p style='font-size:12px;color:#94a3b8'>Iscrizioni gestite con CRMEvent Race</p></div>")
         try:
             mid = await send_email(to=to, subject=f"Iscrizione confermata – {ev.get('nome')}", html=html + await _sp_html(x, "email_conferma"))
@@ -1307,8 +1385,8 @@ def build(db, deps: dict):
         return res
 
     @r.post("/public/race/{slug}/orders")
-    async def create_order(slug: str, body: OrderIn):
-        x = await _pub_race(slug)
+    async def create_order(slug: str, body: OrderIn, by_id: bool = False):
+        x = await _pub_race(slug, by_id)
         try:
             return await _create_order(x, body)
         except HTTPException as e:
@@ -1444,7 +1522,7 @@ def build(db, deps: dict):
     def _order_pub(o: dict, regs: list, ev: dict, x: dict) -> dict:
         return {"numero": o["numero"], "stato": o["stato"], "totale": o["totale"], "simulato": o.get("simulato"), "pagamento": o["pagamento"]["stato"], "righe": o["righe"],
                 "buyer": {"nome": o["buyer"]["nome"], "email": o["buyer"]["email"]}, "gruppo": o.get("gruppo"), "hold_expires_at": o.get("hold_expires_at"),
-                "evento": {k: ev.get(k) for k in ("nome", "data_inizio", "ora_inizio", "localita", "citta")}, "slug": x["slug"], "colore": x.get("colore"), "demo": bool(x.get("demo")),
+                "evento": {k: ev.get(k) for k in ("nome", "data_inizio", "ora_inizio", "localita", "citta")}, "slug": x["slug"], "race_id": x["id"], **{k: x.get(k) for k in COLORS}, "demo": bool(x.get("demo")),
                 "prodotti": [{k: ln.get(k) for k in ("nome", "variante", "tipo", "prezzo", "quantita", "totale", "incluso", "partecipante", "consegnati", "annullati", "ritiro")} for ln in o.get("prodotti") or []],
                 "totali": o.get("totali") or {"iscrizioni": o["totale"], "prodotti": 0, "servizi": 0, "sconti": 0, "commissioni": 0, "totale": o["totale"]},
                 "pettorali": {"pubblicati": bool((x.get("pettorali") or {}).get("pubblicati")), "ritiro": (x.get("pettorali") or {}).get("ritiro") or ""},
@@ -1463,7 +1541,8 @@ def build(db, deps: dict):
     async def get_order(token: str):
         o, x = await _order(token)
         regs = await db.race_registrations.find({"order_id": o["id"]}, {"_id": 0}).sort("numero", 1).to_list(500)
-        return _order_pub(o, regs, await _event(o["org_id"], x["event_id"]), x)
+        lk = await _links(x)
+        return {**_order_pub(o, regs, await _event(o["org_id"], x["event_id"]), x), "links": {k: v for k, v in lk.items() if k.startswith("path")}, "sito": (await site["branding"](x))["sito"]}
 
     @r.post("/public/race/orders/{token}/simulate")
     async def simulate(token: str, body: SimIn):
@@ -1537,7 +1616,7 @@ def build(db, deps: dict):
         pages = []
         async for x in db.race_events.find({"stato": "pubblicato", **real}, {"_id": 0}).sort("published_at", -1).limit(50):
             ev = await _event(x["org_id"], x["event_id"])
-            pages.append({"org": names.get(x["org_id"]), "evento": ev.get("nome"), "url": _pub_url(x), "paid": _paid(x),
+            pages.append({"org": names.get(x["org_id"]), "evento": ev.get("nome"), "url": await _pub_url(x), "paid": _paid(x),
                           "confermate": await db.race_registrations.count_documents({"race_id": x["id"], "stato": "confermata"})})
         return {
             "organizzazioni": {"abilitate": len(act), "solo_race": sum(1 for a in act if a.get("race_only")),

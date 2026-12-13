@@ -3,6 +3,7 @@ import { Plus, Trash2, ChevronDown, ChevronUp, TrendingUp, Users as UsersIcon } 
 import { ImageUpload } from "@/components/crm";
 import { rid, eur, itDate } from "@/lib/race";
 import { Field, Card, Btn, Toggle, inputCls } from "@/components/race/ui";
+import { CourseDetails } from "@/components/race/CourseDetails";
 
 const TIPI = ["Corsa non competitiva", "Camminata", "Family Run", "Christmas Run", "Color Run", "Evento promozionale", "Gara competitiva", "Trail running", "Triathlon", "Ciclismo", "Altro"];
 const num = (v) => (v === "" || v === null || v === undefined ? null : Number(v));
@@ -21,7 +22,8 @@ export function EventInfo({ race, patch }) {
         <Field label="Tipo di evento">
           <select className={inputCls} value={ev.tipologia || ""} onChange={set("tipologia")} data-testid="race-info-tipo"><option value="">Scegli…</option>{[...new Set([...TIPI, ev.tipologia].filter(Boolean))].map((t) => <option key={t}>{t}</option>)}</select>
         </Field>
-        <Field label="Colore della pagina di iscrizione"><div className="flex items-center gap-3"><input type="color" value={race.colore || "#0ea5a4"} onChange={(e) => patch("colore", e.target.value)} className="h-11 w-16 cursor-pointer rounded-lg border border-slate-300 bg-white p-1" data-testid="race-info-colore" /><span className="text-sm text-slate-500">Usato per pulsanti e dettagli</span></div></Field>
+        <Field label="Breve presentazione" hint="Una frase sotto il titolo, nel sito e nella pagina iscrizioni" className="sm:col-span-2"><input className={inputCls} maxLength={300} value={race.sottotitolo || ""} onChange={(e) => patch("sottotitolo", e.target.value)} data-testid="race-info-sottotitolo" /></Field>
+        <Field label="Colori dell'evento" hint="Valgono per il sito dell'evento, la pagina iscrizioni, il carrello e la conferma. Le varianti per pulsanti e selezioni sono calcolate in automatico." className="sm:col-span-2"><div className="flex flex-wrap gap-4">{[["colore", "Primario", "#0ea5a4"], ["colore2", "Secondario", "#0b1220"], ["colore_sfondo", "Sfondo", "#ffffff"], ["colore_testo", "Testo", "#0f172a"]].map(([k, l, def]) => <label key={k} className="text-sm font-semibold text-slate-700">{l}<input type="color" value={race[k] || def} onChange={(e) => patch(k, e.target.value)} className="mt-1.5 block h-11 w-16 cursor-pointer rounded-lg border border-slate-300 bg-white p-1" data-testid={`race-info-${k}`} /></label>)}</div></Field>
         <Field label="Logo"><ImageUpload value={ev.logo_url || ""} onChange={(u) => patch("evento", { logo_url: u })} testid="race-logo-upload" /></Field>
         <Field label="Immagine di copertina" hint="Una foto orizzontale dell'evento"><ImageUpload value={race.cover_url || ""} onChange={(u) => patch("cover_url", u)} testid="race-cover-upload" noun="immagine" /></Field>
         <Field label="Descrizione" className="sm:col-span-2"><textarea rows={4} className={`${inputCls} h-auto py-2.5`} value={race.descrizione || ""} onChange={(e) => patch("descrizione", e.target.value)} placeholder="Racconta in poche righe l'evento: percorso, cosa è compreso, a chi è rivolto." data-testid="race-info-descrizione" /></Field>
@@ -55,7 +57,7 @@ export function EnrollSettings({ race, patch }) {
   );
 }
 
-export function CoursesEditor({ race, patch }) {
+export function CoursesEditor({ race, patch, ctx }) {
   const adv = race.mode === "avanzata";
   const ps = race.percorsi || [];
   const set = (idx, k, v) => patch("percorsi", ps.map((p, j) => (j === idx ? { ...p, [k]: v } : p)));
@@ -73,10 +75,9 @@ export function CoursesEditor({ race, patch }) {
               <div className="flex items-end sm:col-span-1">{ps.length > 1 && <button type="button" onClick={() => patch("percorsi", ps.filter((_, j) => j !== idx))} title="Elimina percorso" aria-label={`Elimina ${p.nome}`} className="grid h-11 w-11 place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600" data-testid={`race-course-del-${idx}`}><Trash2 className="h-4 w-4" /></button>}</div>
             </div>
             <div className="mt-3"><Toggle checked={p.aperto !== false} onChange={(v) => set(idx, "aperto", v)} label="Aperto alle iscrizioni" testid={`race-course-aperto-${idx}`} /></div>
+            <CourseDetails race={race} p={p} idx={idx} set={set} ctx={ctx} />
             {adv && (
               <div className="mt-4 grid gap-3 border-t border-slate-200 pt-4 sm:grid-cols-4" data-testid={`race-course-adv-${idx}`}>
-                <Field label="Dislivello (m)"><input type="number" min="0" className={inputCls} value={p.dislivello_m ?? ""} onChange={(e) => set(idx, "dislivello_m", num(e.target.value))} /></Field>
-                <Field label="Partenza"><input type="datetime-local" className={inputCls} value={p.partenza || ""} onChange={(e) => set(idx, "partenza", e.target.value || null)} /></Field>
                 <Field label="Età minima"><input type="number" min="0" className={inputCls} value={p.eta_min ?? ""} onChange={(e) => set(idx, "eta_min", num(e.target.value))} /></Field>
                 <Field label="Età massima"><input type="number" min="0" className={inputCls} value={p.eta_max ?? ""} onChange={(e) => set(idx, "eta_max", num(e.target.value))} /></Field>
                 <div className="sm:col-span-4"><Toggle checked={!!p.competitivo} onChange={(v) => set(idx, "competitivo", v)} label="Percorso competitivo" /></div>

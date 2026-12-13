@@ -6,6 +6,7 @@ from race_shop import API, db, ORG, U, ck, login, R
 ORG2 = 'org_hosptest2'
 def main():
     sa = login('manara.michele.pro@gmail.com', 'CrmEvent2026!'); adm = login('hosptest.admin@example.com'); adm2 = login('hosptest.admin2@example.com'); usr = login('hosptest.gb@example.com')
+    [sa.put(f'{API}/platform/services/{o_}/web', json={'stato': 'attivo'}) for o_ in ['org_hosptest']]; sa.put(f'{API}/platform/services/org_hosptest2/web', json={'stato': 'nascosto'})
     keep = {o: (db.organizations.find_one({'id': o}) or {}).get('sito') for o in (ORG, ORG2)}; svc2 = db.org_services.find_one({'org_id': ORG2, 'service': 'race'}) or {}
     sa.put(f'{API}/platform/race/orgs/{ORG2}', json={'active': True, 'race_only': False})
     db.race_slug_history.update_many({'kind': 'org', 'org_id': {'$in': [ORG, ORG2]}}, {'$set': {'annullato': True}})

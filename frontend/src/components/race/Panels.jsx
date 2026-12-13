@@ -42,7 +42,7 @@ export function PublishPanel({ race, setRace, flush }) {
   const [qr, setQr] = useState(null);
   const [busy, setBusy] = useState(false);
   const sd = race.sottodominio_info || {};
-  const url = race.sottodominio && sd.attivo ? race.public_url : `${window.location.origin}/iscrizioni/${race.slug}`;
+  const url = race.public_url; // generato dal backend: /{organizzazione}/{evento}/iscrizioni
   const [sub, setSub] = useState(race.sottodominio || "");
   const [subMsg, setSubMsg] = useState(null);
   const saveSub = async () => {
