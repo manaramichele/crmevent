@@ -140,7 +140,7 @@ export function SitePanel({ race }) {
     </div>);
 }
 
-const IDF = [["nome_pubblico", "Nome pubblico", T], ["descrizione", "Presentazione", A], ["logo_url", "Logo", I], ["cover_url", "Immagine di copertina", I], ["favicon_url", "Favicon", I], ["email", "Email pubblica", T], ["telefono", "Telefono", T], ["indirizzo", "Indirizzo", T], ["sito_web", "Sito web esterno", T], ["facebook", "Facebook (link)", T], ["instagram", "Instagram (link)", T], ["youtube", "YouTube (link)", T], ["tiktok", "TikTok (link)", T], ["privacy_url", "Link all'informativa privacy", T], ["dati_legali", "Dati legali (ragione sociale, P. IVA…)", A], ["dominio", "Dominio istituzionale (facoltativo)", T]];
+const IDF = [["nome_pubblico", "Nome pubblico", T], ["titolo_hero", "Titolo di apertura della homepage", T], ["claim", "Claim", T], ["descrizione", "Presentazione", A], ["chi_siamo", "Chi siamo (organizzazione e staff)", A], ["logo_url", "Logo", I], ["cover_url", "Immagine di copertina", I], ["favicon_url", "Favicon", I], ["email", "Email pubblica", T], ["telefono", "Telefono", T], ["indirizzo", "Indirizzo", T], ["sito_web", "Sito web esterno", T], ["facebook", "Facebook (link)", T], ["instagram", "Instagram (link)", T], ["youtube", "YouTube (link)", T], ["tiktok", "TikTok (link)", T], ["privacy_url", "Link all'informativa privacy", T], ["dati_legali", "Dati legali (ragione sociale, P. IVA…)", A], ["dominio", "Dominio istituzionale (facoltativo)", T]];
 // News e galleria fotografica del sito dell'organizzatore.
 function OrgExtras({ d, set }) {
   const news = d.news || []; const upN = (i, p) => set("news", news.map((n, j) => (j === i ? { ...n, ...p } : n)));

@@ -26,7 +26,7 @@ SECTIONS = [("info", "Informazioni principali"), ("presentazione", "L'evento"), 
             ("news", "News"), ("galleria", "Galleria fotografica"), ("risultati", "Risultati"), ("sponsor", "Sponsor e partner"), ("contatti", "Contatti")]
 SPONSOR_CATS = ["Title Sponsor", "Main Sponsor", "Gold Sponsor", "Silver Sponsor", "Bronze Sponsor", "Official Partner", "Official Supplier", "Technical Partner", "Media Partner", "Local Partner",
                 "Charity Partner", "Partner istituzionali", "Coorganizzatori"]
-IDENTITY = ("news", "galleria", "nome_pubblico", "logo_url", "favicon_url", "cover_url", "descrizione", "colore", "colore2", "email", "telefono", "indirizzo", "sito_web", "facebook", "instagram", "youtube", "tiktok",
+IDENTITY = ("news", "galleria", "titolo_hero", "claim", "chi_siamo", "nome_pubblico", "logo_url", "favicon_url", "cover_url", "descrizione", "colore", "colore2", "email", "telefono", "indirizzo", "sito_web", "facebook", "instagram", "youtube", "tiktok",
             "dati_legali", "privacy_url", "dominio")
 
 
@@ -321,7 +321,7 @@ def build(db, ctx: dict):
 
     def org_public(o: dict) -> dict:
         i = identity(o)
-        return {k: i[k] for k in ("slug", "nome_pubblico", "logo_url", "favicon_url", "cover_url", "descrizione", "colore", "colore2", "email", "telefono", "indirizzo", "sito_web", "facebook", "instagram", "youtube", "tiktok", "dati_legali", "privacy_url")}
+        return {k: i[k] for k in ("slug", "nome_pubblico", "logo_url", "favicon_url", "cover_url", "descrizione", "colore", "colore2", "email", "telefono", "indirizzo", "sito_web", "facebook", "instagram", "youtube", "tiktok", "dati_legali", "privacy_url", "titolo_hero", "claim", "chi_siamo")}
 
     async def find_org(slug: str) -> tuple:
         slug = slug.strip().lower()
@@ -375,7 +375,7 @@ def build(db, ctx: dict):
             cards += [await card(o, x, False) async for x in db.race_events.find({"org_id": o["id"], "stato": {"$in": ["pubblicato", "chiuso"]}, "archiviato": {"$ne": True}, "sito.sospeso_admin": {"$ne": True}, "id": {"$nin": list(done)}}, {"_id": 0})]
         preview = web and bool(anteprima) and secrets.compare_digest(anteprima, (o.get("sito") or {}).get("preview_token") or "-")
         home = web and (preview or bool((o.get("sito") or {}).get("home_attiva")))
-        return {"org": {**org_public(o), **{k: (o.get("sito") or {}).get(k) or [] for k in ("news", "galleria")}}, "anteprima": preview, "noindex": preview, "home_attiva": home, "essenziale": not home, "eventi": sorted(cards, key=lambda e: e["data"] or ""), "canonical": f"{app_url}/{o['sito']['slug']}",
+        return {"org": {**org_public(o), **{k: (o.get("sito") or {}).get(k) or [] for k in ("news", "galleria")}}, "anteprima": preview, "noindex": preview or bool(o.get("is_demo_official")), "demo": bool(o.get("is_demo_official")), "home_attiva": home, "essenziale": not home, "eventi": sorted(cards, key=lambda e: e["data"] or ""), "canonical": f"{app_url}/{o['sito']['slug']}",
                 "sponsor": await hub["live"](o["id"], None, None, {"home_org"}) if home else []}
 
     @r.get("/public/site/{org_slug}/{event_slug}")
@@ -416,7 +416,7 @@ def build(db, ctx: dict):
         sez = [{**z, "dati": {**(z.get("dati") or {}), "testo": (z.get("dati") or {}).get("testo") or pub.get("descrizione") or ""}} if z["tipo"] == "presentazione" else z for z in c["sezioni"] if z.get("attiva")]
         url = f"{app_url}/{o['sito']['slug']}/{seg(x)}"
         sp = [{**p, "hero": "hero" in p["canali"] and not ess, "posizioni": p["canali"]} for p in await hub["live"](o["id"], x["event_id"], x, {"iscrizioni", "home_evento", "sezione"} if ess else WEB_CH)]
-        return {"org": org_public(o), "slug": seg(x), "race_slug": x["slug"], "stato": "anteprima" if preview else "pubblicato" if ess else s.get("stato"), "archiviato": s.get("stato") == "archiviato" and not ess, "noindex": preview,
+        return {"org": org_public(o), "slug": seg(x), "race_slug": x["slug"], "stato": "anteprima" if preview else "pubblicato" if ess else s.get("stato"), "archiviato": s.get("stato") == "archiviato" and not ess, "noindex": preview or bool(o.get("is_demo_official")), "demo": bool(o.get("is_demo_official")),
                 "essenziale": ess, "race_attivo": race_on, "race_id": x["id"], "anteprima": preview, "grafica": g, "sezioni": sez, "sponsor": sp, "sponsor_categorie": list(dict.fromkeys(p["categoria"] for p in sp)), "seo": c.get("seo") or {},
                 "race": pub, "iscrizioni_stato": "chiuse" if (s.get("stato") == "archiviato" and not ess) or not race_on else enroll_state(x, pub), "apertura": (x.get("iscrizioni") or {}).get("apertura"), "canonical": url,
                 "pettorali": {"pubblicati": bool((x.get("pettorali") or {}).get("pubblicati")), "ritiro": (x.get("pettorali") or {}).get("ritiro") or ""}, "json_ld": json_ld(d0 := {"race": pub, "grafica": g, "seo": c.get("seo") or {}, "org": org_public(o), "canonical": url}, enroll_state(x, pub))}

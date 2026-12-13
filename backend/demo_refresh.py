@@ -9,11 +9,11 @@ import storage_utils
 
 # evento -> (nome, edizione dall'anno, giorni da oggi, stato, tipologia, città, prov, colore, descrizione)
 EVENTS = {
-    "demo_evt_bcr": ("Bologna City Run", 35, "attivo", "Running", "Bologna", "BO", "#0f766e", "Corsa cittadina dimostrativa nel centro di Bologna: maratona, mezza maratona, 10 km e camminata. Evento principale della Demo, in fase di preparazione avanzata."),
-    "demo_evt_maratona": ("Riviera Half Marathon", 120, "pianificato", "Running", "Rimini", "RN", "#1d4ed8", "Mezza maratona dimostrativa sul lungomare della Riviera, in fase di organizzazione."),
+    "demo_evt_bcr": ("Bologna City Run", "2027-04-18", "attivo", "Running", "Bologna", "BO", "#0f766e", "Corsa cittadina dimostrativa nel centro di Bologna: maratona, mezza maratona, 10 km e camminata. Evento principale della Demo, in fase di preparazione avanzata."),
+    "demo_evt_maratona": ("Riviera Half Marathon", 180, "pianificato", "Running", "Rimini", "RN", "#1d4ed8", "Mezza maratona dimostrativa sul lungomare della Riviera, in fase di organizzazione."),
     "demo_evt_tri": ("Lago Triathlon Challenge", 240, "pianificato", "Triathlon", "Bardolino", "VR", "#7c3aed", "Triathlon dimostrativo su distanza olimpica in riva al lago: preparazione iniziale."),
     "demo_evt_trail": ("Appennino Trail Experience", -60, "concluso", "Trail", "Lizzano in Belvedere", "BO", "#15803d", "Trail running dimostrativo tra i sentieri dell'Appennino. Evento concluso, con storico completo."),
-    "demo_evt_xmas": ("Christmas Run", 7, "pianificato", "Running", "Bologna", "BO", "#b91c1c", "Corsa natalizia non competitiva dimostrativa, con iscrizioni online tramite Event Race."),
+    "demo_evt_xmas": ("Christmas Run", "2026-12-20", "pianificato", "Running", "Bologna", "BO", "#b91c1c", "Corsa natalizia non competitiva dimostrativa, con iscrizioni online tramite Event Race."),
 }
 # Collezioni con date legate all'evento (campo evento, campi data): le date si spostano insieme all'evento.
 LINKED = {"pipeline_tasks": ("event_id", ("data_inizio", "scadenza")), "staff": ("evento_id", ("data_arrivo", "data_partenza")), "shifts": ("evento_id", ("data",)),
@@ -78,7 +78,7 @@ def build(db, public_url):
             ev = await db.events.find_one({"org_id": org_id, "id": eid}, {"_id": 0, "nome": 1, "data_inizio": 1, "stato": 1})
             if not ev or not ev.get("data_inizio"):
                 continue
-            new = _sunday(today + timedelta(days=off))
+            new = date.fromisoformat(off) if isinstance(off, str) else _sunday(today + timedelta(days=off))  # data fissa oppure relativa a oggi
             delta = (new - date.fromisoformat(ev["data_inizio"][:10])).days
             n = {c: await db[c].count_documents({"org_id": org_id, k: eid}) for c, (k, _f) in LINKED.items()}
             out.append({"event_id": eid, "da": ev["nome"], "a": f"{nome} {new.year}", "data_attuale": ev["data_inizio"], "data_nuova": new.isoformat(), "giorni": delta, "stato": stato, "collegati": {c: v for c, v in n.items() if v}})
