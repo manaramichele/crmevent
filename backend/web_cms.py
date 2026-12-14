@@ -172,6 +172,24 @@ class FormIn(BaseModel):
 def build(db, ctx: dict):
     r = APIRouter()
     editor, get_race, audit, clean = ctx["web_editor"], ctx["race"], ctx["audit"], ctx["clean"]
+    media_editor, news = ctx["any_editor"], ctx["news"]  # libreria e news: condivise tra Event Web ed Event Race
+    media_synced: set = set()
+
+    async def media_sync(org_id: str) -> None:
+        """Una sola volta per organizzazione: le immagini già caricate (loghi, copertine, percorsi, sponsor, prodotti) entrano nella libreria. I file non vengono copiati."""
+        if org_id in media_synced:
+            return
+        if not await db.web_media_sync.find_one({"org_id": org_id}, {"_id": 1}):
+            have = set(await db.web_media.distinct("file_id", {"org_id": org_id})); n = 0
+            async for f in db.files.find({"org_id": org_id, "is_deleted": {"$ne": True}, "public_token": {"$exists": True, "$ne": None}, "content_type": {"$regex": "^image/"}}, {"_id": 0}):
+                if f["id"] in have:
+                    continue
+                name = f.get("original_filename") or "immagine"
+                await db.web_media.insert_one({"id": _id(), "org_id": org_id, "file_id": f["id"], "nome": name.rsplit(".", 1)[0][:160], "alt": "", "cartella": "Caricati in precedenza", "tipo": "immagine", "ext": name.rsplit(".", 1)[-1].lower() if "." in name else "",
+                                               "size": f.get("size") or 0, "w": None, "h": None, "url": f"{pub_base}/api/files/public/{f['public_token']}", "created_at": f.get("created_at") or _iso(), "origine": "archivio"})
+                n += 1
+            await db.web_media_sync.update_one({"org_id": org_id}, {"$set": {"org_id": org_id, "at": _iso(), "recuperati": n}}, upsert=True)
+        media_synced.add(org_id)
     public_org, public_event, send_email, pub_base = ctx["public_org"], ctx["public_event"], ctx.get("send_email"), ctx["backend_url"]
 
     async def ensure_indexes():
@@ -444,7 +462,8 @@ def build(db, ctx: dict):
 
     # ---------------- libreria multimediale ----------------
     @r.get("/web/cms/media")
-    async def media(cartella: Optional[str] = None, q: str = "", tipo: str = "", user: dict = Depends(editor)):
+    async def media(cartella: Optional[str] = None, q: str = "", tipo: str = "", user: dict = Depends(media_editor)):
+        await media_sync(user["org_id"])
         f = {"org_id": user["org_id"], "rimosso": {"$ne": True}}
         if cartella is not None:
             f["cartella"] = cartella
@@ -457,7 +476,7 @@ def build(db, ctx: dict):
         return {"items": items, "cartelle": sorted(c for c in await db.web_media.distinct("cartella", {"org_id": user["org_id"], "rimosso": {"$ne": True}}) if c), "spazio": (tot[0] if tot else {"n": 0, "size": 0})}
 
     @r.post("/web/cms/media")
-    async def media_upload(file: UploadFile = File(...), cartella: str = Form(""), user: dict = Depends(editor)):
+    async def media_upload(file: UploadFile = File(...), cartella: str = Form(""), conserva: str = Form(""), user: dict = Depends(media_editor)):
         data = await file.read(VIDEO_MAX + 1); name = file.filename or "file"; ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""; w = h = None
         if ext in ("mp4", "webm"):
             if len(data) > VIDEO_MAX:
@@ -468,7 +487,13 @@ def build(db, ctx: dict):
                 kind, ext = SU.classify_and_validate(name, file.content_type, len(data))
             except ValueError as e:
                 raise HTTPException(status_code=400, detail="File troppo grande" if str(e).startswith("too_large") else "Tipo di file non supportato")
-        if kind == "image" and ext not in ("svg", "gif"):
+        if kind == "image" and conserva and ext in ("png", "jpg", "jpeg"):  # loghi e immagini usate anche nelle email: formato originale
+            try:
+                from PIL import Image
+                w, h = Image.open(io.BytesIO(data)).size
+            except Exception:
+                raise HTTPException(status_code=400, detail="Immagine non valida")
+        elif kind == "image" and ext not in ("svg", "gif"):
             try:  # compressione automatica e conversione WebP
                 from PIL import Image, ImageOps
                 im = ImageOps.exif_transpose(Image.open(io.BytesIO(data))); im.thumbnail((2400, 2400)); w, h = im.size
@@ -487,7 +512,7 @@ def build(db, ctx: dict):
         return m
 
     @r.post("/web/cms/media/link")
-    async def media_link(body: MediaLink, user: dict = Depends(editor)):
+    async def media_link(body: MediaLink, user: dict = Depends(media_editor)):
         if not re.match(r"https://(www\.)?(youtube\.com|youtu\.be|vimeo\.com|player\.vimeo\.com)/", body.url):
             raise HTTPException(status_code=422, detail="Inserisci un collegamento YouTube o Vimeo")
         m = {"id": _id(), "org_id": user["org_id"], "nome": body.nome, "alt": "", "cartella": body.cartella, "tipo": "video_link", "size": 0, "url": body.url, "created_at": _iso()}
@@ -495,7 +520,7 @@ def build(db, ctx: dict):
         return m
 
     @r.put("/web/cms/media/{mid}")
-    async def media_put(mid: str, body: MediaUpd, user: dict = Depends(editor)):
+    async def media_put(mid: str, body: MediaUpd, user: dict = Depends(media_editor)):
         upd = {k: v.strip() for k, v in body.model_dump(exclude_none=True).items()}
         res = await db.web_media.find_one_and_update({"id": mid, "org_id": user["org_id"]}, {"$set": upd}, projection={"_id": 0}, return_document=True)
         if not res:
@@ -503,7 +528,7 @@ def build(db, ctx: dict):
         return res
 
     @r.delete("/web/cms/media/{mid}")
-    async def media_del(mid: str, forza: bool = False, user: dict = Depends(editor)):
+    async def media_del(mid: str, forza: bool = False, user: dict = Depends(media_editor)):
         m = await db.web_media.find_one({"id": mid, "org_id": user["org_id"]}, {"_id": 0})
         if not m:
             raise HTTPException(status_code=404, detail="File non trovato")
@@ -620,7 +645,7 @@ def build(db, ctx: dict):
         src = p if preview else {**p, **p["pub"]}; seo = src.get("seo") or {}; canon = (legacy.get("canonical") or "").rstrip("/") + (f"/{p['slug']}" if not p.get("home") else "")
         crumbs = [{"nome": (legacy.get("org") or {}).get("nome_pubblico"), "url": f"/{(legacy.get('org') or {}).get('slug')}"}, *([{"nome": s["nome"], "url": base}] if s.get("race_id") else []), *([{"nome": src["titolo"], "url": href(base, p)}] if not p.get("home") else [])]
         return {"cms": {"site_id": s["id"], "scope": "evento" if s.get("race_id") else "org", "nome": s["nome"], "base": base, "template": cfg.get("template") or "sport_modern", "tema": cfg.get("tema") or {}, "footer": cfg.get("footer") or {},
-                        "menu": [k for k in (item(m) for m in cfg.get("menu") or []) if k], "iscrizioni_url": enroll, "iscrizioni_esterne": bool(ext), "news": [n for n in s.get("news") or [] if n.get("pubblicata", True)],
+                        "menu": [k for k in (item(m) for m in cfg.get("menu") or []) if k], "iscrizioni_url": enroll, "iscrizioni_esterne": bool(ext), "news": await news["web_list"](s["org_id"], s.get("race_id")),
                         "pagina": {"id": p["id"], "titolo": src["titolo"], "home": bool(p.get("home")), "slug": p["slug"], "blocchi": [b for b in src.get("blocchi") or [] if not (b.get("stile") or {}).get("nascosto")]},
                         "seo": {"titolo": seo.get("titolo") or (s["nome"] if p.get("home") else f"{src['titolo']} – {s['nome']}"), "descrizione": seo.get("descrizione") or (legacy.get("seo") or {}).get("descrizione") or "", "immagine_url": seo.get("immagine_url") or (legacy.get("seo") or {}).get("immagine_url") or "",
                                 "canonical": canon, "noindex": bool(legacy.get("noindex") or seo.get("noindex") or preview), "breadcrumb": crumbs, "lingua": (s.get("impostazioni") or {}).get("lingua") or "it"},

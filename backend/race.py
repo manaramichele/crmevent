@@ -31,7 +31,7 @@ SERVICE = "race"
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$")
 # Percorsi API utilizzabili da un'organizzazione «solo Race» (tutto il resto di CRMEvent resta chiuso lato server)
 RACE_ONLY_ALLOWED = ("/race", "/events", "/saas", "/account", "/auth", "/notifications", "/news", "/support", "/upload", "/files",
-                     "/settings", "/tickets", "/my/", "/org", "/users", "/members", "/privacy", "/contracts", "/profile")
+                     "/settings", "/tickets", "/my/", "/org", "/users", "/members", "/privacy", "/contracts", "/profile", "/site-news", "/web/cms/media")
 EVENT_FIELDS = ("nome", "data_inizio", "ora_inizio", "localita", "citta", "provincia", "tipologia", "logo_url")
 COLORS = ("colore", "colore2", "colore_sfondo", "colore_testo")
 LINK_TYPES = ("google_maps", "my_maps", "openrunner", "komoot", "strava", "altro")
@@ -1278,7 +1278,7 @@ def build(db, deps: dict):
         av = _avail(x, used)
         sh, tr = await shop["public"](x), await routes["infos"]([p.get("track_id") for p in x.get("percorsi") or []])
         return {**(await site["branding"](x) if brand else {}), "race_id": x["id"], "links": {k: v for k, v in (await _links(x)).items() if k.startswith("path")}, **{k: x.get(k) for k in COLORS[1:]}, "sottotitolo": x.get("sottotitolo"),
-                "apertura": (x.get("iscrizioni") or {}).get("apertura"), "prodotti": sh["prodotti"], "slug": x["slug"], "aperte": ok, "motivo": why, "prova": pay == "simulazione" and _paid(x), "pagamenti_online": pay != "off", "demo": bool(x.get("demo")),
+                "apertura": (x.get("iscrizioni") or {}).get("apertura"), "prodotti": sh["prodotti"], "slug": x["slug"], "race_id": x["id"], "aperte": ok, "motivo": why, "prova": pay == "simulazione" and _paid(x), "pagamenti_online": pay != "off", "demo": bool(x.get("demo")),
                 "evento": {**{k: ev.get(k) for k in EVENT_FIELDS if k != "logo_url"}, "logo_url": await deps["logo_url"](x["org_id"], ev) if ev.get("logo_url") else None},
                 "cover_url": x.get("cover_url"), "colore": x.get("colore"), "descrizione": x.get("descrizione"), "regolamento_url": x.get("regolamento_url"),
                 "organizzatore": {"nome": (x.get("contatti") or {}).get("nome") or org.get("nome"), "email": (x.get("contatti") or {}).get("email"), "telefono": (x.get("contatti") or {}).get("telefono")},

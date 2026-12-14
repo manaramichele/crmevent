@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Eye, Rocket, Copy, ExternalLink, PauseCircle, Save, GripVertical, ArrowUp, ArrowDown, Plus, Trash2, AlertTriangle } from "lucide-react";
 import api, { formatApiError } from "@/lib/api";
-import { ImageUpload } from "@/components/crm";
+import { ImageUpload } from "@/components/media/Media";
 import { rid, rp, wp, patchRaceStatus, useStatus } from "@/lib/race";
 import { useNavigate } from "react-router-dom";
 import { Card, Btn, Field, Toggle, inputCls, selCls } from "@/components/race/ui";
@@ -146,8 +146,7 @@ function OrgExtras({ d, set }) {
   const news = d.news || []; const upN = (i, p) => set("news", news.map((n, j) => (j === i ? { ...n, ...p } : n)));
   return (
     <div className="mt-6 space-y-5 border-t border-slate-200 pt-5" data-testid="identity-extras">
-      <div><h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">News</h3><div className="mt-2 space-y-3">{news.map((n, i) => <div key={i} className="grid gap-2 rounded-xl border border-slate-200 p-3 sm:grid-cols-[10rem_1fr_auto]" data-testid={`identity-news-${i}`}><input type="date" className={inputCls} value={n.data || ""} onChange={(e) => upN(i, { data: e.target.value })} aria-label="Data" /><input className={inputCls} placeholder="Titolo" value={n.titolo || ""} onChange={(e) => upN(i, { titolo: e.target.value })} data-testid={`identity-news-titolo-${i}`} /><button type="button" onClick={() => set("news", news.filter((_, j) => j !== i))} className="h-11 rounded-lg px-3 text-sm font-semibold text-red-600 hover:bg-red-50">Elimina</button><textarea rows={2} className={`${inputCls} h-auto py-2 sm:col-span-3`} placeholder="Testo" value={n.testo || ""} onChange={(e) => upN(i, { testo: e.target.value })} /><div className="sm:col-span-3"><ImageUpload value={n.immagine_url || ""} onChange={(u) => upN(i, { immagine_url: u })} testid={`identity-news-img-${i}`} noun="immagine" /></div></div>)}</div>
-        <button type="button" onClick={() => set("news", [{ data: new Date().toISOString().slice(0, 10), titolo: "", testo: "" }, ...news])} className="mt-2 text-sm font-semibold text-slate-600 underline" data-testid="identity-news-add">+ Aggiungi una news</button></div>
+      <div data-testid="identity-news-note"><h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">News</h3><p className="mt-2 text-sm text-slate-600">Le notizie si gestiscono dalla voce «News» del menu laterale, condivisa tra Event Web ed Event Race. Quelle già inserite qui sono state recuperate automaticamente.</p></div>
       <div><h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">Galleria fotografica</h3><div className="mt-2"><Input type={M} value={d.galleria || []} onChange={(v) => set("galleria", v)} testid="identity-galleria" /></div></div>
     </div>);
 }

@@ -1,3 +1,4 @@
+import { NewsStrip } from "@/components/race/NewsStrip";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
 import { CalendarDays, MapPin, Minus, Plus, ArrowLeft, ArrowRight, Check, Users, TrendingUp, Loader2, CircleCheck, CircleAlert, Clock, Printer, Flag, Mail, Phone, ShoppingBag, Trash2 } from "lucide-react";
@@ -272,6 +273,7 @@ export default function PublicRace({ host, rid, preview, sitePath }) {
             </div>
           </div>
         </>)}
+        <NewsStrip race={data.race_id} dove="iscrizioni" className="mt-8" />
         {(data.organizzatore?.nome || data.organizzatore?.email) && <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600" data-testid="public-organizer"><p className="font-semibold text-slate-900">Organizzato da {data.organizzatore.nome}</p><p className="mt-1 flex flex-wrap gap-x-4 gap-y-1">{data.organizzatore.email && <a href={`mailto:${data.organizzatore.email}`} className="inline-flex items-center gap-1.5 hover:underline"><Mail className="h-3.5 w-3.5" />{data.organizzatore.email}</a>}{data.organizzatore.telefono && <a href={`tel:${data.organizzatore.telefono}`} className="inline-flex items-center gap-1.5 hover:underline"><Phone className="h-3.5 w-3.5" />{data.organizzatore.telefono}</a>}</p></div>}
       </main>
     </Frame>
@@ -314,6 +316,7 @@ export function PublicOrder() {
               <button type="button" onClick={() => sim("fallito")} disabled={busy} className="h-12 rounded-xl border border-amber-400 bg-white px-4 text-sm font-bold text-amber-900 disabled:opacity-50" data-testid="order-sim-fail">Simula pagamento non riuscito</button></div>
             {o.hold_expires_at && <p className="mt-3 text-xs text-amber-800">Posti riservati fino alle {new Date(o.hold_expires_at).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}.</p>}
           </div>)}
+        <NewsStrip race={o.race_id} dove="area" className="mt-4" />
         <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
           <div className="flex items-baseline justify-between"><h2 className="font-display text-base font-bold">Ordine {o.numero}</h2><span className="font-display text-lg font-extrabold" data-testid="order-total">{eur(o.totale)}</span></div>
           {o.gruppo && <p className="text-sm text-slate-500">Gruppo: {o.gruppo}</p>}

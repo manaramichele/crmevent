@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 import os
 import race_routes
 import web_cms
+import site_news
 from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
 
@@ -398,7 +399,7 @@ def build(db, ctx: dict):
             cards += [await card(o, x, False) async for x in db.race_events.find({"org_id": o["id"], "stato": {"$in": ["pubblicato", "chiuso"]}, "archiviato": {"$ne": True}, "sito.sospeso_admin": {"$ne": True}, "id": {"$nin": list(done)}}, {"_id": 0})]
         preview = web and bool(anteprima) and secrets.compare_digest(anteprima, (o.get("sito") or {}).get("preview_token") or "-")
         home = web and (preview or bool((o.get("sito") or {}).get("home_attiva")))
-        return {"org": {**org_public(o), **{k: (o.get("sito") or {}).get(k) or [] for k in ("news", "galleria")}}, "anteprima": preview, "noindex": preview or bool((o.get("is_demo_official") or o.get("demo_protetta"))), "demo": bool((o.get("is_demo_official") or o.get("demo_protetta"))), "home_attiva": home, "essenziale": not home, "eventi": sorted(cards, key=lambda e: e["data"] or ""), "canonical": f"{app_url}/{o['sito']['slug']}",
+        return {"org": {**org_public(o), "galleria": (o.get("sito") or {}).get("galleria") or [], "news": [n for n in await nw["web_list"](o["id"], None) if "home_org" in n["web_dove"]]}, "anteprima": preview, "noindex": preview or bool((o.get("is_demo_official") or o.get("demo_protetta"))), "demo": bool((o.get("is_demo_official") or o.get("demo_protetta"))), "home_attiva": home, "essenziale": not home, "eventi": sorted(cards, key=lambda e: e["data"] or ""), "canonical": f"{app_url}/{o['sito']['slug']}",
                 "sponsor": await hub["live"](o["id"], None, None, {"home_org"}) if home else []}
 
     @r.get("/public/site/{org_slug}/{event_slug}")
@@ -690,10 +691,13 @@ def build(db, ctx: dict):
         await audit(admin, "web_reset", org_id=org_id, org_name=o.get("nome"), detail=f"{info['siti']} siti evento · {info['sponsor_istituzionali']} sponsor istituzionali · indirizzo {'conservato' if info['race_in_uso'] else info['indirizzo'] or '—'}")
         return {"ok": True, "siti": info["siti"], "indirizzo_liberato": info["indirizzo"]}
 
-    cms = web_cms.build(db, {**ctx, "clean": clean, "public_org": public_org, "public_event": public_event, "backend_url": (os.environ.get("BACKEND_PUBLIC_URL") or app_url).rstrip("/")})
+    nw = site_news.build(db, ctx)
+    r.include_router(nw["router"])
+    cms = web_cms.build(db, {**ctx, "news": nw, "clean": clean, "public_org": public_org, "public_event": public_event, "backend_url": (os.environ.get("BACKEND_PUBLIC_URL") or app_url).rstrip("/")})
     r.include_router(cms["router"])
 
     async def all_indexes():
         await ensure_indexes()
         await cms["ensure_indexes"]()
+        await nw["ensure_indexes"]()
     return {"router": r, "ensure_indexes": all_indexes, "branding": branding, "ensure_org_slug": ensure_org_slug}
