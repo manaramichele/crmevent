@@ -1,7 +1,7 @@
 // Event Web — resa del sito CMS: template, tema, header con sottomenu, footer; ingresso pubblico che sceglie tra CMS e sito precedente.
 import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams, useNavigate, useLocation } from "react-router-dom";
-import { ChevronDown, Menu, X } from "lucide-react";
+import { ArrowUp, ChevronDown, Menu, X } from "lucide-react";
 import api from "@/lib/api";
 import PublicSite, { textOn } from "@/pages/race/PublicSite";
 import { Block, img } from "@/components/cms/blocks";
@@ -29,8 +29,8 @@ export function CmsSite({ data, edit, preview, setField, children }) {
   const solid = scrolled || t.header !== "trasparente" || !cms.pagina.home || edit, main = t.logo_url || d.grafica?.logo_url || d.race?.evento?.logo_url || d.org?.logo_url, logo = (!solid && t.logo_alt_url) || main;
   const px = (v, def, min, max) => Math.min(max, Math.max(min, Number(v) || def)), ld = px(t.logo_h, 76, 24, 200), lt = px(t.logo_h_tablet, 60, 24, 160), lm = px(t.logo_h_mobile, 48, 20, 120), center = t.logo_pos === "centro", gap = px(t.logo_gap, 24, 0, 120);
   const hd = Math.max(Number(t.header_h) || 0, ld + 24) + (center ? 46 : 0), ht = lt + 22, hm = lm + 20;
-  const loc = useLocation(), [spy, setSpy] = useState(null), ancs = cms.menu.flatMap((m) => [m, ...(m.figli || [])]).map((m) => m.ancora).filter(Boolean).join("|");
-  useEffect(() => { const f = () => { setScrolled(window.scrollY > 40); const h = (document.querySelector('[data-testid="cms-nav"]')?.offsetHeight || 0) + 90; let cur = null, top = -Infinity;
+  const loc = useLocation(), [spy, setSpy] = useState(null), [up, setUp] = useState(0), ancs = cms.menu.flatMap((m) => [m, ...(m.figli || [])]).map((m) => m.ancora).filter(Boolean).join("|");
+  useEffect(() => { const f = () => { setScrolled(window.scrollY > 40); const cb = document.querySelector('[data-testid="cookie-banner"]')?.getBoundingClientRect(); setUp(window.scrollY >= 300 ? (cb && cb.height && cb.bottom > window.innerHeight - 200 ? window.innerHeight - cb.top + 12 : 20) : 0); const h = (document.querySelector('[data-testid="cms-nav"]')?.offsetHeight || 0) + 90; let cur = null, top = -Infinity;
       (ancs ? ancs.split("|") : []).forEach((a) => { const y = document.getElementById(a)?.getBoundingClientRect().top; if (y != null && y <= h && y > top) { top = y; cur = a; } }); setSpy(cur); };
     f(); window.addEventListener("scroll", f, { passive: true }); return () => window.removeEventListener("scroll", f); }, [ancs, cms.pagina.id]);
   useEffect(() => { if (edit || !loc.hash) return undefined; const id = decodeURIComponent(loc.hash.slice(1)), calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches; let n = 0;
@@ -53,6 +53,7 @@ export function CmsSite({ data, edit, preview, setField, children }) {
         <button type="button" className="ml-auto grid h-11 w-11 place-items-center lg:hidden" aria-label={open ? "Chiudi il menu" : "Apri il menu"} aria-expanded={open} onClick={() => setOpen(!open)} data-testid="cms-hamburger">{open ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}</button></div>
       {open && <div className="flex max-h-[80vh] flex-col gap-1 overflow-y-auto bg-[var(--s)] px-5 pb-6 lg:hidden" data-testid="cms-mobile-menu">{cms.menu.map((m) => <MenuItem key={m.etichetta} m={m} mobile spy={spy} close={() => setOpen(false)} />)}</div>}</nav>
     {(d.demo || preview) && !edit && <div className="fixed bottom-3 left-3 z-40 rounded-full bg-amber-400 px-3 py-1 text-xs font-bold text-slate-900 shadow" data-testid="site-demo-note">{preview ? "Anteprima · non pubblicata" : "Sito dimostrativo · contenuti di esempio"}</div>}
+    {!edit && t.torna_su !== "no" && <button type="button" aria-label="Torna in alto" title="Torna in alto" tabIndex={up ? 0 : -1} onClick={() => window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })} className={`fixed right-4 z-30 grid h-12 w-12 place-items-center shadow-lg transition-[opacity,transform] duration-300 hover:-translate-y-0.5 sm:right-6 ${up ? "opacity-100" : "pointer-events-none translate-y-3 opacity-0"}`} style={{ bottom: `calc(${up || 20}px + env(safe-area-inset-bottom, 0px))`, background: "var(--btn)", color: "var(--btx)", borderRadius: t.pulsanti === "pillola" ? "999px" : "var(--r)" }} data-testid="cms-back-top"><ArrowUp className="h-5 w-5" /></button>}
     <main id="contenuto" style={cms.pagina.home || edit ? undefined : { paddingTop: "var(--hh)" }}>{children || cms.pagina.blocchi.map((b, i) => <Block key={b.id} b={b} index={i} ctx={{ cms: { ...cms, tema: t }, d, edit, preview, setField }} />)}</main>
     <footer className="bg-[var(--s)] text-white" data-testid="cms-footer"><div className="wrap grid gap-8 py-14 md:grid-cols-3"><div><div className="h text-2xl">{cms.nome}</div><p className="mt-3 whitespace-pre-line text-sm opacity-75">{cms.footer.testo || d.org?.descrizione}</p></div>
       <div className="flex flex-col gap-2 text-sm">{(cms.footer.menu?.length ? cms.footer.menu : cms.menu).filter((m) => m.url).map((m) => (/^https?:/.test(m.url) ? <a key={m.etichetta} href={m.url} target="_blank" rel="noreferrer" className="opacity-85 hover:opacity-100">{m.etichetta}</a> : <Link key={m.etichetta} to={m.url} className="opacity-85 hover:opacity-100">{m.etichetta}</Link>))}</div>

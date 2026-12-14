@@ -1537,3 +1537,6 @@ DA FARE: interfaccia Super Admin per riallineamento/ripristino; distribuzione at
 - `web_cms.anchors()`: ogni blocco ha `stile.ancora` univoco nella pagina, generato dal titolo e stabile (salvataggio pagina + `fix_anchors` una tantum per le pagine esistenti). `GET /web/cms/sites/{id}/sections` → sezioni per pagina. Voce di menu `sezione` salva `block_id` (compatibile con il vecchio `ancora` scritto a mano); l'API pubblica restituisce `url` con `#ancora` e `ancora` se la sezione è nella pagina corrente.
 - `Site.jsx`: scorrimento fluido con compensazione header (`scroll-margin-top: var(--hh)`), arrivo da altra pagina, voce attiva durante lo scorrimento, chiusura menu mobile. `Cms.jsx`: menu a tendina delle sezioni (`cms-menu-section`).
 - Test: `tests/web_cms.py` 74/74; verifica a schermo su /bolognarunningevents (desktop, mobile, link diretto). Testing agent non rilanciato.
+
+## Pulsante «Torna in alto» (dicembre 2026, solo sviluppo)
+- `Site.jsx`: `cms-back-top`, visibile da 300 px di scorrimento, colori dei pulsanti del tema, si alza sopra `cookie-banner` se presente; disattivabile in Grafica (`tema.torna_su = "no"`, attivo di default). Verificato a schermo sui 3 template (390 px) e su Sport Modern a 820/1440 px; spostamento sopra il banner cookie non verificato (banner non comparso in anteprima).
