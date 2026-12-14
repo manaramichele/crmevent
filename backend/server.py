@@ -3587,7 +3587,7 @@ async def support_chat(body: ChatIn, request: Request, user: dict = Depends(get_
     async def _ask():
         return await support_service.answer_question(body.question, ctx, page_context=body.page_context,
                                                      history=[{"role": m["role"], "content": m["content"]} for m in hist[:-1]],
-                                                     role=role, org_data=org_data)
+                                                     role=role, org_data=org_data, org_id=oid)
 
     # Consumo crediti centralizzato (servizio 'ai_assistant', costo letto dal catalogo).
     # Saldo verificato PRIMA della chiamata AI (402 se insufficiente). Addebito SOLO se la risposta
@@ -3635,7 +3635,7 @@ async def support_feedback(body: FeedbackIn, user: dict = Depends(get_current_us
     if not m:
         raise HTTPException(status_code=404, detail="Messaggio non trovato")
     conv = await db.support_conversations.find_one({"id": m["conversation_id"]}, {"_id": 0})
-    if conv and conv["user_id"] != user["user_id"] and user.get("role") not in ADMIN_ROLES:
+    if conv and conv["user_id"] != user["user_id"] and user.get("role") != "superadmin":
         raise HTTPException(status_code=403, detail="Non autorizzato")
     val = "down" if body.value == "down" else "up"
     await db.support_messages.update_one({"id": body.message_id}, {"$set": {"feedback": val}})
@@ -3648,7 +3648,7 @@ async def support_feedback(body: FeedbackIn, user: dict = Depends(get_current_us
 async def support_create_ticket(body: dict, user: dict = Depends(get_current_user)):
     cid = body.get("conversation_id")
     conv = await db.support_conversations.find_one({"id": cid}, {"_id": 0})
-    if not conv or (conv["user_id"] != user["user_id"] and user.get("role") not in ADMIN_ROLES):
+    if not conv or (conv["user_id"] != user["user_id"] and user.get("role") != "superadmin"):
         raise HTTPException(status_code=404, detail="Conversazione non trovata")
     msgs = await db.support_messages.find({"conversation_id": cid}, {"_id": 0}).sort("created_at", 1).to_list(100)
     domanda = next((m["content"] for m in msgs if m["role"] == "user"), conv.get("last_question"))
@@ -3705,8 +3705,11 @@ async def support_conversation_detail(cid: str, user: dict = Depends(get_current
     conv = await db.support_conversations.find_one({"id": cid}, {"_id": 0})
     if not conv:
         raise HTTPException(status_code=404, detail="Conversazione non trovata")
-    if conv["user_id"] != user["user_id"] and user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Non autorizzato")
+    sa = user.get("role") == "superadmin"  # il Super Admin consulta tutte le conversazioni di supporto; gli altri solo le proprie
+    if conv["user_id"] != user["user_id"] and not sa:
+        raise HTTPException(status_code=404, detail="Conversazione non trovata")
+    if sa and conv["user_id"] != user["user_id"]:
+        await record_audit(user, "support_conversation_viewed", detail=f"Conversazione {cid} di {conv.get('user_email') or conv['user_id']}")
     msgs = await db.support_messages.find({"conversation_id": cid}, {"_id": 0}).sort("created_at", 1).to_list(500)
     return {"conversation": conv, "messages": msgs}
 

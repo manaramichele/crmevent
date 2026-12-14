@@ -13,6 +13,7 @@ import {
 } from "recharts";
 import { MessageSquare, BookOpen, HelpCircle, Lightbulb, TrendingUp, Sparkles, BookPlus, ThumbsDown, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
+import { AiDashboard, AiPublicConvs, AiConfig, AiOrgs, AiUsage, AiErrors } from "@/pages/SupportAi";
 
 const CATS = ["eventi", "persone", "aziende", "sponsor", "partner", "fornitori", "staff", "volontari", "team", "attivita", "documenti", "briefing", "impostazioni", "account", "altro"];
 const catOpts = CATS.map((c) => ({ value: c, label: c.charAt(0).toUpperCase() + c.slice(1) }));
@@ -277,15 +278,27 @@ export default function Support() {
   return (
     <div className="animate-fade-up">
       <PageHeader title="Supporto" subtitle="Assistente AI, knowledge base e analisi delle richieste degli organizzatori" />
-      <Tabs defaultValue="conversazioni">
+      <Tabs defaultValue="dashboard">
         <TabsList className="mb-4 flex-wrap h-auto">
-          <TabsTrigger value="conversazioni" data-testid="stab-conversazioni"><MessageSquare className="w-4 h-4 mr-1" />Conversazioni</TabsTrigger>
+          <TabsTrigger value="dashboard" data-testid="stab-dashboard"><Sparkles className="w-4 h-4 mr-1" />Dashboard AI</TabsTrigger>
+          <TabsTrigger value="conversazioni" data-testid="stab-conversazioni"><MessageSquare className="w-4 h-4 mr-1" />Conversazioni CRMEvent</TabsTrigger>
+          <TabsTrigger value="eventai" data-testid="stab-eventai"><MessageSquare className="w-4 h-4 mr-1" />Conversazioni Event AI</TabsTrigger>
           <TabsTrigger value="kb" data-testid="stab-kb"><BookOpen className="w-4 h-4 mr-1" />Knowledge Base</TabsTrigger>
           <TabsTrigger value="faq" data-testid="stab-faq"><HelpCircle className="w-4 h-4 mr-1" />FAQ</TabsTrigger>
           <TabsTrigger value="feature" data-testid="stab-feature"><Lightbulb className="w-4 h-4 mr-1" />Richieste funzionalità</TabsTrigger>
           <TabsTrigger value="insights" data-testid="stab-insights"><TrendingUp className="w-4 h-4 mr-1" />Insights</TabsTrigger>
+          <TabsTrigger value="config" data-testid="stab-config">Configurazione AI</TabsTrigger>
+          <TabsTrigger value="orgs" data-testid="stab-orgs">Organizzazioni</TabsTrigger>
+          <TabsTrigger value="consumi" data-testid="stab-consumi">Consumi e costi</TabsTrigger>
+          <TabsTrigger value="errori" data-testid="stab-errori"><AlertCircle className="w-4 h-4 mr-1" />Registro errori</TabsTrigger>
         </TabsList>
+        <TabsContent value="dashboard"><AiDashboard /></TabsContent>
         <TabsContent value="conversazioni"><Conversazioni /></TabsContent>
+        <TabsContent value="eventai"><AiPublicConvs /></TabsContent>
+        <TabsContent value="config"><AiConfig /></TabsContent>
+        <TabsContent value="orgs"><AiOrgs /></TabsContent>
+        <TabsContent value="consumi"><AiUsage /></TabsContent>
+        <TabsContent value="errori"><AiErrors /></TabsContent>
         <TabsContent value="kb">
           <EntityManager title="Knowledge Base" subtitle="Contenuti usati dall'assistente. Solo lo stato 'Pubblicato' viene usato per rispondere." endpoint="/support-kb"
             fields={kbFields} columns={kbCols} entityLabel="voce" testid="kb" searchKeys={["titolo", "domanda", "categoria"]} filters={[{ name: "stato", label: "Stato", options: statoOpts }, { name: "categoria", label: "Categoria", options: catOpts }]} />

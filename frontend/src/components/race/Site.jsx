@@ -1,3 +1,4 @@
+import { RichEditor } from "@/components/cms/rich";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Eye, Rocket, Copy, ExternalLink, PauseCircle, Save, GripVertical, ArrowUp, ArrowDown, Plus, Trash2, AlertTriangle } from "lucide-react";
@@ -33,7 +34,7 @@ const DEFS = {
 };
 
 function Input({ type, value, onChange, testid }) {
-  if (type === A) return <textarea rows={3} className={`${inputCls} h-auto py-2`} value={value || ""} onChange={(e) => onChange(e.target.value)} data-testid={testid} />;
+  if (type === A) return <RichEditor value={value || ""} onChange={onChange} rows={3} compact testid={testid} />;
   if (type === I) return <ImageUpload value={value || ""} onChange={onChange} testid={testid} noun="immagine" />;
   if (type === M) return <div className="space-y-2">{(value || []).map((u, i) => <div key={u} className="flex items-center gap-2"><ImageUpload value={u} onChange={(n) => onChange(n ? value.map((x, j) => (j === i ? n : x)) : value.filter((_, j) => j !== i))} testid={`${testid}-${i}`} noun="immagine" /></div>)}<ImageUpload key={(value || []).length} value="" onChange={(u) => u && onChange([...(value || []), u])} testid={`${testid}-add`} noun="immagine" /></div>;
   return <input type={type === D ? "date" : "text"} className={inputCls} value={value || ""} onChange={(e) => onChange(e.target.value)} data-testid={testid} />;

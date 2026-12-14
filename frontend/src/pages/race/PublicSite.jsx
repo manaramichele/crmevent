@@ -1,3 +1,4 @@
+import { Rich, plain } from "@/components/cms/rich";
 import { NewsStrip } from "@/components/race/NewsStrip";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -42,7 +43,7 @@ function Countdown({ date: d, time }) {
   const parts = [[Math.floor(ms / 864e5), "giorni"], [Math.floor(ms / 36e5) % 24, "ore"], [Math.floor(ms / 6e4) % 60, "min"], [Math.floor(ms / 1e3) % 60, "sec"]];
   return <div className="mt-8 flex gap-3" data-testid="site-countdown">{parts.map(([v, l]) => <div key={l} className="min-w-[4.2rem] rounded-2xl bg-white/10 px-3 py-2.5 text-center backdrop-blur-md"><div className="text-2xl font-extrabold tabular-nums sm:text-3xl" style={DISPLAY}>{String(v).padStart(2, "0")}</div><div className="text-[10px] uppercase tracking-widest opacity-80">{l}</div></div>)}</div>;
 }
-const Txt = ({ children, className = "" }) => (children ? <p className={`whitespace-pre-line leading-relaxed ${className}`}>{children}</p> : null);
+const Txt = ({ children, className = "" }) => <Rich as="p" text={children} className={`leading-relaxed ${className}`} />;
 const Imgs = ({ list = [] }) => (list.length ? <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">{list.map((u) => <img key={u} src={img(u)} alt="" loading="lazy" className="aspect-[4/3] w-full rounded-2xl object-cover" />)}</div> : null);
 const has = (z, d) => { const x = z.dati || {}; const any = Object.values(x).some((v) => (Array.isArray(v) ? v.length : v));
   return { info: true, percorsi: d.race.percorsi?.length > 0, iscrizioni: d.race.quote?.length > 0, merchandising: d.race.prodotti?.length > 0, ritiro_pettorali: any || !!d.pettorali?.pubblicati, sponsor: d.sponsor.length > 0, contatti: true, regolamento: any || !!d.race.regolamento_url }[z.tipo] ?? any; };
@@ -119,7 +120,7 @@ function EventSite({ d, base, pagina, token }) {
 
 function OrgHome({ d, view }) {
   const o = d.org; const acc = o.colore; const news = (o.news || []).filter((v) => v.titolo); const foto = o.galleria || []; const top = (l) => [...l].sort((a, b) => Number(!!b.evidenza) - Number(!!a.evidenza));
-  useHead({ title: `${o.nome_pubblico}${view === "iscrizioni" ? " – Iscrizioni aperte" : view === "eventi" ? " – Eventi" : ""}`, description: o.descrizione, canonical: d.canonical, image: img(o.cover_url), favicon: img(o.favicon_url), noindex: d.noindex });
+  useHead({ title: `${o.nome_pubblico}${view === "iscrizioni" ? " – Iscrizioni aperte" : view === "eventi" ? " – Eventi" : ""}`, description: plain(o.descrizione), canonical: d.canonical, image: img(o.cover_url), favicon: img(o.favicon_url), noindex: d.noindex });
   const open = top(d.eventi.filter((e) => ["aperte", "ultimi_posti"].includes(e.iscrizioni))); const next = top(d.eventi.filter((e) => !e.passato)); const past = d.eventi.filter((e) => e.passato);
   const menu = [["", "Home", d.home_attiva], ["#chi-siamo", "Chi siamo", d.home_attiva && o.chi_siamo], ["/eventi", "Eventi", true], ["#sponsor", "Sponsor & Partner", d.home_attiva && d.sponsor?.length], ["#news", "News", d.home_attiva && news.length], ["#gallery", "Gallery", d.home_attiva && foto.length], ["#contatti", "Contatti", true]].filter((m) => m[2]);
   const Grid = ({ title, list, id }) => list.length > 0 && <section className="mx-auto max-w-6xl px-5 py-12 sm:px-8" data-testid={id}><h2 className="mb-6 text-2xl font-extrabold sm:text-3xl" style={DISPLAY}>{title}</h2><div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{list.map((e) => (
@@ -134,7 +135,7 @@ function OrgHome({ d, view }) {
         <div className="mx-auto flex max-w-6xl flex-col justify-end px-5 py-20 sm:px-8 sm:py-32" style={view === "home" ? { minHeight: "70vh" } : undefined}>
           {o.claim && <p className="text-sm font-bold uppercase tracking-[0.25em]" style={{ color: "var(--acc)" }} data-testid="org-claim">{o.claim}</p>}
           <h1 className="mt-3 max-w-4xl text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-6xl" style={DISPLAY} data-testid="org-title">{view === "home" && o.titolo_hero ? o.titolo_hero : o.nome_pubblico}</h1>
-          {view === "home" && o.descrizione && <p className="mt-5 max-w-2xl whitespace-pre-line text-base opacity-90 md:text-lg">{o.descrizione}</p>}
+          {view === "home" && o.descrizione && <Rich as="p" text={o.descrizione} className="mt-5 max-w-2xl text-base opacity-90 md:text-lg" />}
           {view === "home" && d.eventi.length > 0 && <div className="mt-8"><a href="#eventi" className="inline-flex h-14 items-center rounded-full px-8 text-base font-bold transition-colors hover:!bg-[var(--acc-hover)]" style={{ background: "var(--acc)", color: "var(--acc-ink)" }} data-testid="org-cta">Scopri i nostri eventi</a></div>}</div></header>
       {view === "home" && o.chi_siamo && <section id="chi-siamo" className="mx-auto max-w-6xl scroll-mt-20 px-5 py-16 sm:px-8" data-testid="org-about"><span className="mb-4 block h-1.5 w-12 rounded-full" style={{ background: "var(--acc)" }} /><h2 className="mb-6 text-3xl font-extrabold sm:text-4xl" style={DISPLAY}>Chi siamo</h2><Txt className="max-w-3xl text-lg text-slate-600">{o.chi_siamo}</Txt></section>}
       <div id="eventi" className="scroll-mt-20" />

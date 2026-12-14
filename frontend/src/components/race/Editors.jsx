@@ -1,3 +1,4 @@
+import { RichEditor } from "@/components/cms/rich";
 import { useState } from "react";
 import { Plus, Trash2, ChevronDown, ChevronUp, TrendingUp, Users as UsersIcon } from "lucide-react";
 import { ImageUpload } from "@/components/media/Media";
@@ -26,7 +27,7 @@ export function EventInfo({ race, patch }) {
         <Field label="Colori dell'evento" hint="Valgono per il sito dell'evento, la pagina iscrizioni, il carrello e la conferma. Le varianti per pulsanti e selezioni sono calcolate in automatico." className="sm:col-span-2"><div className="flex flex-wrap gap-4">{[["colore", "Primario", "#0ea5a4"], ["colore2", "Secondario", "#0b1220"], ["colore_sfondo", "Sfondo", "#ffffff"], ["colore_testo", "Testo", "#0f172a"]].map(([k, l, def]) => <label key={k} className="text-sm font-semibold text-slate-700">{l}<input type="color" value={race[k] || def} onChange={(e) => patch(k, e.target.value)} className="mt-1.5 block h-11 w-16 cursor-pointer rounded-lg border border-slate-300 bg-white p-1" data-testid={`race-info-${k}`} /></label>)}</div></Field>
         <Field label="Logo"><ImageUpload value={ev.logo_url || ""} onChange={(u) => patch("evento", { logo_url: u })} testid="race-logo-upload" /></Field>
         <Field label="Immagine di copertina" hint="Una foto orizzontale dell'evento"><ImageUpload value={race.cover_url || ""} onChange={(u) => patch("cover_url", u)} testid="race-cover-upload" noun="immagine" /></Field>
-        <Field label="Descrizione" className="sm:col-span-2"><textarea rows={4} className={`${inputCls} h-auto py-2.5`} value={race.descrizione || ""} onChange={(e) => patch("descrizione", e.target.value)} placeholder="Racconta in poche righe l'evento: percorso, cosa è compreso, a chi è rivolto." data-testid="race-info-descrizione" /></Field>
+        <Field label="Descrizione" className="sm:col-span-2"><RichEditor value={race.descrizione || ""} onChange={(h) => patch("descrizione", h)} rows={4} testid="race-info-descrizione" /></Field>
       </div>
       <h3 className="mb-3 mt-6 text-sm font-bold uppercase tracking-wide text-slate-500">Contatti dell'organizzatore</h3>
       <div className="grid gap-4 sm:grid-cols-3">

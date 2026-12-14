@@ -1,3 +1,4 @@
+import { RichEditor } from "@/components/cms/rich";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ChevronDown, Upload, Trash2, Download, Plus, AlertTriangle, Map as MapIcon } from "lucide-react";
@@ -71,7 +72,7 @@ export function CourseDetails({ race, p, idx, set, ctx }) {
       {open && <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <Field label="Tipologia"><select className={inputCls} value={p.tipologia || ""} onChange={(e) => set(idx, "tipologia", e.target.value || null)} data-testid={`race-course-tipologia-${idx}`}><option value="">—</option>{[...new Set([...TIPI, p.tipologia].filter(Boolean))].map((t) => <option key={t}>{t}</option>)}</select></Field>
         <Field label="Partenza (data e ora)"><input type="datetime-local" className={inputCls} value={p.partenza || ""} onChange={(e) => set(idx, "partenza", e.target.value || null)} data-testid={`race-course-partenza-${idx}`} /></Field>
-        <Field label="Descrizione" className="sm:col-span-2"><textarea rows={3} className={`${inputCls} h-auto py-2.5`} value={p.descrizione || ""} onChange={(e) => set(idx, "descrizione", e.target.value || null)} data-testid={`race-course-descrizione-${idx}`} /></Field>
+        <Field label="Descrizione" className="sm:col-span-2"><RichEditor value={p.descrizione || ""} onChange={(h) => set(idx, "descrizione", h || null)} rows={3} compact testid={`race-course-descrizione-${idx}`} /></Field>
         {F("luogo_partenza", "Luogo di partenza")}{F("luogo_arrivo", "Luogo di arrivo")}{F("tempo_max", "Tempo massimo", { placeholder: "Ad esempio: 3 ore" })}{F("terreno", "Tipo di terreno", { placeholder: "Asfalto, sterrato…" })}
         {F("dislivello_m", "Dislivello positivo (m)", { type: "number", min: 0 })}{F("dislivello_neg_m", "Dislivello negativo (m)", { type: "number", min: 0 })}{F("alt_min_m", "Altitudine minima (m)", { type: "number" })}{F("alt_max_m", "Altitudine massima (m)", { type: "number" })}
         <Field label="Immagine del percorso"><ImageUpload value={p.immagine_url || ""} onChange={(u) => set(idx, "immagine_url", u || null)} testid={`race-course-image-${idx}`} noun="immagine" /></Field>

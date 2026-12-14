@@ -74,12 +74,15 @@ def _parse_json(text: str) -> dict:
     return json.loads(t)
 
 
-async def _run(system: str, prompt: str) -> str:
+async def _run(system: str, prompt: str, org_id: str = None) -> str:
+    import event_ai
+    if event_ai.ASK:  # motore condiviso: modello configurato dal Super Admin e consumo registrato (canale «interno»)
+        return await event_ai.ASK("interno", system, prompt, org_id)
     chat = LlmChat(api_key=LLM_KEY, session_id=uuid.uuid4().hex, system_message=system).with_model(PROVIDER, MODEL)
     return await chat.send_message(UserMessage(text=prompt))
 
 
-async def answer_question(question: str, kb_context: str, page_context: str = None, history=None, role: str = "admin", org_data: str = None) -> dict:
+async def answer_question(question: str, kb_context: str, page_context: str = None, history=None, role: str = "admin", org_data: str = None, org_id: str = None) -> dict:
     """Return {answer, answered, category, confidence, is_feature_request, feature_request_summary}."""
     role_labels = {"admin": "Organizzatore/Amministratore", "staff": "Staff", "volontario": "Volontario"}
     role_label = role_labels.get(role, "Organizzatore/Amministratore")
@@ -118,7 +121,7 @@ async def answer_question(question: str, kb_context: str, page_context: str = No
         + '"feature_request_summary": "sintesi breve della funzionalità richiesta oppure null"}'
     )
     try:
-        raw = await _run(SYSTEM_DATA if org_data else SYSTEM, prompt)
+        raw = await _run(SYSTEM_DATA if org_data else SYSTEM, prompt, org_id)
         data = _parse_json(raw)
         cat = data.get("category")
         if cat not in CATEGORIES:

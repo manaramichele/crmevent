@@ -22,6 +22,12 @@ def _now() -> str:
     return datetime.now(ROME).strftime("%Y-%m-%dT%H:%M")
 
 
+def plain(s) -> str:
+    """Testo senza formattazione (anteprime, descrizioni, assistente)."""
+    import html
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", str(s or "")))).strip()
+
+
 def slugify(s: str) -> str:
     import unicodedata
     s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
@@ -114,7 +120,7 @@ def build(db, ctx: dict):
             await db.site_news_sync.update_one({"org_id": org_id}, {"$set": {"org_id": org_id, "at": _iso(), "recuperate": len(seen), "v": 2}}, upsert=True)
         synced.add(org_id)
 
-    async def _visible(org_id: str, extra: dict, limit: int = 30) -> list:
+    async def _visible(org_id: str, extra: dict, limit: int = 500) -> list:
         await sync(org_id)
         f = {"org_id": org_id, "eliminata": {"$ne": True}, "stato": {"$in": ["pubblicata", "programmata"]}, "data": {"$lte": _now()}, **extra}
         rows = await db.site_news.find(f, PUB).sort("data", -1).to_list(limit)
@@ -122,11 +128,11 @@ def build(db, ctx: dict):
 
     async def web_list(org_id: str, race_id: Optional[str]) -> list:
         """News per un sito Event Web: sito dell'evento → news di quell'evento; sito dell'organizzazione → news generali e news degli eventi mostrate nella homepage dell'organizzazione."""
-        scope = {"race_id": race_id} if race_id else {"$or": [{"race_id": None}, {"web_dove": "home_org"}]}
-        return [{**n, "immagine_url": n.get("cover_url") or "", "testo": n.get("sottotitolo") or n.get("contenuto") or "", "data": n["data"][:10], "ora": n["data"][11:]} for n in await _visible(org_id, {"web": True, **scope})]
+        scope = {"race_id": {"$in": [race_id, None]}} if race_id else {"$or": [{"race_id": None}, {"web_dove": "home_org"}]}  # sito evento: news dell'evento e news generali dell'organizzazione
+        return [{**n, "immagine_url": n.get("cover_url") or "", "testo": n.get("sottotitolo") or plain(n.get("contenuto")), "data": n["data"][:10], "ora": n["data"][11:]} for n in await _visible(org_id, {"web": True, **scope})]
 
     async def race_list(org_id: str, race_id: str, dove: str) -> list:
-        return await _visible(org_id, {"race": True, "race_dove": dove, "$or": [{"race_id": race_id}, {"race_id": None}]}, 6)
+        return await _visible(org_id, {"race": True, "race_dove": dove, "$or": [{"race_id": race_id}, {"race_id": None}]}, 30)
 
     async def _races(org_id: str) -> list:
         out = []

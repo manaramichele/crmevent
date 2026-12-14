@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import io
 import re
+import site_news
 import unicodedata
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -260,7 +261,7 @@ def build(db, ctx: dict):
             ls = o.get("sito") or {}; nome = ls.get("nome_pubblico") or o.get("nome") or "Organizzazione"
             home = [blk("hero", fonte="crm", titolo=ls.get("titolo_hero") or "", sottotitolo=ls.get("claim") or "", immagine_url=ls.get("cover_url") or "", btn="Scopri gli eventi", btn_tipo="ancora", btn_ancora="eventi"),
                     blk("eventi", titolo="I nostri eventi", fonte="crm"), *([blk("testo", titolo="Chi siamo", testo=ls["chi_siamo"])] if ls.get("chi_siamo") else []),
-                    *([blk("news", titolo="News", fonte="manuale", voci=ls["news"])] if ls.get("news") else []), *([blk("galleria", titolo="Gallery", immagini=ls["galleria"])] if ls.get("galleria") else []),
+                    *([blk("news", titolo="News", fonte="sito")] if ls.get("news") else []), *([blk("galleria", titolo="Gallery", immagini=ls["galleria"])] if ls.get("galleria") else []),
                     blk("sponsor", titolo="Sponsor & Partner", fonte="crm"), blk("form_contatti", titolo="Contatti", tipo="informazioni")]
             tema = {k: v for k, v in (("primario", ls.get("colore")), ("secondario", ls.get("colore2"))) if v}
         s = {"id": _id(), "org_id": user["org_id"], "race_id": race_id, "nome": nome, "attivo": False, "news": [], "impostazioni": {}, "created_at": _iso(), "updated_at": _iso(), "migrato_da_sito_precedente": True,
@@ -312,7 +313,7 @@ def build(db, ctx: dict):
         ls = (x or {}).get("sito") or {}; old = ls.get("bozza") or ls.get("pubblicato") or {}
         base = f"/{(o.get('sito') or {}).get('slug')}" + (f"/{x.get('site_slug') or x['slug']}" if x else "")
         tok = ((x or {}).get("sito") or {}).get("preview_token") if x else (o.get("sito") or {}).get("preview_token")
-        return {**s, "pages": await pages_of(sid), "base": base, "preview_token": tok, "legacy": clean(legacy_blocks(old.get("sezioni"), (x or {}).get("descrizione") or ""), "blocchi") if x else [], "nuove_richieste": await db.web_requests.count_documents({"site_id": sid, "stato": "nuova"})}
+        return {**s, "footer_social": await footer_social(s, s.get("bozza") or {}, True), "pages": await pages_of(sid), "base": base, "preview_token": tok, "legacy": clean(legacy_blocks(old.get("sezioni"), (x or {}).get("descrizione") or ""), "blocchi") if x else [], "nuove_richieste": await db.web_requests.count_documents({"site_id": sid, "stato": "nuova"})}
 
     @r.put("/web/cms/sites/{sid}")
     async def site_put(sid: str, body: SiteUpd, user: dict = Depends(editor)):
@@ -608,15 +609,36 @@ def build(db, ctx: dict):
                 pass
         return {"ok": True, "messaggio": cfg.get("conferma") or "Grazie! Abbiamo ricevuto la tua richiesta."}
 
+    SOCIAL = ("facebook", "instagram", "linkedin", "youtube", "tiktok", "x", "strava", "whatsapp")
+
+    async def footer_social(s: dict, cfg: dict, preview: bool) -> list:
+        """Social mostrati nel footer: quelli del sito oppure, per un evento che lo sceglie, quelli del sito dell'organizzatore."""
+        f = (cfg or {}).get("footer") or {}
+        if s.get("race_id") and f.get("social_org"):
+            o = await db.web_sites.find_one({"org_id": s["org_id"], "race_id": None}, {"_id": 0, "bozza.footer": 1, "pubblicato.footer": 1}) or {}
+            f = ((o.get("bozza") if preview else (o.get("pubblicato") or o.get("bozza"))) or {}).get("footer") or {}
+        out, seen = [], set()
+        for x in f.get("social") or []:
+            if isinstance(x, dict) and x.get("rete") in SOCIAL and x["rete"] not in seen and x.get("attivo", True) and re.match(r"^https://[^\s\"'<>]+$", x.get("url") or ""):
+                seen.add(x["rete"]); out.append({"rete": x["rete"], "url": x["url"], "attivo": True})
+        return out
+
     # ---------------- sito pubblico ----------------
     def href(base: str, p: dict) -> str:
         return base if p.get("home") else f"{base}/{p['slug']}"
 
-    async def render(s: dict, legacy: dict, base: str, slug: str, preview: bool) -> dict:
+    async def render(s: dict, legacy: dict, base: str, slug: str, preview: bool, art: Optional[str] = None) -> dict:
         cfg = s["bozza"] if preview else s["pubblicato"]
         pages = [p for p in await db.web_pages.find({"site_id": s["id"], "eliminata": {"$ne": True}}, {"_id": 0}).sort("ordine", 1).to_list(300) if preview or (p["stato"] == "pubblicata" and p.get("pub"))]
         pages = [await fix_anchors(x) for x in pages]
         p = next((p for p in pages if (p.get("home") and not slug) or (slug and p["slug"] == slug)), None)
+        all_news = await news["web_list"](s["org_id"], s.get("race_id"))
+        if not p and slug == "news":  # pagina News automatica, se il sito non ne ha una propria
+            vb = [{"id": "news-auto", "tipo": "news", "dati": {"titolo": "News", "fonte": "sito"}, "stile": {"ancora": "news"}}]
+            p = {"id": "news-auto", "titolo": "News", "slug": "news", "home": False, "blocchi": vb, "pub": {"titolo": "News", "blocchi": vb}, "seo": {}}
+        articolo = next((n for n in all_news if n["slug"] == art), None) if art else None
+        if art and (not articolo or slug != "news"):
+            raise HTTPException(status_code=404, detail="Notizia non trovata")
         if not p:
             h = await db.web_redirects.find_one({"site_id": s["id"], "old": slug}, {"_id": 0}) if slug else None
             tgt = next((x for x in pages if h and x["id"] == h["page_id"]), None)
@@ -644,19 +666,21 @@ def build(db, ctx: dict):
             return {"etichetta": m.get("etichetta") or (pg or {}).get("titolo") or "", "url": u, "nuova_scheda": bool(m.get("nuova_scheda")) or (t == "iscrizioni" and bool(ext)), "evidenza": bool(m.get("evidenza")), "figli": kids, "attiva": bool(pg and pg["id"] == p["id"]), "ancora": anc if pg and pg["id"] == p["id"] else None}
         src = p if preview else {**p, **p["pub"]}; seo = src.get("seo") or {}; canon = (legacy.get("canonical") or "").rstrip("/") + (f"/{p['slug']}" if not p.get("home") else "")
         crumbs = [{"nome": (legacy.get("org") or {}).get("nome_pubblico"), "url": f"/{(legacy.get('org') or {}).get('slug')}"}, *([{"nome": s["nome"], "url": base}] if s.get("race_id") else []), *([{"nome": src["titolo"], "url": href(base, p)}] if not p.get("home") else [])]
-        return {"cms": {"site_id": s["id"], "scope": "evento" if s.get("race_id") else "org", "nome": s["nome"], "base": base, "template": cfg.get("template") or "sport_modern", "tema": cfg.get("tema") or {}, "footer": cfg.get("footer") or {},
-                        "menu": [k for k in (item(m) for m in cfg.get("menu") or []) if k], "iscrizioni_url": enroll, "iscrizioni_esterne": bool(ext), "news": await news["web_list"](s["org_id"], s.get("race_id")),
+        return {"cms": {"site_id": s["id"], "scope": "evento" if s.get("race_id") else "org", "nome": s["nome"], "base": base, "template": cfg.get("template") or "sport_modern", "tema": cfg.get("tema") or {}, "footer": {**(cfg.get("footer") or {}), "social": await footer_social(s, cfg, preview)},
+                        "menu": [k for k in (item(m) for m in cfg.get("menu") or []) if k], "iscrizioni_url": enroll, "iscrizioni_esterne": bool(ext), "news": all_news, "articolo": articolo, "news_url": f"{base}/news",
                         "pagina": {"id": p["id"], "titolo": src["titolo"], "home": bool(p.get("home")), "slug": p["slug"], "blocchi": [b for b in src.get("blocchi") or [] if not (b.get("stile") or {}).get("nascosto")]},
-                        "seo": {"titolo": seo.get("titolo") or (s["nome"] if p.get("home") else f"{src['titolo']} – {s['nome']}"), "descrizione": seo.get("descrizione") or (legacy.get("seo") or {}).get("descrizione") or "", "immagine_url": seo.get("immagine_url") or (legacy.get("seo") or {}).get("immagine_url") or "",
-                                "canonical": canon, "noindex": bool(legacy.get("noindex") or seo.get("noindex") or preview), "breadcrumb": crumbs, "lingua": (s.get("impostazioni") or {}).get("lingua") or "it"},
+                        "seo": {"titolo": ((articolo.get("seo") or {}).get("titolo") or f"{articolo['titolo']} – {s['nome']}") if articolo else seo.get("titolo") or (s["nome"] if p.get("home") else f"{src['titolo']} – {s['nome']}"),
+                                "descrizione": ((articolo.get("seo") or {}).get("descrizione") or articolo.get("sottotitolo") or re.sub(r"[*#\[\]]", "", site_news.plain(articolo.get("contenuto")))[:160]) if articolo else seo.get("descrizione") or (legacy.get("seo") or {}).get("descrizione") or "",
+                                "immagine_url": (articolo or {}).get("cover_url") or seo.get("immagine_url") or (legacy.get("seo") or {}).get("immagine_url") or "",
+                                "canonical": canon + (f"/{art}" if articolo else ""), "noindex": bool(legacy.get("noindex") or seo.get("noindex") or preview), "breadcrumb": crumbs, "lingua": (s.get("impostazioni") or {}).get("lingua") or "it"},
                         "tracciamento": {k: (s.get("impostazioni") or {}).get(k) for k in ("ga_id", "gtm_id")}}, "dati": legacy}
 
-    async def resolve(org_slug: str, a: Optional[str], b: Optional[str], anteprima: Optional[str]) -> dict:
+    async def resolve(org_slug: str, a: Optional[str], b: Optional[str], anteprima: Optional[str], c: Optional[str] = None) -> dict:
         if a and a != "iscrizioni":
             try:
                 leg = await public_event(org_slug, a, anteprima)
             except HTTPException as e:
-                if e.status_code != 404 or b:
+                if e.status_code != 404 or (b and a != "news") or c:
                     raise
                 leg = None
             if leg is not None:
@@ -665,16 +689,18 @@ def build(db, ctx: dict):
                 s = await db.web_sites.find_one({"race_id": leg.get("race_id"), "org_id": {"$exists": True}}, {"_id": 0}) if leg.get("race_id") else None
                 pv = bool(leg.get("anteprima"))
                 if s and (pv or (s.get("attivo") and s.get("pubblicato"))):
-                    return await render(s, leg, f"/{leg['org']['slug']}/{leg['slug']}", b or "", pv)
+                    return await render(s, leg, f"/{leg['org']['slug']}/{leg['slug']}", b or "", pv, c)
+                if c:
+                    raise HTTPException(status_code=404, detail="Pagina non trovata")
                 return {"cms": None}
         leg = await public_org(org_slug, anteprima)
         if leg.get("redirect"):
-            return {"redirect": leg["redirect"] + (f"/{a}" if a else "")}
+            return {"redirect": leg["redirect"] + (f"/{a}" if a else "") + (f"/{b}" if b else "")}
         o = await db.organizations.find_one({"sito.slug": leg["org"]["slug"]}, {"_id": 0, "id": 1})
         s = await db.web_sites.find_one({"org_id": o["id"], "race_id": None}, {"_id": 0}) if o else None
         pv = bool(leg.get("anteprima"))
         if s and (pv or (s.get("attivo") and s.get("pubblicato") and leg.get("home_attiva"))):
-            return await render(s, leg, f"/{leg['org']['slug']}", a or "", pv)
+            return await render(s, leg, f"/{leg['org']['slug']}", a or "", pv, b)
         if a:
             raise HTTPException(status_code=404, detail="Pagina non trovata")
         return {"cms": None}
@@ -691,6 +717,10 @@ def build(db, ctx: dict):
     async def pub3(org_slug: str, a: str, b: str, anteprima: Optional[str] = None):
         return await resolve(org_slug, a, b, anteprima)
 
+    @r.get("/public/cms/{org_slug}/{a}/{b}/{c}")
+    async def pub4(org_slug: str, a: str, b: str, c: str, anteprima: Optional[str] = None):
+        return await resolve(org_slug, a, b, anteprima, c)
+
     @r.get("/public/cms-sitemap.xml")
     async def sitemap():
         urls = []
@@ -704,6 +734,9 @@ def build(db, ctx: dict):
             base = f"{ctx['app_url']}/{o['sito']['slug']}" + (f"/{x.get('site_slug') or x['slug']}" if x else "")
             async for p in db.web_pages.find({"site_id": s["id"], "stato": "pubblicata", "eliminata": {"$ne": True}, "seo.noindex": {"$ne": True}}, {"_id": 0, "slug": 1, "home": 1, "updated_at": 1}):
                 urls.append(f"<url><loc>{href(base, p)}</loc><lastmod>{(p.get('updated_at') or '')[:10]}</lastmod></url>")
+            for n in await news["web_list"](s["org_id"], s.get("race_id")):
+                if n.get("race_id") == s.get("race_id"):  # ogni notizia una sola volta, nel sito a cui appartiene
+                    urls.append(f"<url><loc>{base}/news/{n['slug']}</loc><lastmod>{n['data'][:10]}</lastmod></url>")
         return Response(content='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + "".join(urls) + "</urlset>", media_type="application/xml")
 
     return {"router": r, "ensure_indexes": ensure_indexes, "ensure_site": ensure_site, "new_page": new_page}

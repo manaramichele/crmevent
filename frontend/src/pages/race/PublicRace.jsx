@@ -1,3 +1,5 @@
+import { Rich } from "@/components/cms/rich";
+import { AiChat } from "@/components/ai/AiChat";
 import { NewsStrip } from "@/components/race/NewsStrip";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
@@ -175,14 +177,14 @@ export default function PublicRace({ host, rid, preview, sitePath }) {
       </header>
       <main className="mx-auto max-w-3xl px-4 py-6">
         {!data.aperte ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center" data-testid="public-closed"><Clock className="mx-auto h-8 w-8 text-slate-400" /><p className="mt-3 font-display text-xl font-bold">{data.motivo}</p>{data.descrizione && <p className="mt-3 whitespace-pre-line text-sm text-slate-600">{data.descrizione}</p>}</div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center" data-testid="public-closed"><Clock className="mx-auto h-8 w-8 text-slate-400" /><p className="mt-3 font-display text-xl font-bold">{data.motivo}</p>{data.descrizione && <Rich as="p" text={data.descrizione} className="mt-3 text-sm text-slate-600" />}</div>
         ) : (<>
           <ol className="mb-6 flex items-center gap-2" aria-label="Avanzamento" data-testid="public-steps">{STEPS.map((s, i) => (
             <li key={s} className="flex flex-1 items-center gap-2"><span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-bold ${i <= step ? "text-[var(--acc-ink)]" : "bg-slate-200 text-slate-500"}`} style={i <= step ? { background: "var(--acc)" } : undefined} aria-current={i === step ? "step" : undefined}>{i < step ? <Check className="h-4 w-4" /> : i + 1}</span>
               <span className={`text-sm font-semibold ${i === step ? "text-slate-900" : "text-slate-400"} ${i !== step ? "hidden sm:inline" : ""}`}>{s}</span>{i < LAST && <span className="h-px flex-1 bg-slate-200" />}</li>))}</ol>
 
           {step === 0 && <div className="space-y-6" data-testid="public-step-scegli">
-            {data.descrizione && <p className="whitespace-pre-line text-[15px] leading-relaxed text-slate-600" data-testid="public-descrizione">{data.descrizione}</p>}
+            {data.descrizione && <Rich as="p" text={data.descrizione} className="text-[15px] leading-relaxed text-slate-600" data-testid="public-descrizione" />}
             {data.disponibilita.percento != null && data.disponibilita.percento >= 80 && <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900" data-testid="public-low">Ultimi {data.disponibilita.disponibili} posti disponibili</p>}
             {data.percorsi.map((p) => (
               <section key={p.id} data-testid={`public-course-${p.id}`}>
@@ -274,6 +276,7 @@ export default function PublicRace({ host, rid, preview, sitePath }) {
           </div>
         </>)}
         <NewsStrip race={data.race_id} dove="iscrizioni" className="mt-8" />
+        {!preview && data.links?.path_evento && <AiChat org={data.links.path_evento.split("/")[1]} evento={data.links.path_evento.split("/")[2]} bottom={96} color={data.colore || "#0f172a"} />}
         {(data.organizzatore?.nome || data.organizzatore?.email) && <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600" data-testid="public-organizer"><p className="font-semibold text-slate-900">Organizzato da {data.organizzatore.nome}</p><p className="mt-1 flex flex-wrap gap-x-4 gap-y-1">{data.organizzatore.email && <a href={`mailto:${data.organizzatore.email}`} className="inline-flex items-center gap-1.5 hover:underline"><Mail className="h-3.5 w-3.5" />{data.organizzatore.email}</a>}{data.organizzatore.telefono && <a href={`tel:${data.organizzatore.telefono}`} className="inline-flex items-center gap-1.5 hover:underline"><Phone className="h-3.5 w-3.5" />{data.organizzatore.telefono}</a>}</p></div>}
       </main>
     </Frame>

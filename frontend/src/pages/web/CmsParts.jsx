@@ -1,4 +1,5 @@
 // Event Web — gestione CMS: siti, pagine, menu, grafica, libreria, news, richieste e editor visuale a tre colonne.
+import { RichEditor } from "@/components/cms/rich";
 import { createElement, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -20,7 +21,7 @@ export const sel = `${inputCls} !h-10`;
 export function Fields({ defs, v, set, sections }) {
   const [pk, setPk] = useState(null);
   const one = ([k, l, t, o]) => { const val = v[k];
-    if (t === "a") return <textarea rows={4} className={`${inputCls} !h-auto py-2`} value={val || ""} onChange={(e) => set(k, e.target.value)} />;
+    if (t === "a") return <RichEditor value={val || ""} onChange={(h) => set(k, h)} rows={4} compact testid={`cms-rich-${k}`} />;
     if (t === "sez") { const list = sections || [], cur = val || list.find((b) => b.id === anchorOf(list.map((b) => ({ id: b.id, tipo: b.tipo, dati: { titolo: b.titolo }, stile: { ancora: b.id } })), "", v.btn_ancora))?.id || "";
       return <select className={sel} value={cur} onChange={(e) => set(k, e.target.value)} data-testid="cms-field-section"><option value="">Scegli la sezione…</option>{list.map((b) => <option key={b.id} value={b.id}>{b.nome}</option>)}</select>; }
     if (t === "bool") return <input type="checkbox" className="h-4 w-4" checked={!!val} onChange={(e) => set(k, e.target.checked)} />;
