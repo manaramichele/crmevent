@@ -11,6 +11,8 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from site_news import plain
+
 ASK = None  # impostato da build(): usato anche da support_service (assistente interno)
 DEFAULTS = {"interno": {"provider": os.environ.get("SUPPORT_AI_PROVIDER", "openai"), "model": os.environ.get("SUPPORT_AI_MODEL", "gpt-5.4-mini")},
             "pubblico": {"provider": "openai", "model": "gpt-5.4-mini"}, "tetto_mensile": 300, "tetto_demo": 50, "prezzo_in": 0.0, "prezzo_out": 0.0, "pubblico_attivo": True}
@@ -43,7 +45,7 @@ def flatten(v, out: list, path: str = "", depth: int = 0) -> None:
         for x in v[:60]:
             flatten(x, out, path, depth + 1)
     elif isinstance(v, (str, int, float, bool)):
-        s = str(v).strip()
+        s = plain(v) if isinstance(v, str) and "<" in v else str(v).strip()
         if s and not s.startswith(("http", "/api/")):
             out.append(f"{path}: {s[:1200]}")
 
@@ -148,7 +150,7 @@ def build(db, ctx: dict):
                 bl = [b.get("dati") for b in (p.get("pub") or {}).get("blocchi") or [] if not (b.get("stile") or {}).get("nascosto") and not str(b.get("tipo", "")).startswith("form")]
                 flatten(bl, out, f"pagina «{p.get('titolo')}»")
         for n in (await news["web_list"](o["id"], rid))[:15]:
-            out.append(f"news {n['data']}: {n['titolo']}. {(n.get('sottotitolo') or n.get('contenuto') or '')[:500]}")
+            out.append(f"news {n['data']}: {n['titolo']}. {(n.get('sottotitolo') or plain(n.get('contenuto')))[:500]}")
         seen, lines = set(), []
         for x in out:
             if x not in seen:

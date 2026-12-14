@@ -1,29 +1,65 @@
-// Testo formattato delle news: sintassi semplice (grassetto, corsivo, titoli, elenchi, collegamenti) resa come elementi sicuri, mai come HTML.
-import { useRef, useState } from "react";
-import { Bold, Italic, Heading2, List, Link2, Eye, Pencil } from "lucide-react";
+// Testo formattato: editor visuale (grassetto, corsivo, sottolineato, elenchi, titoli, collegamenti, allineamento) e resa sicura.
+// Il contenuto salvato passa sempre da un filtro che lascia solo i tag di formattazione ammessi: nessuno script, stile o attributo arbitrario.
+import { useEffect, useRef, useState } from "react";
+import { Bold, Italic, Underline, Heading2, Heading3, List, ListOrdered, Link2, AlignLeft, AlignCenter, AlignRight, RemoveFormatting, Pilcrow } from "lucide-react";
 
-const inline = (s, kp) => { const out = [], re = /\*\*(.+?)\*\*|\*(.+?)\*|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g; let last = 0, m, i = 0;
-  while ((m = re.exec(s))) { if (m.index > last) out.push(s.slice(last, m.index)); const k = `${kp}-${i++}`;
-    out.push(m[1] ? <strong key={k}>{m[1]}</strong> : m[2] ? <em key={k}>{m[2]}</em> : <a key={k} href={m[4]} target="_blank" rel="noreferrer" className="font-semibold underline">{m[3]}</a>); last = re.lastIndex; }
-  if (last < s.length) out.push(s.slice(last)); return out; };
+const TAGS = { P: "p", DIV: "p", BR: "br", B: "strong", STRONG: "strong", I: "em", EM: "em", U: "u", UL: "ul", OL: "ol", LI: "li", H1: "h2", H2: "h2", H3: "h3", H4: "h3", A: "a" };
+const DROP = new Set(["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "NOSCRIPT", "TEMPLATE", "SVG", "MATH", "FORM", "INPUT", "BUTTON", "TEXTAREA", "SELECT", "LINK", "META", "HEAD", "TITLE"]);
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const HTML_RX = /<\/?(p|br|strong|b|em|i|u|ul|ol|li|h2|h3|a|div)\b[^>]*>/i;
+export const isHtml = (s) => typeof s === "string" && HTML_RX.test(s);
 
-export function RichText({ text, className = "" }) {
-  const blocks = []; let par = [], list = [];
-  const flush = () => { if (par.length) { blocks.push(["p", par.join("\n")]); par = []; } if (list.length) { blocks.push(["ul", list]); list = []; } };
-  String(text || "").split("\n").forEach((l) => { const t = l.trim();
-    if (!t) flush(); else if (/^#{1,3}\s/.test(t)) { flush(); blocks.push(["h", t.replace(/^#{1,3}\s/, "")]); } else if (/^[-•]\s/.test(t)) { if (par.length) flush(); list.push(t.slice(2)); } else { if (list.length) flush(); par.push(t); } });
-  flush();
-  return <div className={`space-y-4 leading-relaxed ${className}`} data-testid="rich-text">{blocks.map(([k, v], i) => k === "h" ? <h3 key={i} className="pt-2 text-xl font-bold">{inline(v, i)}</h3> : k === "ul" ? <ul key={i} className="list-disc space-y-1 pl-6">{v.map((x, j) => <li key={j}>{inline(x, `${i}-${j}`)}</li>)}</ul> : <p key={i} className="whitespace-pre-line">{inline(v, i)}</p>)}</div>;
+function walk(node) {
+  let out = "";
+  node.childNodes.forEach((n) => {
+    if (n.nodeType === 3) { out += esc(n.nodeValue); return; }
+    if (n.nodeType !== 1 || DROP.has(n.tagName.toUpperCase())) return;
+    const tag = TAGS[n.tagName.toUpperCase()], inner = walk(n);
+    if (!tag) { out += inner; return; }
+    if (tag === "br") { out += "<br>"; return; }
+    if (tag === "p" && /<(ul|ol|h2|h3|p)\b/.test(inner)) { out += inner; return; }  // niente blocchi dentro un paragrafo
+    let attr = "";
+    if (tag === "a") { const h = (n.getAttribute("href") || "").trim(); if (!/^(https?:\/\/|mailto:|tel:|\/(?!\/)|#)/i.test(h)) { out += inner; return; } attr = ` href="${esc(h)}"${/^https?:/i.test(h) ? ' target="_blank" rel="noopener noreferrer"' : ""}`; }
+    if (["p", "h2", "h3", "li"].includes(tag)) { const al = (n.style?.textAlign || n.getAttribute("align") || "").toLowerCase(); if (["center", "right", "justify"].includes(al)) attr += ` style="text-align:${al}"`; }
+    out += `<${tag}${attr}>${inner}</${tag}>`;
+  });
+  return out;
 }
+export const sanitize = (html) => { try { return walk(new DOMParser().parseFromString(`<body>${html || ""}</body>`, "text/html").body); } catch { return esc(String(html || "")); } };
+// testo semplice per anteprime, descrizioni e ricerche
+export const plain = (s) => { const t = String(s || ""); if (!isHtml(t)) return t; try { return (new DOMParser().parseFromString(t.replace(/<\/(p|li|h2|h3)>|<br\s*\/?>/gi, "$& "), "text/html").body.textContent || "").replace(/\s+/g, " ").trim(); } catch { return t.replace(/<[^>]+>/g, " "); } };
 
-export function RichEditor({ value, onChange, testid = "rich-editor" }) {
-  const ta = useRef(), [pv, setPv] = useState(false);
-  const wrap = (a, b = a, ph = "testo") => { const el = ta.current, s = el.selectionStart, e = el.selectionEnd, sel = value.slice(s, e) || ph; onChange(value.slice(0, s) + a + sel + b + value.slice(e)); setTimeout(() => { el.focus(); el.setSelectionRange(s + a.length, s + a.length + sel.length); }, 0); };
-  const line = (p) => { const el = ta.current, s = value.lastIndexOf("\n", el.selectionStart - 1) + 1; onChange(value.slice(0, s) + p + value.slice(s)); setTimeout(() => el.focus(), 0); };
-  const link = () => { const u = window.prompt("Indirizzo del collegamento (https://…)"); if (u && /^https?:\/\//.test(u)) wrap("[", `](${u})`, "testo del collegamento"); };
-  const B = ({ icon: Ic, label, onClick }) => <button type="button" title={label} aria-label={label} onClick={onClick} disabled={pv} className="grid h-8 w-8 place-items-center rounded-md text-slate-600 hover:bg-slate-200 disabled:opacity-40"><Ic className="h-4 w-4" /></button>;
-  return <div className="overflow-hidden rounded-lg border border-slate-300 bg-white" data-testid={testid}>
-    <div className="flex items-center gap-0.5 border-b border-slate-200 bg-slate-50 px-2 py-1"><B icon={Bold} label="Grassetto" onClick={() => wrap("**")} /><B icon={Italic} label="Corsivo" onClick={() => wrap("*")} /><B icon={Heading2} label="Titolo di paragrafo" onClick={() => line("## ")} /><B icon={List} label="Elenco puntato" onClick={() => line("- ")} /><B icon={Link2} label="Collegamento" onClick={link} />
-      <button type="button" onClick={() => setPv(!pv)} className="ml-auto inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-200" data-testid={`${testid}-preview`}>{pv ? <Pencil className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}{pv ? "Modifica" : "Anteprima"}</button></div>
-    {pv ? <div className="min-h-[14rem] p-4 text-[15px] text-slate-800"><RichText text={value} /></div> : <textarea ref={ta} rows={10} className="block w-full resize-y p-3 text-[15px] text-slate-900 outline-none" value={value} onChange={(e) => onChange(e.target.value)} placeholder="Scrivi il testo della notizia…" data-testid={`${testid}-input`} />}</div>;
+// testi inseriti prima dell'editor visuale: righe e paragrafi restano identici; con md anche la vecchia sintassi delle news (**grassetto**, - elenco, ## titolo, [testo](link))
+const mdInline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/\*(.+?)\*/g, "<em>$1</em>").replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2">$1</a>');
+export const toHtml = (text, md) => { const t = String(text || ""); if (!t.trim()) return ""; if (isHtml(t)) return sanitize(t);
+  const out = []; let par = [], list = []; const fl = () => { if (par.length) { out.push(`<p>${par.join("<br>")}</p>`); par = []; } if (list.length) { out.push(`<ul>${list.map((x) => `<li>${x}</li>`).join("")}</ul>`); list = []; } };
+  t.split("\n").forEach((l) => { const s = l.trim(); if (!s) fl(); else if (md && /^#{1,3}\s/.test(s)) { fl(); out.push(`<h3>${mdInline(s.replace(/^#{1,3}\s/, ""))}</h3>`); } else if (md && /^[-•]\s/.test(s)) { if (par.length) fl(); list.push(mdInline(s.slice(2))); } else { if (list.length) fl(); par.push(md ? mdInline(s) : esc(l)); } });
+  fl(); return out.join(""); };
+
+// Resa: i testi formattati diventano elementi sicuri; quelli semplici restano com'erano (stesso elemento, stesse righe)
+export function Rich({ text, as: Tag = "div", className = "", md = false, ...p }) {
+  if (!text) return null;
+  if (isHtml(text) || md) return <div className={`rt ${className.replace(/whitespace-pre-line/g, "")}`} dangerouslySetInnerHTML={{ __html: md && !isHtml(text) ? sanitize(toHtml(text, true)) : sanitize(text) }} {...p} />;
+  return <Tag className={`whitespace-pre-line ${className}`} {...p}>{text}</Tag>;
+}
+export const RichText = ({ text, className = "" }) => <Rich text={text} md className={`leading-relaxed ${className}`} data-testid="rich-text" />;
+
+const TOOLS = [[Bold, "Grassetto", "bold", null, "B"], [Italic, "Corsivo", "italic", null, "I"], [Underline, "Sottolineato", "underline", null, "U"], null, [Heading2, "Titolo", "formatBlock", "h2"], [Heading3, "Sottotitolo", "formatBlock", "h3"], [Pilcrow, "Testo normale", "formatBlock", "p"], null,
+  [List, "Elenco puntato", "insertUnorderedList"], [ListOrdered, "Elenco numerato", "insertOrderedList"], null, [AlignLeft, "Allinea a sinistra", "justifyLeft"], [AlignCenter, "Allinea al centro", "justifyCenter"], [AlignRight, "Allinea a destra", "justifyRight"], null, [Link2, "Collegamento", "link"], [RemoveFormatting, "Rimuovi formattazione", "clear"]];
+
+export function RichEditor({ value, onChange, testid = "rich-editor", md = false, rows = 6, compact = false }) {
+  const el = useRef(), last = useRef(null), [, tick] = useState(0), mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  useEffect(() => { if (el.current && value !== last.current) { el.current.innerHTML = toHtml(value, md); last.current = value; } }, [value, md]);
+  const emit = () => { const h = el.current.textContent.trim() ? sanitize(el.current.innerHTML) : ""; last.current = h; onChange(h); tick((n) => n + 1); };
+  const run = (cmd, arg) => { el.current.focus();
+    if (cmd === "link") { const u = window.prompt("Indirizzo del collegamento (https://…, /pagina, mailto:…)", "https://"); if (!u) return; if (!/^(https?:\/\/|mailto:|tel:|\/)/i.test(u.trim())) return window.alert("Indirizzo non valido: deve iniziare con https://, /, mailto: o tel:"); document.execCommand("createLink", false, u.trim()); }
+    else if (cmd === "clear") { document.execCommand("removeFormat"); document.execCommand("unlink"); document.execCommand("formatBlock", false, "p"); document.execCommand("justifyLeft"); }
+    else document.execCommand(cmd, false, arg ? `<${arg}>` : null);
+    emit(); };
+  const on = (cmd, arg) => { try { return arg ? document.queryCommandValue("formatBlock").toLowerCase() === arg : document.queryCommandState(cmd); } catch { return false; } };
+  const paste = (e) => { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain")); };
+  return <div className="overflow-hidden rounded-lg border border-slate-300 bg-white focus-within:border-slate-500" data-testid={testid}>
+    <div className="flex flex-wrap items-center gap-0.5 border-b border-slate-200 bg-slate-50 px-1.5 py-1" role="toolbar" aria-label="Formattazione del testo">{TOOLS.map((t, i) => { if (!t) return <span key={i} className="mx-0.5 h-5 w-px bg-slate-300" />; const [Ic, label, cmd, arg, k] = t, act = document.activeElement === el.current && !["link", "clear"].includes(cmd) && on(cmd, arg);
+      return <button key={label} type="button" title={k ? `${label} (${mac ? "⌘" : "Ctrl+"}${k})` : label} aria-label={label} aria-pressed={act} onMouseDown={(e) => { e.preventDefault(); run(cmd, arg); }} className={`grid place-items-center rounded-md ${compact ? "h-7 w-7" : "h-8 w-8"} ${act ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-200"}`} data-testid={`${testid}-${cmd}${arg ? `-${arg}` : ""}`}><Ic className="h-4 w-4" /></button>; })}</div>
+    <div ref={el} contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true" aria-label="Testo" className="rt block w-full overflow-y-auto p-3 text-[15px] font-normal leading-relaxed text-slate-900 outline-none" style={{ minHeight: `${rows * 1.6}rem`, maxHeight: "28rem" }} onFocus={() => { try { document.execCommand("defaultParagraphSeparator", false, "p"); } catch { /* non supportato */ } }} onInput={emit} onPaste={paste} onKeyUp={() => tick((n) => n + 1)} onMouseUp={() => tick((n) => n + 1)} data-testid={`${testid}-input`} /></div>;
 }

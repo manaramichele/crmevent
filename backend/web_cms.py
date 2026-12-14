@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import io
 import re
+import site_news
 import unicodedata
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -655,7 +656,7 @@ def build(db, ctx: dict):
                         "menu": [k for k in (item(m) for m in cfg.get("menu") or []) if k], "iscrizioni_url": enroll, "iscrizioni_esterne": bool(ext), "news": all_news, "articolo": articolo, "news_url": f"{base}/news",
                         "pagina": {"id": p["id"], "titolo": src["titolo"], "home": bool(p.get("home")), "slug": p["slug"], "blocchi": [b for b in src.get("blocchi") or [] if not (b.get("stile") or {}).get("nascosto")]},
                         "seo": {"titolo": ((articolo.get("seo") or {}).get("titolo") or f"{articolo['titolo']} – {s['nome']}") if articolo else seo.get("titolo") or (s["nome"] if p.get("home") else f"{src['titolo']} – {s['nome']}"),
-                                "descrizione": ((articolo.get("seo") or {}).get("descrizione") or articolo.get("sottotitolo") or re.sub(r"[*#\[\]]", "", articolo.get("contenuto") or "")[:160]) if articolo else seo.get("descrizione") or (legacy.get("seo") or {}).get("descrizione") or "",
+                                "descrizione": ((articolo.get("seo") or {}).get("descrizione") or articolo.get("sottotitolo") or re.sub(r"[*#\[\]]", "", site_news.plain(articolo.get("contenuto")))[:160]) if articolo else seo.get("descrizione") or (legacy.get("seo") or {}).get("descrizione") or "",
                                 "immagine_url": (articolo or {}).get("cover_url") or seo.get("immagine_url") or (legacy.get("seo") or {}).get("immagine_url") or "",
                                 "canonical": canon + (f"/{art}" if articolo else ""), "noindex": bool(legacy.get("noindex") or seo.get("noindex") or preview), "breadcrumb": crumbs, "lingua": (s.get("impostazioni") or {}).get("lingua") or "it"},
                         "tracciamento": {k: (s.get("impostazioni") or {}).get(k) for k in ("ga_id", "gtm_id")}}, "dati": legacy}

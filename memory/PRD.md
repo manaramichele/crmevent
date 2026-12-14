@@ -1569,3 +1569,9 @@ DA FARE: interfaccia Super Admin per riallineamento/ripristino; distribuzione at
 - Super Admin: `/api/support/ai/{overview,config,orgs,usage,errors,public-conversations}`; `pages/SupportAi.jsx`; Supporto con 11 linguette. Accessi alle conversazioni registrati in audit.
 - Demo sviluppo: Event AI attivo. Test: `tests/event_ai.py` 24/24; test_iter4_support 13/13.
 - Mancano: pannello dell'organizzatore (benvenuto/risposte/domande senza risposta), widget sui siti con editor precedente, inoltro a «Richieste dal sito», token reali, testing agent.
+
+## Editor visuale dei testi (dicembre 2026, solo sviluppo)
+- `components/cms/rich.jsx`: `RichEditor` (contentEditable + barra: grassetto, corsivo, sottolineato, titolo, sottotitolo, elenchi, allineamento, collegamento, rimuovi formattazione; scorciatoie Ctrl/Cmd+B/I/U; incolla come testo), `sanitize` (solo p, br, strong, em, u, ul, ol, li, h2, h3, a con href verificato, text-align), `Rich` (resa: HTML filtrato; testi precedenti semplici invariati; news vecchie con sintassi ** - ## convertite al volo), `plain`.
+- Usato in: campi di testo lungo dei blocchi del Website builder, editor del sito precedente, descrizione evento e percorsi di Event Race, contenuto delle News. Stile `.rt` in `index.css`.
+- Backend: `site_news.plain` per anteprime, SEO articolo e contesto Event AI. Il filtro è applicato in resa (frontend); il backend non filtra l'HTML salvato.
+- Verificato a schermo: news creata con grassetto/elenco/titolo centrato, resa pubblica, tentativo di script/onerror/javascript: neutralizzato, news vecchie invariate, editor presente nel builder e in Event Race. Non verificati: salvataggio dal builder e da Event Race, mobile, testing agent.

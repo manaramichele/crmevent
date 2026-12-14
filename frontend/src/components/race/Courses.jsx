@@ -1,3 +1,4 @@
+import { Rich } from "@/components/cms/rich";
 import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -58,7 +59,7 @@ export function Courses({ percorsi, quote = [], color, enroll, extra = {} }) {
           {p.immagine_url && <img src={fileUrl(p.immagine_url)} alt={p.nome} loading="lazy" className="mb-6 aspect-[4/3] w-full rounded-3xl object-cover" data-testid="course-image" />}
           <p className="text-xs font-bold uppercase tracking-[0.2em]" style={{ color: "var(--acc-text)" }}>{[p.tipologia, p.competitivo ? "Competitiva" : null].filter(Boolean).join(" · ") || "Percorso"}</p>
           <h3 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl" style={DISPLAY}>{p.nome}</h3>
-          {(e.descrizione || p.descrizione) && <p className="mt-4 whitespace-pre-line leading-relaxed opacity-80">{e.descrizione || p.descrizione}</p>}
+          {(e.descrizione || p.descrizione) && <Rich as="p" text={e.descrizione || p.descrizione} className="mt-4 leading-relaxed opacity-80" />}
           {facts.length > 0 && <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-5">{facts.map(([I, l, v]) => <div key={l}><dt className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider opacity-60"><I className="h-3.5 w-3.5" />{l}</dt><dd className="mt-0.5 text-lg font-bold" style={DISPLAY}>{v}</dd></div>)}</dl>}
           <div className="mt-8 flex flex-wrap items-center gap-3">{enroll}{min != null && <span className="text-sm opacity-70">da <b className="text-lg">{eur(min)}</b></span>}</div>
           <div className="mt-5 flex flex-wrap gap-2 text-sm font-semibold">
