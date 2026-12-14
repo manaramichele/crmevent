@@ -114,6 +114,21 @@ def main():
     ck('pagina dedicata creata da un contenuto pronto (con i testi recuperati)', pg3.status_code == 200 and pg3.json()['slug'] == 'pacco-gara' and 'Maglia' in pg3.json()['blocchi'][0]['dati']['testo'] and pg3.json()['blocchi'][0]['id'] != m3['legacy'][0]['id'], pg3.text[:200])
     a.put(f'{API}/web/cms/sites/{m3["id"]}', json={'template': 'minimal_race', 'tema': {'logo_h': '90', 'logo_pos': 'centro'}}); a.put(f'{API}/web/cms/sites/{m3["id"]}', json={'template': 'premium_editorial'})
     after = a.get(f'{API}/web/cms/sites/{m3["id"]}').json(); ck('cambio template: pagine, blocchi e impostazioni del logo conservati', after['bozza']['template'] == 'premium_editorial' and after['bozza']['tema']['logo_h'] == '90' and len(after['pages']) == 2 and a.get(f'{API}/web/cms/pages/{m3["pages"][0]["id"]}').json()['blocchi'] == hb)
+    # sezioni: identificativi automatici, univoci e persistenti; voci di menu collegate al blocco
+    hid3 = m3['pages'][0]['id']; sec = a.get(f'{API}/web/cms/sites/{m3["id"]}/sections').json(); hs = sec[hid3]; an = [x['ancora'] for x in hs]
+    ck('sezioni: ogni blocco ha un identificativo univoco generato dal titolo', len(an) == len(set(an)) and all(an) and 'programma' in an and 'pacco-gara' in an, str(an))
+    prog = next(x for x in hs if x['ancora'] == 'programma'); cur = a.get(f'{API}/web/cms/pages/{hid3}').json()['blocchi']; dup3 = [dict(b) for b in cur] + [{**next(b for b in cur if b['id'] == prog['id']), 'id': 'dupblock0001'}]
+    for _b in dup3:
+        if _b['id'] == prog['id']:
+            _b['dati'] = {**_b['dati'], 'titolo': 'Orari del weekend'}
+    sv = a.put(f'{API}/web/cms/pages/{hid3}', json={'blocchi': dup3}).json()['blocchi']; an2 = {b['id']: b['stile']['ancora'] for b in sv}
+    ck('sezioni: identificativo stabile se cambia il titolo, nuovo identificativo per il blocco duplicato', an2[prog['id']] == 'programma' and an2['dupblock0001'] not in ('', 'programma') and len(set(an2.values())) == len(an2), str(an2))
+    a.post(f'{API}/web/cms/pages/{hid3}/publish'); mm = a.get(f'{API}/web/cms/sites/{m3["id"]}').json()['bozza']['menu']
+    a.put(f'{API}/web/cms/sites/{m3["id"]}', json={'menu': [*mm, {'id': 'sx1', 'etichetta': 'Orari', 'tipo': 'sezione', 'page_id': hid3, 'block_id': prog['id'], 'visibile': True, 'figli': []}, {'id': 'sx2', 'etichetta': 'Vecchia', 'tipo': 'sezione', 'page_id': hid3, 'ancora': 'pacco-gara', 'visibile': True, 'figli': []}]})
+    fin3 = a.get(f'{API}/web/cms/sites/{m3["id"]}').json(); pv3 = requests.get(f"{API}/public/cms{fin3['base']}", params={'anteprima': fin3['preview_token']}).json()['cms']; it = {x['etichetta']: x for x in pv3['menu']}
+    ck('menu: la voce «sezione» punta al blocco scelto (anche con identificativo scritto a mano in passato)', it['Orari']['url'] == fin3['base'] + '#programma' and it['Orari']['ancora'] == 'programma' and it['Vecchia']['url'].endswith('#pacco-gara'), str(it.get('Orari')))
+    pv4 = requests.get(f"{API}/public/cms{fin3['base']}/pacco-gara", params={'anteprima': fin3['preview_token']}).json()['cms']; it4 = {x['etichetta']: x for x in pv4['menu']}
+    ck('menu: da un\'altra pagina il collegamento porta alla pagina con la sezione', it4['Orari']['url'] == fin3['base'] + '#programma' and it4['Orari']['ancora'] is None)
     # blocchi salvati e libreria
     sb = a.post(API + '/web/cms/blocks', json={'nome': 'Mio blocco', 'blocco': {'tipo': 'cta', 'dati': {'titolo': 'Vai'}}}).json()
     ck('blocchi riutilizzabili: solo della propria organizzazione', any(x['id'] == sb['id'] for x in a.get(API + '/web/cms/blocks').json()) and not any(x['id'] == sb['id'] for x in a2.get(API + '/web/cms/blocks').json()))

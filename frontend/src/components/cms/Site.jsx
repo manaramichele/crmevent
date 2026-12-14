@@ -1,6 +1,6 @@
 // Event Web — resa del sito CMS: template, tema, header con sottomenu, footer; ingresso pubblico che sceglie tra CMS e sito precedente.
 import { useEffect, useState } from "react";
-import { Link, useParams, useSearchParams, useNavigate } from "react-router-dom";
+import { Link, useParams, useSearchParams, useNavigate, useLocation } from "react-router-dom";
 import { ChevronDown, Menu, X } from "lucide-react";
 import api from "@/lib/api";
 import PublicSite, { textOn } from "@/pages/race/PublicSite";
@@ -14,9 +14,10 @@ export const TEMPLATES = {
 };
 export const themeOf = (cms) => ({ ...(TEMPLATES[cms.template] || TEMPLATES.sport_modern).t, ...Object.fromEntries(Object.entries(cms.tema || {}).filter(([, v]) => v !== "" && v != null)) });
 
-function MenuItem({ m, mobile, close }) {
-  const [open, setOpen] = useState(false), ext = /^https?:/.test(m.url || ""), cls = m.evidenza ? "btn px-5 py-2.5 text-xs font-bold uppercase tracking-wide" : `px-3 py-2 text-sm font-semibold uppercase tracking-wide hover:text-[var(--p)] ${m.attiva ? "text-[var(--p)]" : ""}`;
-  const A = ({ i, className }) => (ext || (i.url || "").includes("#") ? <a href={i.url} target={i.nuova_scheda ? "_blank" : undefined} rel="noreferrer" className={className} onClick={close}>{i.etichetta}</a> : <Link to={i.url} className={className} onClick={close}>{i.etichetta}</Link>);
+function MenuItem({ m, mobile, close, spy }) {
+  const on = (i) => (i.ancora ? spy === i.ancora : i.attiva && !spy), kidOn = (m.figli || []).some(on);
+  const [open, setOpen] = useState(false), cls = m.evidenza ? "btn px-5 py-2.5 text-xs font-bold uppercase tracking-wide" : `px-3 py-2 text-sm font-semibold uppercase tracking-wide hover:text-[var(--p)] ${on(m) || kidOn ? "text-[var(--p)]" : ""}`;
+  const A = ({ i, className }) => (/^https?:/.test(i.url || "") ? <a href={i.url} target={i.nuova_scheda ? "_blank" : undefined} rel="noreferrer" className={className} onClick={close}>{i.etichetta}</a> : <Link to={i.url} className={`${className} ${i !== m && on(i) ? "!text-[var(--p)]" : ""}`} aria-current={on(i) ? (i.ancora ? "location" : "page") : undefined} data-anchor={i.ancora || undefined} onClick={close}>{i.etichetta}</Link>);
   if (!m.figli?.length) return <A i={m} className={cls} />;
   return <div className="relative" onMouseEnter={() => !mobile && setOpen(true)} onMouseLeave={() => !mobile && setOpen(false)}>
     <button type="button" className={`${cls} inline-flex items-center gap-1`} aria-expanded={open} aria-haspopup="true" onClick={() => setOpen(!open)} data-testid={`cms-menu-${m.etichetta}`}>{m.etichetta}<ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} /></button>
@@ -28,7 +29,14 @@ export function CmsSite({ data, edit, preview, setField, children }) {
   const solid = scrolled || t.header !== "trasparente" || !cms.pagina.home || edit, main = t.logo_url || d.grafica?.logo_url || d.race?.evento?.logo_url || d.org?.logo_url, logo = (!solid && t.logo_alt_url) || main;
   const px = (v, def, min, max) => Math.min(max, Math.max(min, Number(v) || def)), ld = px(t.logo_h, 76, 24, 200), lt = px(t.logo_h_tablet, 60, 24, 160), lm = px(t.logo_h_mobile, 48, 20, 120), center = t.logo_pos === "centro", gap = px(t.logo_gap, 24, 0, 120);
   const hd = Math.max(Number(t.header_h) || 0, ld + 24) + (center ? 46 : 0), ht = lt + 22, hm = lm + 20;
-  useEffect(() => { const f = () => setScrolled(window.scrollY > 40); window.addEventListener("scroll", f, { passive: true }); return () => window.removeEventListener("scroll", f); }, []);
+  const loc = useLocation(), [spy, setSpy] = useState(null), ancs = cms.menu.flatMap((m) => [m, ...(m.figli || [])]).map((m) => m.ancora).filter(Boolean).join("|");
+  useEffect(() => { const f = () => { setScrolled(window.scrollY > 40); const h = (document.querySelector('[data-testid="cms-nav"]')?.offsetHeight || 0) + 90; let cur = null, top = -Infinity;
+      (ancs ? ancs.split("|") : []).forEach((a) => { const y = document.getElementById(a)?.getBoundingClientRect().top; if (y != null && y <= h && y > top) { top = y; cur = a; } }); setSpy(cur); };
+    f(); window.addEventListener("scroll", f, { passive: true }); return () => window.removeEventListener("scroll", f); }, [ancs, cms.pagina.id]);
+  useEffect(() => { if (edit || !loc.hash) return undefined; const id = decodeURIComponent(loc.hash.slice(1)), calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches; let n = 0;
+    const go = () => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: calm || n ? "auto" : "smooth", block: "start" }); n += el ? 1 : 0; };
+    const stop = () => ts.forEach(clearTimeout), ts = [60, 700, 1500].map((ms) => setTimeout(go, ms)); window.addEventListener("wheel", stop, { once: true, passive: true }); window.addEventListener("touchstart", stop, { once: true, passive: true });
+    return () => { stop(); window.removeEventListener("wheel", stop); window.removeEventListener("touchstart", stop); }; }, [loc.key, loc.hash, cms.pagina.id, edit]);
   useEffect(() => { const id = "cms-fonts", fams = [...new Set([t.font_titoli, t.font_testi])].map((f) => `family=${f.replace(/ /g, "+")}:wght@400;600;700;800`).join("&"); let l = document.getElementById(id); if (!l) { l = document.createElement("link"); l.id = id; l.rel = "stylesheet"; document.head.appendChild(l); } l.href = `https://fonts.googleapis.com/css2?${fams}&display=swap`; }, [t.font_titoli, t.font_testi]);
   useEffect(() => { if (edit) return undefined; const s = cms.seo, prev = document.title; document.title = s.titolo; document.documentElement.lang = s.lingua || "it";
     const meta = (sel, attr, val) => { let m = document.head.querySelector(sel); if (!m) { m = document.createElement(sel.startsWith("link") ? "link" : "meta"); const [, k, v] = sel.match(/\[(\w+)="([^"]+)"\]/); m.setAttribute(k, v); document.head.appendChild(m); } m.setAttribute(attr, val || ""); };
@@ -41,9 +49,9 @@ export function CmsSite({ data, edit, preview, setField, children }) {
     <a href="#contenuto" className="sr-only focus:not-sr-only focus:absolute focus:z-[90] focus:bg-white focus:p-3">Vai al contenuto</a>
     <nav className={`${edit ? "relative" : "fixed inset-x-0 top-0"} z-40 transition-colors duration-300 ${solid ? "bg-[var(--s)] text-white shadow-lg" : "bg-gradient-to-b from-black/60 to-transparent text-white"}`} aria-label="Menu principale" data-testid="cms-nav">
       <div className={`wrap relative flex items-center ${center ? "lg:flex-col lg:justify-center lg:gap-1" : ""}`} style={{ height: "var(--hh)" }} data-testid="cms-header"><Link to={edit ? "#" : cms.base} className={`flex min-w-0 shrink-0 items-center ${center ? "max-lg:absolute max-lg:left-1/2 max-lg:-translate-x-1/2" : ""}`} style={{ marginRight: center ? 0 : gap }} data-testid="cms-logo">{logo ? <img src={img(logo)} alt={cms.nome} className="cms-logo" data-testid="cms-logo-img" /> : <span className="h truncate text-xl">{cms.nome}</span>}</Link>
-        <div className={`hidden items-center gap-1 lg:flex ${center ? "" : "ml-auto"}`}>{cms.menu.map((m) => <MenuItem key={m.etichetta} m={m} />)}</div>
+        <div className={`hidden items-center gap-1 lg:flex ${center ? "" : "ml-auto"}`}>{cms.menu.map((m) => <MenuItem key={m.etichetta} m={m} spy={spy} />)}</div>
         <button type="button" className="ml-auto grid h-11 w-11 place-items-center lg:hidden" aria-label={open ? "Chiudi il menu" : "Apri il menu"} aria-expanded={open} onClick={() => setOpen(!open)} data-testid="cms-hamburger">{open ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}</button></div>
-      {open && <div className="flex max-h-[80vh] flex-col gap-1 overflow-y-auto bg-[var(--s)] px-5 pb-6 lg:hidden" data-testid="cms-mobile-menu">{cms.menu.map((m) => <MenuItem key={m.etichetta} m={m} mobile close={() => setOpen(false)} />)}</div>}</nav>
+      {open && <div className="flex max-h-[80vh] flex-col gap-1 overflow-y-auto bg-[var(--s)] px-5 pb-6 lg:hidden" data-testid="cms-mobile-menu">{cms.menu.map((m) => <MenuItem key={m.etichetta} m={m} mobile spy={spy} close={() => setOpen(false)} />)}</div>}</nav>
     {(d.demo || preview) && !edit && <div className="fixed bottom-3 left-3 z-40 rounded-full bg-amber-400 px-3 py-1 text-xs font-bold text-slate-900 shadow" data-testid="site-demo-note">{preview ? "Anteprima · non pubblicata" : "Sito dimostrativo · contenuti di esempio"}</div>}
     <main id="contenuto" style={cms.pagina.home || edit ? undefined : { paddingTop: "var(--hh)" }}>{children || cms.pagina.blocchi.map((b, i) => <Block key={b.id} b={b} index={i} ctx={{ cms: { ...cms, tema: t }, d, edit, preview, setField }} />)}</main>
     <footer className="bg-[var(--s)] text-white" data-testid="cms-footer"><div className="wrap grid gap-8 py-14 md:grid-cols-3"><div><div className="h text-2xl">{cms.nome}</div><p className="mt-3 whitespace-pre-line text-sm opacity-75">{cms.footer.testo || d.org?.descrizione}</p></div>
