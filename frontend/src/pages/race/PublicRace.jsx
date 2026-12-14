@@ -1,3 +1,4 @@
+import { AiChat } from "@/components/ai/AiChat";
 import { NewsStrip } from "@/components/race/NewsStrip";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
@@ -274,6 +275,7 @@ export default function PublicRace({ host, rid, preview, sitePath }) {
           </div>
         </>)}
         <NewsStrip race={data.race_id} dove="iscrizioni" className="mt-8" />
+        {!preview && data.links?.path_evento && <AiChat org={data.links.path_evento.split("/")[1]} evento={data.links.path_evento.split("/")[2]} bottom={96} color={data.colore || "#0f172a"} />}
         {(data.organizzatore?.nome || data.organizzatore?.email) && <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600" data-testid="public-organizer"><p className="font-semibold text-slate-900">Organizzato da {data.organizzatore.nome}</p><p className="mt-1 flex flex-wrap gap-x-4 gap-y-1">{data.organizzatore.email && <a href={`mailto:${data.organizzatore.email}`} className="inline-flex items-center gap-1.5 hover:underline"><Mail className="h-3.5 w-3.5" />{data.organizzatore.email}</a>}{data.organizzatore.telefono && <a href={`tel:${data.organizzatore.telefono}`} className="inline-flex items-center gap-1.5 hover:underline"><Phone className="h-3.5 w-3.5" />{data.organizzatore.telefono}</a>}</p></div>}
       </main>
     </Frame>

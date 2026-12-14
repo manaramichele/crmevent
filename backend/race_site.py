@@ -12,6 +12,7 @@ import os
 import race_routes
 import web_cms
 import site_news
+import event_ai
 from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
 
@@ -694,10 +695,13 @@ def build(db, ctx: dict):
     nw = site_news.build(db, ctx)
     r.include_router(nw["router"])
     cms = web_cms.build(db, {**ctx, "news": nw, "clean": clean, "public_org": public_org, "public_event": public_event, "backend_url": (os.environ.get("BACKEND_PUBLIC_URL") or app_url).rstrip("/")})
+    ai = event_ai.build(db, {**ctx, "news": nw, "public_org": public_org, "public_event": public_event})
+    r.include_router(ai["router"])
     r.include_router(cms["router"])
 
     async def all_indexes():
         await ensure_indexes()
         await cms["ensure_indexes"]()
         await nw["ensure_indexes"]()
+        await ai["ensure_indexes"]()
     return {"router": r, "ensure_indexes": all_indexes, "branding": branding, "ensure_org_slug": ensure_org_slug}
