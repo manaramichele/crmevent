@@ -38,6 +38,19 @@ def blk(_t: str, **dati) -> dict:
     return {"id": _id(), "tipo": _t, "dati": dati, "stile": {}}
 
 
+def anchors(bl: list) -> list:
+    """Ogni blocco riceve un identificativo di sezione univoco nella pagina e stabile nel tempo (non cambia se il titolo viene modificato)."""
+    used, out = {"contenuto"}, []
+    for b in bl or []:
+        st = dict(b.get("stile") or {}); a = slugify(st.get("ancora") or "")
+        if not a or a in used:
+            base = (slugify(str((b.get("dati") or {}).get("titolo") or "")) or slugify(b.get("tipo") or "") or "sezione")[:40].strip("-"); a, n = base, 2
+            while a in used:
+                a = f"{base}-{n}"; n += 1
+        used.add(a); st["ancora"] = a; out.append({**b, "stile": st})
+    return out
+
+
 def legacy_blocks(sezioni: list, descr: str = "") -> list:
     """Sezioni del sito precedente → blocchi modificabili, senza perdere testi e immagini. «origine» ricorda la sezione di partenza."""
     out = []
@@ -198,7 +211,7 @@ def build(db, ctx: dict):
     async def new_page(site: dict, titolo: str, blocchi: list, slug: Optional[str] = None, home: bool = False, publish: bool = False, by: str = "") -> dict:
         n = await db.web_pages.count_documents({"site_id": site["id"]})
         p = {"id": _id(), "site_id": site["id"], "org_id": site["org_id"], "titolo": titolo, "slug": "" if home else await free_slug(site, slug or titolo), "home": home, "ordine": n, "stato": "pubblicata" if publish else "bozza",
-             "in_menu": not home, "seo": {}, "blocchi": blocchi, "pub": {"titolo": titolo, "blocchi": blocchi, "seo": {}, "at": _iso()} if publish else None, "created_at": _iso(), "updated_at": _iso(), "updated_by": by}
+             "in_menu": not home, "seo": {}, "blocchi": (blocchi := anchors(blocchi)), "pub": {"titolo": titolo, "blocchi": blocchi, "seo": {}, "at": _iso()} if publish else None, "created_at": _iso(), "updated_at": _iso(), "updated_by": by}
         await db.web_pages.insert_one({**p})
         return p
 
@@ -236,6 +249,18 @@ def build(db, ctx: dict):
         await db.web_sites.update_one({"id": s["id"]}, {"$set": {"bozza.menu": s["bozza"]["menu"]}})
         await audit(user, "web_cms_site_created", org_id=user["org_id"], detail=nome)
         return s
+
+    async def fix_anchors(p: dict) -> dict:
+        """Assegna (una sola volta) gli identificativi di sezione alle pagine create prima di questa funzione."""
+        bl = anchors(p.get("blocchi")); upd = {} if bl == (p.get("blocchi") or []) else {"blocchi": bl}
+        if p.get("pub"):
+            by = {b.get("id"): b["stile"]["ancora"] for b in bl}; old = p["pub"].get("blocchi") or []
+            pb = anchors([{**b, "stile": {**(b.get("stile") or {}), "ancora": (b.get("stile") or {}).get("ancora") or by.get(b.get("id")) or ""}} for b in old])
+            if pb != old:
+                upd["pub.blocchi"] = pb; p = {**p, "pub": {**p["pub"], "blocchi": pb}}
+        if upd:
+            await db.web_pages.update_one({"id": p["id"]}, {"$set": upd})
+        return {**p, "blocchi": bl}
 
     async def pages_of(sid: str) -> list:
         return await db.web_pages.find({"site_id": sid, "eliminata": {"$ne": True}}, {"_id": 0, "blocchi": 0, "pub": 0}).sort("ordine", 1).to_list(300)
@@ -345,9 +370,17 @@ def build(db, ctx: dict):
             last = await db.web_page_versions.find_one({"page_id": pid}, {"_id": 0, "at": 1}, sort=[("at", -1)])
             if p.get("blocchi") and (not last or last["at"] < (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()):
                 await snapshot(p, "salvataggio automatico", user.get("email", ""))
-            upd["blocchi"] = [{**b, "id": b.get("id") or _id()} for b in clean(body.blocchi, "blocchi") if isinstance(b, dict) and b.get("tipo")]
+            upd["blocchi"] = anchors([{**b, "id": b.get("id") or _id()} for b in clean(body.blocchi, "blocchi") if isinstance(b, dict) and b.get("tipo")])
         await db.web_pages.update_one({"id": pid}, {"$set": upd})
         return await page_get(pid, user)
+
+    @r.get("/web/cms/sites/{sid}/sections")
+    async def site_sections(sid: str, user: dict = Depends(editor)):
+        await _site(user, sid); out = {}
+        async for p in db.web_pages.find({"site_id": sid, "eliminata": {"$ne": True}}, {"_id": 0}):
+            p = await fix_anchors(p)
+            out[p["id"]] = [{"id": b["id"], "tipo": b["tipo"], "titolo": str((b.get("dati") or {}).get("titolo") or ""), "ancora": b["stile"]["ancora"]} for b in p["blocchi"] if not (b.get("stile") or {}).get("nascosto")]
+        return out
 
     @r.post("/web/cms/pages/{pid}/publish")
     async def page_publish(pid: str, user: dict = Depends(editor)):
@@ -550,6 +583,7 @@ def build(db, ctx: dict):
     async def render(s: dict, legacy: dict, base: str, slug: str, preview: bool) -> dict:
         cfg = s["bozza"] if preview else s["pubblicato"]
         pages = [p for p in await db.web_pages.find({"site_id": s["id"], "eliminata": {"$ne": True}}, {"_id": 0}).sort("ordine", 1).to_list(300) if preview or (p["stato"] == "pubblicata" and p.get("pub"))]
+        pages = [await fix_anchors(x) for x in pages]
         p = next((p for p in pages if (p.get("home") and not slug) or (slug and p["slug"] == slug)), None)
         if not p:
             h = await db.web_redirects.find_one({"site_id": s["id"], "old": slug}, {"_id": 0}) if slug else None
@@ -565,11 +599,17 @@ def build(db, ctx: dict):
             if not m.get("visibile", True):
                 return None
             t = m.get("tipo"); pg = by_id.get(m.get("page_id"))
-            u = href(base, pg) if t == "pagina" and pg else enroll if t == "iscrizioni" else m.get("url") if t == "esterno" else f"{href(base, by_id[m['page_id']]) if by_id.get(m.get('page_id')) else base}#{m.get('ancora')}" if t == "sezione" else None
+            anc = None
+            if t == "sezione":
+                tp = pg or next((x for x in pages if x.get("home")), None); bl = ((tp or {}).get("blocchi") if preview else ((tp or {}).get("pub") or {}).get("blocchi")) or []
+                anc = next((b["stile"]["ancora"] for b in bl if m.get("block_id") and b.get("id") == m["block_id"]), None) or (slugify(m.get("ancora") or "") if not m.get("block_id") else None)
+                u = (href(base, tp) if tp else base) + (f"#{anc}" if anc else ""); pg = tp
+            else:
+                u = href(base, pg) if t == "pagina" and pg else enroll if t == "iscrizioni" else m.get("url") if t == "esterno" else None
             kids = [k for k in (item(c) for c in m.get("figli") or []) if k]
             if not u and not kids:
                 return None
-            return {"etichetta": m.get("etichetta") or (pg or {}).get("titolo") or "", "url": u, "nuova_scheda": bool(m.get("nuova_scheda")) or (t == "iscrizioni" and bool(ext)), "evidenza": bool(m.get("evidenza")), "figli": kids, "attiva": bool(pg and pg["id"] == p["id"])}
+            return {"etichetta": m.get("etichetta") or (pg or {}).get("titolo") or "", "url": u, "nuova_scheda": bool(m.get("nuova_scheda")) or (t == "iscrizioni" and bool(ext)), "evidenza": bool(m.get("evidenza")), "figli": kids, "attiva": bool(pg and pg["id"] == p["id"]), "ancora": anc if pg and pg["id"] == p["id"] else None}
         src = p if preview else {**p, **p["pub"]}; seo = src.get("seo") or {}; canon = (legacy.get("canonical") or "").rstrip("/") + (f"/{p['slug']}" if not p.get("home") else "")
         crumbs = [{"nome": (legacy.get("org") or {}).get("nome_pubblico"), "url": f"/{(legacy.get('org') or {}).get('slug')}"}, *([{"nome": s["nome"], "url": base}] if s.get("race_id") else []), *([{"nome": src["titolo"], "url": href(base, p)}] if not p.get("home") else [])]
         return {"cms": {"site_id": s["id"], "scope": "evento" if s.get("race_id") else "org", "nome": s["nome"], "base": base, "template": cfg.get("template") or "sport_modern", "tema": cfg.get("tema") or {}, "footer": cfg.get("footer") or {},

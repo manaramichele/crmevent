@@ -1532,3 +1532,8 @@ DA FARE: interfaccia Super Admin per riallineamento/ripristino; distribuzione at
 - Sito pubblico: rimossa la barra di gestione (`ManageBar`) da tutti i siti; logo 76/60/48 px (computer/tablet/smartphone) configurabile in Grafica (altezze, posizione sinistra/centro, spazio dal menu, altezza header, logo alternativo sopra la copertina); firma «Powered by CRMEvent» disattivabile; anteprima grafica con selettore Computer/Tablet/Smartphone.
 - Demo sviluppo (`demo_cms_seed.py`, passo `demo_seed: 2`): 21 pagine, nuove «Informazioni utili», «Pacco gara», «Expo Village», «Premiazioni», blocco informazioni principali in home, contatti dell'organizzazione.
 - Test: `tests/web_cms.py` 70/70; testing agent iterazione 252 (9/9 scenari). Non ancora nel CMS: copertina specifica per smartphone e interruttore «mostra posti» del vecchio editor. Lighthouse ancora da eseguire.
+
+## Menu → sezioni di pagina (dicembre 2026, solo sviluppo)
+- `web_cms.anchors()`: ogni blocco ha `stile.ancora` univoco nella pagina, generato dal titolo e stabile (salvataggio pagina + `fix_anchors` una tantum per le pagine esistenti). `GET /web/cms/sites/{id}/sections` → sezioni per pagina. Voce di menu `sezione` salva `block_id` (compatibile con il vecchio `ancora` scritto a mano); l'API pubblica restituisce `url` con `#ancora` e `ancora` se la sezione è nella pagina corrente.
+- `Site.jsx`: scorrimento fluido con compensazione header (`scroll-margin-top: var(--hh)`), arrivo da altra pagina, voce attiva durante lo scorrimento, chiusura menu mobile. `Cms.jsx`: menu a tendina delle sezioni (`cms-menu-section`).
+- Test: `tests/web_cms.py` 74/74; verifica a schermo su /bolognarunningevents (desktop, mobile, link diretto). Testing agent non rilanciato.

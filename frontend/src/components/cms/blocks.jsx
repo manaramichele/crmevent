@@ -222,5 +222,5 @@ export function Block({ b, ctx, index }) {
   const vis = `${s.no_mobile ? "max-sm:hidden" : ""} ${s.no_tablet ? "sm:max-lg:hidden" : ""} ${s.no_desktop ? "lg:hidden" : ""}`, x = { ...ctx, b, set: (k, v) => ctx.setField?.(b.id, k, v) };
   const inner = FULL.has(b.tipo) ? fn(x) : <div className={`wrap ${PAD[s.padding] || PAD.m} ${{ centro: "text-center", destra: "text-right" }[s.allinea] || ""}`} style={{ fontSize: s.testo_scala ? `${s.testo_scala}em` : undefined }}>{fn(x)}</div>;
   const anim = ctx.edit || ctx.cms.tema.animazioni === "nessuna" || FULL.has(b.tipo) ? {} : { initial: { opacity: 0, y: ctx.cms.tema.animazioni === "forti" ? 60 : 24 }, whileInView: { opacity: 1, y: 0 }, viewport: { once: true, margin: "-60px" }, transition: { duration: 0.6 } };
-  return <section id={s.ancora || undefined} className={`relative scroll-mt-20 ${vis}`} style={{ background: s.sfondo_url ? `center/cover url(${img(s.sfondo_url)})` : bg, color: fg }} data-block={b.tipo}><motion.div {...anim}>{inner}</motion.div></section>;
+  return <section id={s.ancora || undefined} className={`relative ${vis}`} style={{ scrollMarginTop: "var(--hh)", background: s.sfondo_url ? `center/cover url(${img(s.sfondo_url)})` : bg, color: fg }} data-block={b.tipo}><motion.div {...anim}>{inner}</motion.div></section>;
 }
