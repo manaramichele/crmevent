@@ -31,7 +31,7 @@ SERVICE = "race"
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$")
 # Percorsi API utilizzabili da un'organizzazione «solo Race» (tutto il resto di CRMEvent resta chiuso lato server)
 RACE_ONLY_ALLOWED = ("/race", "/events", "/saas", "/account", "/auth", "/notifications", "/news", "/support", "/upload", "/files",
-                     "/settings", "/tickets", "/my/", "/org", "/users", "/members", "/privacy", "/contracts", "/profile")
+                     "/settings", "/tickets", "/my/", "/org", "/users", "/members", "/privacy", "/contracts", "/profile", "/site-news", "/web/cms/media")
 EVENT_FIELDS = ("nome", "data_inizio", "ora_inizio", "localita", "citta", "provincia", "tipologia", "logo_url")
 COLORS = ("colore", "colore2", "colore_sfondo", "colore_testo")
 LINK_TYPES = ("google_maps", "my_maps", "openrunner", "komoot", "strava", "altro")

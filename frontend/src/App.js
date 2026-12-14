@@ -12,6 +12,7 @@ import PublicSite from "@/pages/race/PublicSite";
 import PublicEntry from "@/components/cms/Site";
 import { CmsSiteAdmin, CmsBuilder } from "@/pages/web/Cms";
 import { WebBuilder, WebMedia, WebRequests } from "@/pages/web/Builder";
+import NewsAdmin from "@/pages/web/News";
 import { RaceLayout } from "@/components/race/RaceLayout";
 import RaceHome from "@/pages/race/RaceHome";
 import RaceEvent from "@/pages/race/RaceEvent";
@@ -363,6 +364,9 @@ function Shell() {
         <Route path="/:org/gestione/race/partecipanti" element={<RaceArea><RaceContacts /></RaceArea>} />
         <Route path="/:org/gestione/race/impostazioni" element={<RaceArea><RaceSettings /></RaceArea>} />
         <Route path="/:org/gestione/race/scopri" element={<RaceArea><RaceDiscover /></RaceArea>} />
+        <Route path="/:org/gestione/race/news" element={<RaceArea><NewsAdmin /></RaceArea>} />
+        <Route path="/:org/gestione/race/libreria" element={<RaceArea><WebMedia /></RaceArea>} />
+        <Route path="/:org/gestione/web/news" element={<RaceArea module="web"><NewsAdmin /></RaceArea>} />
         <Route path="/:org/gestione/web" element={<RaceArea module="web"><WebDashboard /></RaceArea>} />
         <Route path="/:org/gestione/web/cms" element={<RaceArea module="web"><WebBuilder /></RaceArea>} />
         <Route path="/:org/gestione/web/cms/:sid" element={<RaceArea module="web"><CmsSiteAdmin /></RaceArea>} />

@@ -1,3 +1,4 @@
+import { NewsStrip } from "@/components/race/NewsStrip";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { CalendarDays, MapPin, Clock, ChevronDown, Mail, Phone, Globe, FileText, ExternalLink, Menu, X, ShoppingBag } from "lucide-react";
@@ -106,6 +107,7 @@ function EventSite({ d, base, pagina, token }) {
           {g.countdown && ev.data_inizio && <Countdown date={ev.data_inizio} time={ev.ora_inizio} />}
         </div></section>
       {sez.map((z, i) => <div key={z.id} style={i % 2 ? { background: "color-mix(in srgb, var(--acc) 5%, var(--bg))" } : undefined}><Section z={z} d={d} enroll={enroll} acc={acc} /></div>)}
+      <NewsStrip race={d.race?.race_id} dove="evento" className="mx-auto max-w-3xl px-5 py-12 sm:px-8" />
       <footer className="px-5 py-12 text-sm sm:px-8" style={{ background: g.colore2 || "#0b1220", color: "#fff" }}><div className="mx-auto max-w-6xl"><div className="flex flex-wrap items-center justify-between gap-4"><div><p className="text-lg font-extrabold" style={DISPLAY}>{title}</p><p className="opacity-70">Organizzato da <Link to={`/${d.org.slug}`} className="underline" data-testid="site-footer-org">{d.org.nome_pubblico}</Link></p>{d.demo && <p className="mt-1 text-xs font-semibold uppercase tracking-widest opacity-60" data-testid="site-demo-note">Sito dimostrativo · contenuti di esempio</p>}
           <p className="mt-3 flex flex-wrap gap-x-5 gap-y-1 opacity-80">{d.org.email && <a href={`mailto:${d.org.email}`}>{d.org.email}</a>}{d.org.telefono && <a href={`tel:${d.org.telefono}`}>{d.org.telefono}</a>}{["facebook", "instagram", "youtube", "tiktok"].filter((k) => d.org[k]).map((k) => <a key={k} href={d.org[k]} target="_blank" rel="noreferrer" className="capitalize underline">{k}</a>)}</p>{d.org.dati_legali && <p className="mt-2 max-w-xl whitespace-pre-line text-xs opacity-60">{d.org.dati_legali}</p>}</div>
         <div className="flex flex-wrap items-center gap-5">{d.sponsor.filter((p) => p.posizioni?.includes("footer")).map((p) => (p.logo_url ? <img key={p.id} src={img(p.logo_url)} alt={p.nome} className="h-8 w-auto rounded bg-white/90 p-1" /> : <span key={p.id} className="font-bold opacity-80">{p.nome}</span>))}</div></div>{d.org.privacy_url && <a href={d.org.privacy_url} target="_blank" rel="noreferrer" className="mt-4 inline-block text-xs underline opacity-70">Informativa privacy dell'organizzatore</a>}<Powered /></div></footer>

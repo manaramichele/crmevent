@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ChevronDown, Upload, Trash2, Download, Plus, AlertTriangle, Map as MapIcon } from "lucide-react";
 import api, { formatApiError } from "@/lib/api";
-import { ImageUpload } from "@/components/crm";
+import { ImageUpload } from "@/components/media/Media";
 import { Field, Btn, inputCls } from "@/components/race/ui";
 import { RouteMap, LINK_LABEL } from "@/components/race/Courses";
 

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Plus, Pencil, Copy, Trash2, Search, Download, Check, Undo2, ShoppingBag, PackageCheck, X } from "lucide-react";
 import api, { formatApiError } from "@/lib/api";
-import { ImageUpload, fileUrl } from "@/components/crm";
+import { fileUrl } from "@/components/crm";
+import { ImageUpload } from "@/components/media/Media";
 import { eur, rid } from "@/lib/race";
 import { Card, Btn, Field, Toggle, inputCls, selCls } from "@/components/race/ui";
 

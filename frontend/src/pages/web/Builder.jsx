@@ -84,7 +84,7 @@ export function WebBuilder() {
 }
 
 export function WebMedia() {
-  return <div data-testid="web-media"><H1 title="Libreria multimediale" sub="Immagini, documenti e video usati nei tuoi siti: caricali una volta e riutilizzali in ogni pagina." /><Card><Media /></Card></div>;
+  return <div data-testid="web-media"><H1 title="Libreria multimediale" sub="Un'unica libreria per Event Web ed Event Race: immagini, documenti e video si caricano una volta e si riutilizzano ovunque." /><Card><Media /></Card></div>;
 }
 
 const TIPI = { informazioni: "Informazioni", sponsor: "Sponsor", expo: "Expo", volontario: "Volontario", staff: "Staff", collaborazione: "Collaborazione", newsletter: "Newsletter" };

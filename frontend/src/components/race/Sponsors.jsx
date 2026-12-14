@@ -3,7 +3,8 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Plus, Trash2, ArrowUp, ArrowDown, Building2, Pencil, AlertTriangle } from "lucide-react";
 import api, { formatApiError } from "@/lib/api";
-import { ImageUpload, fileUrl } from "@/components/crm";
+import { fileUrl } from "@/components/crm";
+import { ImageUpload } from "@/components/media/Media";
 import { Card, Btn, Field, Toggle, inputCls } from "@/components/race/ui";
 
 const fail = (e) => toast.error(formatApiError(e.response?.data?.detail), { duration: 8000 });

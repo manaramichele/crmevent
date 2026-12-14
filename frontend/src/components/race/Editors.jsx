@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Plus, Trash2, ChevronDown, ChevronUp, TrendingUp, Users as UsersIcon } from "lucide-react";
-import { ImageUpload } from "@/components/crm";
+import { ImageUpload } from "@/components/media/Media";
 import { rid, eur, itDate } from "@/lib/race";
 import { Field, Card, Btn, Toggle, inputCls } from "@/components/race/ui";
 import { CourseDetails } from "@/components/race/CourseDetails";

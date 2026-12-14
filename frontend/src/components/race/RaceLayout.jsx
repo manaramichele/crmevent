@@ -1,11 +1,13 @@
 import { NavLink, useNavigate } from "react-router-dom";
-import { LayoutDashboard, CalendarDays, Settings, ArrowLeftRight, Sparkles, LogOut, Flag, ExternalLink, Globe, Handshake, PanelsTopLeft, Images, Inbox } from "lucide-react";
+import { LayoutDashboard, CalendarDays, Settings, ArrowLeftRight, Sparkles, LogOut, Flag, ExternalLink, Globe, Handshake, PanelsTopLeft, Images, Inbox, Newspaper } from "lucide-react";
 import { rp, wp } from "@/lib/race";
 import { useAuth } from "@/context/AuthContext";
 
 const nav = (st) => [
   { to: rp("", st), label: "Dashboard", icon: LayoutDashboard, end: true, id: "dashboard" },
   { to: rp("eventi", st), label: "Eventi", icon: CalendarDays, id: "eventi" },
+  { to: rp("news", st), label: "News", icon: Newspaper, id: "news" },
+  { to: rp("libreria", st), label: "Libreria multimediale", icon: Images, id: "libreria" },
   { to: rp("impostazioni", st), label: "Impostazioni", icon: Settings, id: "impostazioni" },
 ];
 
@@ -13,6 +15,7 @@ const webNav = (st) => [
   { to: wp("", st), label: "Dashboard", icon: LayoutDashboard, end: true, id: "web-dashboard" },
   { to: wp("cms", st), label: "Website builder", icon: PanelsTopLeft, id: "web-cms" },
   { to: wp("libreria", st), label: "Libreria multimediale", icon: Images, id: "web-libreria" },
+  { to: wp("news", st), label: "News", icon: Newspaper, id: "web-news" },
   { to: wp("richieste", st), label: "Richieste ricevute", icon: Inbox, id: "web-richieste" },
   { to: wp("sponsor", st), label: "Sponsor & Partner", icon: Handshake, id: "web-sponsor" },
   { to: wp("impostazioni", st), label: "Impostazioni", icon: Settings, id: "web-impostazioni" },
