@@ -1575,3 +1575,7 @@ DA FARE: interfaccia Super Admin per riallineamento/ripristino; distribuzione at
 - Usato in: campi di testo lungo dei blocchi del Website builder, editor del sito precedente, descrizione evento e percorsi di Event Race, contenuto delle News. Stile `.rt` in `index.css`.
 - Backend: `site_news.plain` per anteprime, SEO articolo e contesto Event AI. Il filtro è applicato in resa (frontend); il backend non filtra l'HTML salvato.
 - Verificato a schermo: news creata con grassetto/elenco/titolo centrato, resa pubblica, tentativo di script/onerror/javascript: neutralizzato, news vecchie invariate, editor presente nel builder e in Event Race. Non verificati: salvataggio dal builder e da Event Race, mobile, testing agent.
+
+## Social network nel footer (dicembre 2026, solo sviluppo)
+- `footer.social = [{rete, url, attivo}]` (facebook, instagram, linkedin, youtube, tiktok, x, strava, whatsapp) e `footer.social_org` (sito evento: usa i social del sito dell'organizzatore). Backend `web_cms.footer_social`: solo reti note, attive, URL https; restituito in `cms.footer.social` e in `site_get.footer_social` (bozza). Frontend `components/cms/social.jsx` (`SocialEditor` con trascinamento/frecce, `SocialIcons` con icone react-icons fa6), scheda «Menu di navigazione» › Footer con anteprima; `Site.jsx` footer.
+- Verificato a schermo su Demo (bozza, non pubblicata): attiva/disattiva, aggiungi, trascina, elimina, anteprima evento a 1440 e 390 px con social dell'organizzatore. web_cms 74/74. Nelle bozze Demo restano social di esempio (WhatsApp, Instagram, Strava).

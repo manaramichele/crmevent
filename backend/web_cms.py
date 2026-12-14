@@ -313,7 +313,7 @@ def build(db, ctx: dict):
         ls = (x or {}).get("sito") or {}; old = ls.get("bozza") or ls.get("pubblicato") or {}
         base = f"/{(o.get('sito') or {}).get('slug')}" + (f"/{x.get('site_slug') or x['slug']}" if x else "")
         tok = ((x or {}).get("sito") or {}).get("preview_token") if x else (o.get("sito") or {}).get("preview_token")
-        return {**s, "pages": await pages_of(sid), "base": base, "preview_token": tok, "legacy": clean(legacy_blocks(old.get("sezioni"), (x or {}).get("descrizione") or ""), "blocchi") if x else [], "nuove_richieste": await db.web_requests.count_documents({"site_id": sid, "stato": "nuova"})}
+        return {**s, "footer_social": await footer_social(s, s.get("bozza") or {}, True), "pages": await pages_of(sid), "base": base, "preview_token": tok, "legacy": clean(legacy_blocks(old.get("sezioni"), (x or {}).get("descrizione") or ""), "blocchi") if x else [], "nuove_richieste": await db.web_requests.count_documents({"site_id": sid, "stato": "nuova"})}
 
     @r.put("/web/cms/sites/{sid}")
     async def site_put(sid: str, body: SiteUpd, user: dict = Depends(editor)):
@@ -609,6 +609,20 @@ def build(db, ctx: dict):
                 pass
         return {"ok": True, "messaggio": cfg.get("conferma") or "Grazie! Abbiamo ricevuto la tua richiesta."}
 
+    SOCIAL = ("facebook", "instagram", "linkedin", "youtube", "tiktok", "x", "strava", "whatsapp")
+
+    async def footer_social(s: dict, cfg: dict, preview: bool) -> list:
+        """Social mostrati nel footer: quelli del sito oppure, per un evento che lo sceglie, quelli del sito dell'organizzatore."""
+        f = (cfg or {}).get("footer") or {}
+        if s.get("race_id") and f.get("social_org"):
+            o = await db.web_sites.find_one({"org_id": s["org_id"], "race_id": None}, {"_id": 0, "bozza.footer": 1, "pubblicato.footer": 1}) or {}
+            f = ((o.get("bozza") if preview else (o.get("pubblicato") or o.get("bozza"))) or {}).get("footer") or {}
+        out, seen = [], set()
+        for x in f.get("social") or []:
+            if isinstance(x, dict) and x.get("rete") in SOCIAL and x["rete"] not in seen and x.get("attivo", True) and re.match(r"^https://[^\s\"'<>]+$", x.get("url") or ""):
+                seen.add(x["rete"]); out.append({"rete": x["rete"], "url": x["url"], "attivo": True})
+        return out
+
     # ---------------- sito pubblico ----------------
     def href(base: str, p: dict) -> str:
         return base if p.get("home") else f"{base}/{p['slug']}"
@@ -652,7 +666,7 @@ def build(db, ctx: dict):
             return {"etichetta": m.get("etichetta") or (pg or {}).get("titolo") or "", "url": u, "nuova_scheda": bool(m.get("nuova_scheda")) or (t == "iscrizioni" and bool(ext)), "evidenza": bool(m.get("evidenza")), "figli": kids, "attiva": bool(pg and pg["id"] == p["id"]), "ancora": anc if pg and pg["id"] == p["id"] else None}
         src = p if preview else {**p, **p["pub"]}; seo = src.get("seo") or {}; canon = (legacy.get("canonical") or "").rstrip("/") + (f"/{p['slug']}" if not p.get("home") else "")
         crumbs = [{"nome": (legacy.get("org") or {}).get("nome_pubblico"), "url": f"/{(legacy.get('org') or {}).get('slug')}"}, *([{"nome": s["nome"], "url": base}] if s.get("race_id") else []), *([{"nome": src["titolo"], "url": href(base, p)}] if not p.get("home") else [])]
-        return {"cms": {"site_id": s["id"], "scope": "evento" if s.get("race_id") else "org", "nome": s["nome"], "base": base, "template": cfg.get("template") or "sport_modern", "tema": cfg.get("tema") or {}, "footer": cfg.get("footer") or {},
+        return {"cms": {"site_id": s["id"], "scope": "evento" if s.get("race_id") else "org", "nome": s["nome"], "base": base, "template": cfg.get("template") or "sport_modern", "tema": cfg.get("tema") or {}, "footer": {**(cfg.get("footer") or {}), "social": await footer_social(s, cfg, preview)},
                         "menu": [k for k in (item(m) for m in cfg.get("menu") or []) if k], "iscrizioni_url": enroll, "iscrizioni_esterne": bool(ext), "news": all_news, "articolo": articolo, "news_url": f"{base}/news",
                         "pagina": {"id": p["id"], "titolo": src["titolo"], "home": bool(p.get("home")), "slug": p["slug"], "blocchi": [b for b in src.get("blocchi") or [] if not (b.get("stile") or {}).get("nascosto")]},
                         "seo": {"titolo": ((articolo.get("seo") or {}).get("titolo") or f"{articolo['titolo']} – {s['nome']}") if articolo else seo.get("titolo") or (s["nome"] if p.get("home") else f"{src['titolo']} – {s['nome']}"),

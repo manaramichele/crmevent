@@ -7,6 +7,7 @@ import api from "@/lib/api";
 import PublicSite, { textOn } from "@/pages/race/PublicSite";
 import { Block, img, CmsLink, NewsArticle } from "@/components/cms/blocks";
 import { AiChat } from "@/components/ai/AiChat";
+import { SocialIcons } from "@/components/cms/social";
 
 export const FONTS = ["Barlow Condensed", "Barlow", "Oswald", "Anton", "Bebas Neue", "Montserrat", "Outfit", "Manrope", "Playfair Display", "Fraunces", "DM Serif Display", "Source Sans 3", "Work Sans"];
 export const TEMPLATES = {
@@ -64,7 +65,7 @@ export function CmsSite({ data, edit, preview, setField, children }) {
     {!edit && t.torna_su !== "no" && <button type="button" aria-label="Torna in alto" title="Torna in alto" tabIndex={up ? 0 : -1} onClick={() => window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })} className={`fixed right-4 z-30 grid h-12 w-12 place-items-center shadow-lg transition-[opacity,transform] duration-300 hover:-translate-y-0.5 sm:right-6 ${up ? "opacity-100" : "pointer-events-none translate-y-3 opacity-0"}`} style={{ bottom: `calc(${up || 20}px + var(--eai, 0px) + env(safe-area-inset-bottom, 0px))`, background: "var(--btn)", color: "var(--btx)", borderRadius: t.pulsanti === "pillola" ? "999px" : "var(--r)" }} data-testid="cms-back-top"><ArrowUp className="h-5 w-5" /></button>}
     {!edit && !preview && <AiChat org={d.org?.slug} evento={cms.scope === "evento" ? d.slug : null} color={t.pulsanti_colore || t.primario} text={textOn(t.pulsanti_colore || t.primario)} />}
     <main id="contenuto" style={cms.pagina.home || edit ? undefined : { paddingTop: "var(--hh)" }}>{children || (art ? <NewsArticle n={art} back={cms.news_url} /> : null) || cms.pagina.blocchi.map((b, i) => <Block key={b.id} b={b} index={i} ctx={{ cms: { ...cms, tema: t }, d, edit, preview, setField }} />)}</main>
-    <footer className="bg-[var(--s)] text-white" data-testid="cms-footer"><div className="wrap grid gap-8 py-14 md:grid-cols-3"><div><div className="h text-2xl">{cms.nome}</div><Rich as="p" text={cms.footer.testo || d.org?.descrizione} className="mt-3 text-sm opacity-75" /></div>
+    <footer className="bg-[var(--s)] text-white" data-testid="cms-footer"><div className="wrap grid gap-8 py-14 md:grid-cols-3"><div><div className="h text-2xl">{cms.nome}</div><Rich as="p" text={cms.footer.testo || d.org?.descrizione} className="mt-3 text-sm opacity-75" /><SocialIcons list={cms.footer.social} className="mt-5" /></div>
       <div className="flex flex-col gap-2 text-sm">{(cms.footer.menu?.length ? cms.footer.menu : cms.menu).filter((m) => m.url).map((m) => <CmsLink key={m.etichetta} to={m.url} off={edit} className="opacity-85 hover:opacity-100">{m.etichetta}</CmsLink>)}</div>
       <div className="text-sm opacity-85">{[d.org?.nome_pubblico, d.org?.indirizzo, d.org?.email, d.org?.telefono].filter(Boolean).map((v) => <div key={v}>{v}</div>)}{cms.scope === "evento" && <Link to={`/${d.org.slug}`} className="mt-3 inline-block font-bold underline" data-testid="site-footer-org">Tutti gli eventi di {d.org.nome_pubblico}</Link>}</div></div>
       <div className="wrap border-t border-white/15 py-5 text-xs opacity-60">{[cms.footer.note || d.org?.dati_legali, !cms.footer.senza_firma && "Powered by CRMEvent"].filter(Boolean).join(" · ")}</div></footer></div>;
