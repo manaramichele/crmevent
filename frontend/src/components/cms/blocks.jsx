@@ -1,6 +1,6 @@
 // Event Web — libreria dei blocchi: definizioni (campi modificabili) e resa pubblica. Solo testo e indirizzi: nessun HTML dell'organizzatore.
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { motion } from "framer-motion";
 import { ChevronDown, ChevronLeft, ChevronRight, FileText, Facebook, Instagram, Youtube, ArrowUpRight, MapPin, Clock, X } from "lucide-react";
 import api from "@/lib/api";
@@ -18,7 +18,19 @@ const T = (k, l) => [k, l, "t"], A = (k, l) => [k, l, "a"], I = (k, l = "Immagin
 const L = (k, l, f) => [k, l, "list", f];
 const FONTE = (o) => S("fonte", "Contenuto", o);
 const RACE = [["race", "Automatico da Event Race"], ["manuale", "Manuale"]], CRM = [["crm", "Automatico da CRMEvent"], ["manuale", "Manuale"]];
-const BTN = [T("btn", "Testo del pulsante"), S("btn_tipo", "Il pulsante porta a", [["iscrizioni", "Iscrizioni"], ["url", "Indirizzo"], ["ancora", "Sezione della pagina"]]), U("btn_url", "Indirizzo (https://… oppure /pagina)"), T("btn_ancora", "Nome della sezione")];
+const BTN = [T("btn", "Testo del pulsante"), S("btn_tipo", "Il pulsante porta a", [["iscrizioni", "Iscrizioni"], ["url", "Indirizzo"], ["ancora", "Sezione della pagina"]]), ["btn_url", "Indirizzo (https://… oppure /pagina)", "url", null, (v) => !["iscrizioni", "ancora"].includes(v.btn_tipo)], ["btn_blocco", "Sezione", "sez", null, (v) => v.btn_tipo === "ancora"]];
+// ---- collegamenti: un solo punto per tutto il sito (menu, sottomenu, footer, pulsanti dei blocchi)
+const slug = (s) => String(s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+// sezione di destinazione: per blocco scelto (resiste a riordino e cambio titolo) oppure, per le configurazioni precedenti, per nome scritto a mano
+export const anchorOf = (blocks, id, name) => { const bl = blocks || [], a = (b) => b?.stile?.ancora || "", n = slug(name);
+  const b = (id && bl.find((x) => x.id === id)) || (n && (bl.find((x) => a(x) === n) || bl.find((x) => slug(x.dati?.titolo) === n) || bl.find((x) => slug(x.tipo) === n || n.split("-").includes(slug(x.tipo))))); return b ? a(b) : id ? "" : n; };
+export function CmsLink({ to, off, newTab, children, ...p }) {
+  const loc = useLocation(), u = to || "";
+  if (off) return <a {...p}>{children}</a>;
+  if (/^(https?:|mailto:|tel:)/.test(u)) return <a href={u} target={newTab === false ? undefined : "_blank"} rel="noreferrer" {...p}>{children}</a>;
+  const [path, hash] = u.split("#"), same = !path || path === loc.pathname;
+  return <Link to={same ? { pathname: loc.pathname, search: loc.search, hash: hash ? `#${hash}` : "" } : u} {...p}>{children}</Link>;
+}
 const FORM = (tipo) => ({ tipo, titolo: "", testo: "", conferma: "Grazie! Abbiamo ricevuto la tua richiesta.", consenso_testo: "Ho letto l'informativa privacy e acconsento al trattamento dei dati per ricevere risposta.", destinatari_email: "" });
 const FORM_F = [T("titolo", "Titolo"), A("testo", "Testo introduttivo"), S("tipo", "Tipo di richiesta", [["informazioni", "Richiesta informazioni"], ["sponsor", "Sponsorizzazione"], ["expo", "Partecipazione Expo"], ["volontario", "Candidatura volontari"], ["staff", "Candidatura staff"], ["collaborazione", "Collaborazione"], ["newsletter", "Newsletter"]]),
   L("campi", "Campi del modulo (vuoto = campi standard)", [T("label", "Etichetta"), T("k", "Nome interno"), S("tipo", "Tipo", [["testo", "Testo"], ["email", "Email"], ["area", "Testo lungo"]]), B("obbligatorio", "Obbligatorio")]), T("consenso_testo", "Testo del consenso privacy"), T("conferma", "Messaggio di conferma"), T("destinatari_email", "Email che riceve la notifica")];
@@ -111,11 +123,11 @@ const H = ({ x, k = "titolo", className = "" }) => <E x={x} k={k} as="h2" classN
 const Txt = ({ children, className = "" }) => (children ? <p className={`whitespace-pre-line leading-relaxed ${className}`}>{children}</p> : null);
 function Btn({ x, d = x.b.dati, light }) {
   const st = x.d.iscrizioni_stato, ins = d.btn_tipo === "iscrizioni", off = ins && STATO[st] && !x.cms.iscrizioni_esterne;
-  const to = ins ? x.cms.iscrizioni_url : d.btn_tipo === "ancora" ? `#${d.btn_ancora || ""}` : d.btn_url;
+  const anc = d.btn_tipo === "ancora" ? anchorOf(x.cms.pagina?.blocchi, d.btn_blocco, d.btn_ancora) : "", to = ins ? x.cms.iscrizioni_url : d.btn_tipo === "ancora" ? (anc ? `#${anc}` : "") : d.btn_url;
   if (!d.btn || (!to && !off)) return null;
   const cls = `btn inline-flex items-center gap-2 px-7 py-3.5 text-sm font-bold uppercase tracking-wide transition-transform hover:-translate-y-0.5 ${light ? "bg-white !text-slate-900" : ""}`;
   if (off) return <span className={`${cls} cursor-not-allowed opacity-70`} data-testid="cms-enroll-state">{STATO[st]}</span>;
-  return /^(https?:|#)/.test(to || "") ? <a href={x.edit ? undefined : to} target={to.startsWith("#") ? undefined : "_blank"} rel="noreferrer" className={cls} data-testid={ins ? "cms-enroll-btn" : undefined}>{d.btn}<ArrowUpRight className="h-4 w-4" /></a> : <Link to={x.edit ? "#" : to || "#"} className={cls} data-testid={ins ? "cms-enroll-btn" : undefined}>{d.btn}<ArrowUpRight className="h-4 w-4" /></Link>;
+  return <CmsLink to={to} off={x.edit} className={cls} data-testid={ins ? "cms-enroll-btn" : "cms-btn"}>{d.btn}<ArrowUpRight className="h-4 w-4" /></CmsLink>;
 }
 function Countdown({ date }) {
   const [n, setN] = useState(Date.now()); useEffect(() => { const t = setInterval(() => setN(Date.now()), 1000); return () => clearInterval(t); }, []);
