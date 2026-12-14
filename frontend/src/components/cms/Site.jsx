@@ -4,7 +4,7 @@ import { Link, useParams, useSearchParams, useNavigate, useLocation } from "reac
 import { ArrowUp, ChevronDown, Menu, X } from "lucide-react";
 import api from "@/lib/api";
 import PublicSite, { textOn } from "@/pages/race/PublicSite";
-import { Block, img } from "@/components/cms/blocks";
+import { Block, img, CmsLink } from "@/components/cms/blocks";
 
 export const FONTS = ["Barlow Condensed", "Barlow", "Oswald", "Anton", "Bebas Neue", "Montserrat", "Outfit", "Manrope", "Playfair Display", "Fraunces", "DM Serif Display", "Source Sans 3", "Work Sans"];
 export const TEMPLATES = {
@@ -17,7 +17,7 @@ export const themeOf = (cms) => ({ ...(TEMPLATES[cms.template] || TEMPLATES.spor
 function MenuItem({ m, mobile, close, spy }) {
   const on = (i) => (i.ancora ? spy === i.ancora : i.attiva && !spy), kidOn = (m.figli || []).some(on);
   const [open, setOpen] = useState(false), cls = m.evidenza ? "btn px-5 py-2.5 text-xs font-bold uppercase tracking-wide" : `px-3 py-2 text-sm font-semibold uppercase tracking-wide hover:text-[var(--p)] ${on(m) || kidOn ? "text-[var(--p)]" : ""}`;
-  const A = ({ i, className }) => (/^https?:/.test(i.url || "") ? <a href={i.url} target={i.nuova_scheda ? "_blank" : undefined} rel="noreferrer" className={className} onClick={close}>{i.etichetta}</a> : <Link to={i.url} className={`${className} ${i !== m && on(i) ? "!text-[var(--p)]" : ""}`} aria-current={on(i) ? (i.ancora ? "location" : "page") : undefined} data-anchor={i.ancora || undefined} onClick={close}>{i.etichetta}</Link>);
+  const A = ({ i, className }) => <CmsLink to={i.url} newTab={!!i.nuova_scheda} className={`${className} ${i !== m && on(i) ? "!text-[var(--p)]" : ""}`} aria-current={on(i) ? (i.ancora ? "location" : "page") : undefined} data-anchor={i.ancora || undefined} onClick={close}>{i.etichetta}</CmsLink>;
   if (!m.figli?.length) return <A i={m} className={cls} />;
   return <div className="relative" onMouseEnter={() => !mobile && setOpen(true)} onMouseLeave={() => !mobile && setOpen(false)}>
     <button type="button" className={`${cls} inline-flex items-center gap-1`} aria-expanded={open} aria-haspopup="true" onClick={() => setOpen(!open)} data-testid={`cms-menu-${m.etichetta}`}>{m.etichetta}<ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} /></button>
@@ -56,7 +56,7 @@ export function CmsSite({ data, edit, preview, setField, children }) {
     {!edit && t.torna_su !== "no" && <button type="button" aria-label="Torna in alto" title="Torna in alto" tabIndex={up ? 0 : -1} onClick={() => window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })} className={`fixed right-4 z-30 grid h-12 w-12 place-items-center shadow-lg transition-[opacity,transform] duration-300 hover:-translate-y-0.5 sm:right-6 ${up ? "opacity-100" : "pointer-events-none translate-y-3 opacity-0"}`} style={{ bottom: `calc(${up || 20}px + env(safe-area-inset-bottom, 0px))`, background: "var(--btn)", color: "var(--btx)", borderRadius: t.pulsanti === "pillola" ? "999px" : "var(--r)" }} data-testid="cms-back-top"><ArrowUp className="h-5 w-5" /></button>}
     <main id="contenuto" style={cms.pagina.home || edit ? undefined : { paddingTop: "var(--hh)" }}>{children || cms.pagina.blocchi.map((b, i) => <Block key={b.id} b={b} index={i} ctx={{ cms: { ...cms, tema: t }, d, edit, preview, setField }} />)}</main>
     <footer className="bg-[var(--s)] text-white" data-testid="cms-footer"><div className="wrap grid gap-8 py-14 md:grid-cols-3"><div><div className="h text-2xl">{cms.nome}</div><p className="mt-3 whitespace-pre-line text-sm opacity-75">{cms.footer.testo || d.org?.descrizione}</p></div>
-      <div className="flex flex-col gap-2 text-sm">{(cms.footer.menu?.length ? cms.footer.menu : cms.menu).filter((m) => m.url).map((m) => (/^https?:/.test(m.url) ? <a key={m.etichetta} href={m.url} target="_blank" rel="noreferrer" className="opacity-85 hover:opacity-100">{m.etichetta}</a> : <Link key={m.etichetta} to={m.url} className="opacity-85 hover:opacity-100">{m.etichetta}</Link>))}</div>
+      <div className="flex flex-col gap-2 text-sm">{(cms.footer.menu?.length ? cms.footer.menu : cms.menu).filter((m) => m.url).map((m) => <CmsLink key={m.etichetta} to={m.url} off={edit} className="opacity-85 hover:opacity-100">{m.etichetta}</CmsLink>)}</div>
       <div className="text-sm opacity-85">{[d.org?.nome_pubblico, d.org?.indirizzo, d.org?.email, d.org?.telefono].filter(Boolean).map((v) => <div key={v}>{v}</div>)}{cms.scope === "evento" && <Link to={`/${d.org.slug}`} className="mt-3 inline-block font-bold underline" data-testid="site-footer-org">Tutti gli eventi di {d.org.nome_pubblico}</Link>}</div></div>
       <div className="wrap border-t border-white/15 py-5 text-xs opacity-60">{[cms.footer.note || d.org?.dati_legali, !cms.footer.senza_firma && "Powered by CRMEvent"].filter(Boolean).join(" · ")}</div></footer></div>;
 }

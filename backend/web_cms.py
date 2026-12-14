@@ -51,6 +51,13 @@ def anchors(bl: list) -> list:
     return out
 
 
+def anchor_of(bl: list, block_id: Optional[str], name: Optional[str]) -> str:
+    """Sezione di destinazione di un collegamento: stessa regola di `anchorOf` nel sito (blocco scelto, oppure nome scritto a mano in passato)."""
+    a = lambda b: (b.get("stile") or {}).get("ancora") or ""; n = slugify(name or ""); t = lambda b: slugify(b.get("tipo") or "")
+    b = next((x for x in bl if block_id and x.get("id") == block_id), None) or (n and (next((x for x in bl if a(x) == n), None) or next((x for x in bl if slugify(str((x.get("dati") or {}).get("titolo") or "")) == n), None) or next((x for x in bl if t(x) == n or t(x) in n.split("-")), None))) or None
+    return a(b) if b else "" if block_id else n
+
+
 def legacy_blocks(sezioni: list, descr: str = "") -> list:
     """Sezioni del sito precedente → blocchi modificabili, senza perdere testi e immagini. «origine» ricorda la sezione di partenza."""
     out = []
@@ -602,7 +609,7 @@ def build(db, ctx: dict):
             anc = None
             if t == "sezione":
                 tp = pg or next((x for x in pages if x.get("home")), None); bl = ((tp or {}).get("blocchi") if preview else ((tp or {}).get("pub") or {}).get("blocchi")) or []
-                anc = next((b["stile"]["ancora"] for b in bl if m.get("block_id") and b.get("id") == m["block_id"]), None) or (slugify(m.get("ancora") or "") if not m.get("block_id") else None)
+                anc = anchor_of(bl, m.get("block_id"), m.get("ancora"))
                 u = (href(base, tp) if tp else base) + (f"#{anc}" if anc else ""); pg = tp
             else:
                 u = href(base, pg) if t == "pagina" and pg else enroll if t == "iscrizioni" else m.get("url") if t == "esterno" else None
